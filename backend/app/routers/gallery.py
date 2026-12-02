@@ -2312,6 +2312,13 @@ def backup_report(entries: list[dict] = Body(default=[]),
             clip(e.get("bytes"), 9),
             clip(e.get("name"), 40),
             clip(e.get("reason"), 200)))
+        # What the phone's platform actually said, route by route. Older
+        # builds do not send it; when they do, this is the line that answers
+        # "why" without anybody having to read an error off a screen.
+        if e.get("detail"):
+            lines.append("%s  PHONE detail %s" % (
+                ist.now().strftime("%Y-%m-%d %H:%M:%S"),
+                clip(e.get("detail"), 600)))
 
     if lines:
         try:
