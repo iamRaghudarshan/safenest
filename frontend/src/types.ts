@@ -56,6 +56,12 @@ export interface DocumentItem {
    *  extensions, so the UI keeps no second copy of that list. */
   is_video?: boolean
   is_audio?: boolean
+  /** A spreadsheet of any kind, and whether the in-app editor can open it
+   *  (.xlsx and .csv yes; the old binary .xls no). Server-decided, so the
+   *  list of extensions lives in one place: backend sheetfile.py. */
+  is_sheet?: boolean
+  sheet_editable?: boolean
+  updated_at?: string | null
   size_bytes: number
   pages: number
   file_url: string

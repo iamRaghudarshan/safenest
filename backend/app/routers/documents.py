@@ -25,6 +25,7 @@ except Exception:
     pass
 
 from .. import doctype, ist, ocr
+from .. import sheetfile
 from .. import storage
 from ..config import settings
 from .. import officedoc
@@ -181,6 +182,11 @@ def _present(d: Document) -> dict:
         # and streams /file; nothing is pre-read.
         "is_video": (d.ext or "").lower() in VIDEO_EXT,
         "is_audio": (d.ext or "").lower() in AUDIO_EXT,
+        # A spreadsheet of any kind, and whether the editor can open it (.xlsx
+        # and .csv yes; the old binary .xls and .ods no — see sheetfile). The
+        # server decides, so neither the web app nor the phone keeps the list.
+        "is_sheet": (d.ext or "").lower() in sheetfile.SHEET_EXT,
+        "sheet_editable": (d.ext or "").lower() in sheetfile.EDITABLE_EXT,
         "size_bytes": d.size_bytes,
         "pages": int(d.pages or 1),
         "file_url": f"/api/documents/{d.id}/file",
@@ -194,6 +200,8 @@ def _present(d: Document) -> dict:
         "is_trashed": int(d.is_trashed or 0),
         "trashed_fmt": _fmt(d.trashed_at) if d.trashed_at else None,
         "created_at": d.created_at.isoformat() if d.created_at else None,
+        # "Edited 2 h ago" in Sheets needs the last change, not the upload.
+        "updated_at": d.updated_at.isoformat() if d.updated_at else None,
     }
 
 

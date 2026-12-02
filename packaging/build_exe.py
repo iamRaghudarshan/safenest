@@ -90,6 +90,10 @@ NATIVE_DEPS = [
     "PIL", "PIL.Image", "pillow_heif", "numpy", "cv2",
     "requests", "pywebpush", "py_vapid", "transformers", "rapidocr",
     "anyio", "h11", "click", "certifi", "charset_normalizer", "idna", "urllib3",
+    # The spreadsheet editor's file round trip (app/sheetfile.py). et_xmlfile is
+    # openpyxl's writer and is imported lazily, which is exactly what a packager
+    # misses.
+    "openpyxl", "et_xmlfile",
 ]
 
 # Packages whose submodules we import by path rather than through their __init__.

@@ -3,7 +3,7 @@
 import type { ModuleKey } from './types'
 import { money } from './format'
 import {
-  IcLoans, IcCards, IcShield, IcTrend, IcWallet, IcBell, IcCheck, IcHabits, IcImage, IcLock, IcDoc, IcNote,
+  IcLoans, IcCards, IcShield, IcTrend, IcWallet, IcBell, IcCheck, IcHabits, IcImage, IcLock, IcDoc, IcNote, IcSheet,
 } from './icons'
 
 interface ModuleDef {
@@ -78,5 +78,29 @@ export const MODULES: Record<ModuleKey, ModuleDef> = {
     label: 'Notes', color: '#f5c518', Icon: IcNote,
     metric: (n) => `${n} notes`, addLabel: 'Add note',
     blurb: 'Quick notes and checklists — colour them, pin the ones that matter, and find them by a word inside.',
+  },
+}
+
+/** Tools: screens that sit beside the modules but are NOT modules.
+ *
+ *  A tool has no permission row of its own — `gate` names the module whose
+ *  permission it borrows — so it is not in MODULES, which Admin iterates to draw
+ *  the permission matrix (a Sheets row there would be a switch that did
+ *  nothing). It still gets a tile in Modules and a line in the sidebar, which
+ *  is what "one more option" means to the person using it. */
+export interface ToolDef {
+  label: string
+  color: string
+  Icon: (p: { className?: string }) => React.ReactElement
+  gate: ModuleKey
+  metric?: (n: number) => string
+  blurb: string
+}
+
+export const TOOLS: Record<string, ToolDef> = {
+  sheets: {
+    label: 'Sheets', color: 'var(--c-sheets)', Icon: IcSheet, gate: 'documents',
+    metric: (n) => `${n} spreadsheets`,
+    blurb: 'Open any Excel file from Documents and edit it here — formulas, formatting and all — with every change saved as you type.',
   },
 }

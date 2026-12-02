@@ -12,6 +12,7 @@ import { UploadProvider } from './upload'
 import { applyTheme, getTheme } from './theme'
 import { initLetterboxCompensation } from './letterbox'
 import { loadBranding } from './branding'
+import { consumeHandoff } from './handoff'
 
 applyTheme(getTheme())
 // The app's name and icon come from the server, so a rename by an admin reaches
@@ -74,19 +75,24 @@ if ('serviceWorker' in navigator &&
   })
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <NatureBackdrop />
-    <AuthProvider>
-      <NavProvider>
-        <ToastProvider>
-          <AttentionProvider>
-            <UploadProvider>
-              <App />
-            </UploadProvider>
-          </AttentionProvider>
-        </ToastProvider>
-      </NavProvider>
-    </AuthProvider>
-  </StrictMode>,
-)
+// A page opened from the phone app's web view may carry a one-time sign-in
+// code. It is spent before anything mounts, because the providers read their
+// state from storage exactly once, at mount.
+consumeHandoff().finally(() => {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <NatureBackdrop />
+      <AuthProvider>
+        <NavProvider>
+          <ToastProvider>
+            <AttentionProvider>
+              <UploadProvider>
+                <App />
+              </UploadProvider>
+            </AttentionProvider>
+          </ToastProvider>
+        </NavProvider>
+      </AuthProvider>
+    </StrictMode>,
+  )
+})

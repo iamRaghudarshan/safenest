@@ -2,6 +2,8 @@ import hmac
 import io
 import json
 import os
+import secrets
+import time
 import uuid
 from datetime import datetime, timedelta
 
@@ -211,6 +213,64 @@ def _consume_second_factor(db: Session, user: User, code: str) -> bool:
 @router.get("/me")
 def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return {"user": public_user(user), "modules": modules_for(user, db)}
+
+
+# ---------------------------------------------------------------------------
+# Handing a signed-in session to a web view, without a second sign-in.
+#
+# The phone opens the spreadsheet editor — which is the web app's — inside a
+# web view. That web view has no token: it is a fresh browser. Putting the real
+# token in the URL would write it into the web view's history, the server's
+# access log and every proxy between; so the phone asks for a CODE here (an
+# authenticated call), puts only the code in the URL, and the page swaps it for
+# a session the moment it loads. The code is random, lives ninety seconds, and
+# dies on first use, so a URL that leaks afterwards opens nothing.
+#
+# In memory on purpose. There is one server process, a code lives for a minute
+# and a half, and surviving a restart would be a defect: a code minted before
+# the restart was for a session that may well have been the reason for it.
+
+HANDOFF_SECONDS = 90
+_HANDOFFS: dict[str, tuple[int, int, float]] = {}      # code -> (user id, token version, deadline)
+
+
+def _sweep_handoffs() -> None:
+    now = time.monotonic()
+    for code in [c for c, (_, _, dl) in _HANDOFFS.items() if dl < now]:
+        _HANDOFFS.pop(code, None)
+
+
+@router.post("/handoff")
+def handoff(request: Request, user: User = Depends(get_current_user)):
+    """A one-time code that becomes this session in another browser."""
+    rate_limit(request, "handoff", limit=30, window=300)
+    _sweep_handoffs()
+    code = secrets.token_urlsafe(32)
+    _HANDOFFS[code] = (user.id, int(user.token_version or 0), time.monotonic() + HANDOFF_SECONDS)
+    return {"code": code, "expires_in": HANDOFF_SECONDS}
+
+
+@router.post("/handoff/redeem")
+def redeem_handoff(body: dict = Body(...), request: Request = None,
+                   db: Session = Depends(get_db)):
+    """Spend a handoff code for a session. Single use; a wrong or old code is 401."""
+    rate_limit(request, "handoff-redeem", limit=20, window=300)
+    _sweep_handoffs()
+    code = str(body.get("code") or "")
+    entry = _HANDOFFS.pop(code, None) if code else None      # pop: used is gone
+    expired = HTTPException(status.HTTP_401_UNAUTHORIZED,
+                            "That link has expired. Open it again from the app.")
+    if not entry or entry[2] < time.monotonic():
+        raise expired
+    uid, ver, _ = entry
+    user = db.query(User).filter(User.id == uid).first()
+    # A password change bumps token_version; a code minted before it must die
+    # with the session it came from, like everything else keyed to it.
+    if not user or user.status != "active" or int(user.token_version or 0) != ver:
+        raise expired
+    audit(db, user.id, "login_handoff", "user", user.id, request=request)
+    return {"token": create_token(user), "user": public_user(user),
+            "modules": modules_for(user, db)}
 
 
 class ProfileIn(BaseModel):

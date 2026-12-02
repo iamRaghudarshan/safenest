@@ -772,7 +772,7 @@ function MoveSheet({ what, onClose, onPick }: {
  *  40MB log does not cross the wire for a glance at the top of it. A CSV
  *  arrives already split into rows: the browser would otherwise need its own
  *  parser for quoting rules Python already has. */
-function TextPreview({ d }: { d: DocumentItem }) {
+function TextPreview({ d, onEdit }: { d: DocumentItem; onEdit?: () => void }) {
   type P = {
     kind: 'text' | 'csv' | 'doc' | 'sheet' | 'slides'
     text?: string
@@ -842,7 +842,7 @@ function TextPreview({ d }: { d: DocumentItem }) {
       ) : (
         <pre className="txtprev-scroll txtprev-pre">{p.text}</pre>
       )}
-      {(p.truncated || p.text_only) && (
+      {(p.truncated || p.text_only || onEdit) && (
         <div className="txtprev-more">
           {p.text_only
             /* Said plainly. A Word file shown as plain paragraphs, with no
@@ -851,9 +851,15 @@ function TextPreview({ d }: { d: DocumentItem }) {
                it. */
             ? <>Text only — layout, images and formatting are not shown.
                 {p.truncated ? ' Only the first part is here. ' : ' '}
-                Download it to see the document itself.</>
+                {onEdit
+                  ? <button className="linkish" onClick={onEdit}>Edit in Sheets ›</button>
+                  : 'Download it to see the document itself.'}</>
+            : !p.truncated && onEdit
+            ? <button className="linkish" onClick={onEdit}>Edit in Sheets ›</button>
             : <>Showing the start of this file ({formatBytes(p.size_bytes)} in
-                total). Download it to see the rest.</>}
+                total). {onEdit
+                  ? <button className="linkish" onClick={onEdit}>Edit in Sheets ›</button>
+                  : 'Download it to see the rest.'}</>}
         </div>
       )}
     </div>
@@ -894,7 +900,11 @@ function DocViewer({ d, canEdit, onClose, onFav, onDelete, onEdit, onChanged }: 
 }) {
   useOverlayBack(onClose)
   const toast = useToast()
+  const { go } = useNav()
   const full = useAuthedBlob(d.is_image ? d.file_url : null)
+  /** Into the spreadsheet editor. The viewer closes first so the back
+   *  gesture from the editor lands on the folder, not on a stale viewer. */
+  const editSheet = () => { onClose(); go(`sheet:${d.id}`) }
   const [reveal, setReveal] = useState(false)
   const [confirm, setConfirm] = useState(false)
   const [chrome, setChrome] = useState(true)
@@ -959,7 +969,19 @@ function DocViewer({ d, canEdit, onClose, onFav, onDelete, onEdit, onChanged }: 
              paging through a folder must not start making noise. */
           <MediaPreview d={d} />
         ) : d.is_text ? (
-          <TextPreview d={d} />
+          <TextPreview d={d} onEdit={canEdit && d.sheet_editable ? editSheet : undefined} />
+        ) : d.is_sheet ? (
+          /* A spreadsheet the preview cannot read (.xls, .ods). Said plainly,
+             with the way forward, rather than a bare Download card. */
+          <div className="viewer-pdf">
+            <div className="viewer-pdf-ic">▦</div>
+            <div className="viewer-pdf-t">{d.title}</div>
+            <div className="viewer-pdf-s">
+              {(d.ext || '').toUpperCase()} · this older format cannot be edited here.
+              Open it in Excel, save it as .xlsx, and upload that to edit it in SafeNest.
+            </div>
+            <button className="btn" style={{ marginTop: 14 }} onClick={() => openOrDownload(true)}>Download</button>
+          </div>
         ) : !d.is_image ? (
           <div className="viewer-pdf">
             <div className="viewer-pdf-ic">📄</div>
@@ -985,6 +1007,9 @@ function DocViewer({ d, canEdit, onClose, onFav, onDelete, onEdit, onChanged }: 
           <div className="vt-main">{d.title}</div>
           <div className="vt-sub">{meta.emoji} {meta.label}</div>
         </div>
+        {canEdit && d.sheet_editable && (
+          <button className="viewer-btn sheet-edit" onClick={editSheet} title="Edit in Sheets">✎ Edit</button>
+        )}
         <button className="viewer-btn" onClick={onFav} aria-label="Favourite">{d.is_favourite ? '★' : '☆'}</button>
         <button className="viewer-btn" onClick={() => openOrDownload(true)} disabled={saving} aria-label="Download">
           {saving ? '…' : '⤓'}
@@ -1050,7 +1075,7 @@ function DocViewer({ d, canEdit, onClose, onFav, onDelete, onEdit, onChanged }: 
 
 /* ---------- Add / Edit ---------- */
 
-function VersionsSheet({ doc, onClose, onChanged }: {
+export function VersionsSheet({ doc, onClose, onChanged }: {
   doc: DocumentItem; onClose: () => void; onChanged: () => void
 }) {
   const toast = useToast()

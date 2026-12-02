@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from .. import ist
 from .. import dialect
+from .. import sheetfile
 from ..database import get_db
 from ..models import (CardPayment, CreditCard, Document, Expense, GalleryPhoto, Habit, HabitLog, Insurance,
                       Investment, Loan, LoanPayment, Reminder, Todo, User, VaultItem)
@@ -85,6 +86,10 @@ def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_
             "gallery": count(GalleryPhoto, GalleryPhoto.is_trashed == 0),
             "vault": count(VaultItem),
             "documents": count(Document, Document.is_trashed == 0),
+            # Spreadsheets are documents; the Sheets tile counts the ones it
+            # can open. Same rows, one kind, so it stays in step with Documents.
+            "sheets": count(Document, Document.is_trashed == 0,
+                            func.lower(Document.ext).in_(sorted(sheetfile.SHEET_EXT))),
         },
         "moduleAttention": {
             "cards": cards_unpaid,

@@ -35,6 +35,8 @@
   --c-gallery: #f43f5e;
   --c-vault: #64748b;
   --c-documents: #0d9488;
+  /* Spreadsheet green — the colour people already read as "this is a sheet". */
+  --c-sheets: #1e8e3e;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -3273,3 +3275,72 @@ html.on-auth .auth-bg { opacity: 0.3; }
   position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background: var(--bg);
 }
+
+/* ===== Sheets: the spreadsheet list and editor ===== */
+.linkish { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: var(--c-sheets); cursor: pointer; }
+.viewer-btn.sheet-edit { width: auto; padding: 0 14px; border-radius: 19px; font-size: 14px; font-weight: 700; background: var(--c-sheets); }
+
+.sheets-list { gap: 10px; }
+.sheet-item {
+  display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center;
+  width: 100%; text-align: left; background: var(--card); border-radius: 16px; padding: 12px;
+  box-shadow: var(--shadow); color: var(--ink); border: 0; cursor: pointer;
+}
+.sheet-item:active { transform: scale(0.99); }
+.sheet-badge {
+  width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
+  font: 800 10px/1 ui-monospace, Consolas, monospace; letter-spacing: .04em; color: #fff; background: var(--c-sheets);
+}
+.sheet-badge.csv, .sheet-badge.tsv { background: #0ea5e9; }
+.sheet-badge.xls, .sheet-badge.ods, .sheet-badge.numbers { background: #9aa0ad; }
+.sheet-txt { display: flex; flex-direction: column; min-width: 0; }
+.sheet-title { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet-sub { color: var(--ink-faint); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet-go { color: var(--c-sheets); font-weight: 700; font-size: 13px; white-space: nowrap; }
+.sheet-item.off .sheet-title, .sheet-item.off .sheet-go { color: var(--ink-faint); }
+
+/* The editor takes the whole window, above the tab bar (z 40) and below
+   sheets and toasts. Safe-area padding keeps the strip clear of a notch. */
+.sheet-editor {
+  position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column;
+  background: var(--bg-elev); color: var(--ink);
+  padding-top: var(--safe-top); padding-left: var(--safe-left); padding-right: var(--safe-right);
+}
+.se-strip {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px; flex-shrink: 0;
+  border-bottom: 1px solid var(--line); background: var(--bg-elev);
+}
+.se-ic { width: 30px; height: 30px; border-radius: 8px; flex-shrink: 0; display: grid; place-items: center;
+  background: var(--c-sheets); color: #fff; font-size: 15px; font-weight: 800; }
+.se-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.se-title, .se-title-input {
+  font: 700 15px/1.25 inherit; color: var(--ink); background: none; border: 0; padding: 1px 2px;
+  text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
+  border-radius: 6px; cursor: text;
+}
+.se-title:hover:not(:disabled) { background: var(--bg); }
+.se-title-input { border: 1px solid var(--c-sheets); background: var(--card); outline: none; }
+.se-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-faint); padding-left: 2px; }
+.se-status i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); display: inline-block; flex-shrink: 0; }
+.se-status.dirty i, .se-status.saving i, .se-status.loading i { background: var(--warn); }
+.se-status.offline i, .se-status.error i, .se-status.conflict i { background: var(--danger); }
+.se-status.error, .se-status.conflict { color: var(--danger); }
+.se-btn {
+  flex-shrink: 0; height: 34px; min-width: 34px; padding: 0 10px; border-radius: 9px;
+  border: 1px solid var(--line); background: var(--card); color: var(--ink-soft);
+  font-size: 14px; font-weight: 650; display: inline-flex; align-items: center; justify-content: center; gap: 5px; cursor: pointer;
+}
+.se-btn.primary { background: var(--c-sheets); border-color: var(--c-sheets); color: #fff; }
+@media (max-width: 520px) { .se-lbl { display: none; } }
+.se-note {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex-shrink: 0;
+  padding: 7px 12px; font-size: 13px; color: var(--ink-soft);
+  background: color-mix(in srgb, var(--c-sheets) 9%, var(--bg-elev)); border-bottom: 1px solid var(--line);
+}
+.se-note span { flex: 1; min-width: 200px; }
+.se-note.warn { background: color-mix(in srgb, var(--warn) 14%, var(--bg-elev)); color: var(--ink); }
+.se-host { flex: 1; min-height: 0; position: relative; padding-bottom: var(--safe-bottom); }
+.se-loading { position: absolute; inset: 0; display: grid; place-items: center; z-index: 1; }
+.se-fail { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  padding: 24px; text-align: center; color: var(--ink-soft); }
+.se-fail .big { font-size: 46px; color: var(--c-sheets); }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useAuth } from './auth'
 import { useNav } from './nav'
@@ -35,8 +35,12 @@ import MailSettings from './screens/MailSettings'
 import Tickets from './screens/Tickets'
 import Licences from './screens/Licences'
 import Search from './screens/Search'
+import Sheets from './screens/Sheets'
 import { IcHome, IcModules, IcBell, IcUser, IcWallet, IcImage, IcShield, IcLock, IcDoc, IcTrend, IcCheck, IcLogout } from './icons'
-import { MODULES } from './modules'
+import { MODULES, TOOLS } from './modules'
+
+// Lazy: the spreadsheet engine is megabytes, and only this screen needs it.
+const SheetEditor = lazy(() => import('./screens/SheetEditor'))
 import { useBranding } from './branding'
 import type { ModuleKey } from './types'
 
@@ -46,6 +50,7 @@ const SCREENS: Record<string, () => React.ReactElement> = {
   expenses: Expenses, todo: Todos, habits: Habits, vault: Vault, gallery: Gallery, documents: Documents, notes: Notes,
   masters: Masters, admin: Admin, activity: Activity, notifications: Notifications,
   licences: Licences, search: Search, analytics: AdminDashboard, mail: MailSettings, tickets: Tickets,
+  sheets: Sheets,
 }
 
 // Bottom nav. `mod` (when set) gates the tab behind that module's permission.
@@ -132,6 +137,8 @@ function Sidebar() {
         <div className="sb-group">
           {MODULE_ORDER.filter((k) => can(k)).map((k) =>
             Item(k, MODULES[k].label, MODULES[k].Icon, MODULES[k].color))}
+          {Object.entries(TOOLS).filter(([, t]) => can(t.gate)).map(([k, t]) =>
+            Item(k, t.label, t.Icon, t.color))}
         </div>
       </nav>
       <div className="sb-foot">
@@ -303,7 +310,20 @@ export default function App() {
     return <div className="app auth-mode"><RecordsUnavailable /></div>
   if (licenceBlock) return <div className="app auth-mode"><ConnectionBanner /><Activation /></div>
 
-  const Screen = SCREENS[route] || Dashboard
+  // `sheet:<id>` is one open spreadsheet. It takes the whole window — no tab
+  // bar, no sidebar — the way a spreadsheet app does, and is gated by the
+  // Documents permission because a spreadsheet IS a document.
+  const sheetId = /^sheet:(\d+)$/.exec(route)?.[1]
+  if (sheetId && can('documents')) {
+    return (
+      <Suspense fallback={<div className="sheet-editor"><div className="se-loading"><span className="spinner" /></div></div>}>
+        <ConnectionBanner />
+        <SheetEditor key={sheetId} id={Number(sheetId)} />
+      </Suspense>
+    )
+  }
+
+  const Screen = (route === 'sheets' && !can('documents')) ? Dashboard : (SCREENS[route] || Dashboard)
   const tabs = TABS.filter((t) => !t.mod || can(t.mod))
   const activeTab = tabs.find((t) => t.key === route)?.key || ''
 

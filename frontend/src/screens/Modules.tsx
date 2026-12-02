@@ -3,7 +3,7 @@ import { api } from '../api'
 import { useNav } from '../nav'
 import { useAuth } from '../auth'
 import { TopBar } from '../ui'
-import { MODULES } from '../modules'
+import { MODULES, TOOLS } from '../modules'
 import type { DashboardData, ModuleKey } from '../types'
 
 export default function Modules() {
@@ -17,10 +17,11 @@ export default function Modules() {
   }, [])
 
   const keys = (Object.keys(MODULES) as ModuleKey[]).filter((k) => can(k))
+  const tools = Object.values(TOOLS).filter((t) => can(t.gate)).length
 
   return (
     <div className="screen">
-      <TopBar title="All modules" sub={`${keys.length} tools · everything in one place`} />
+      <TopBar title="All modules" sub={`${keys.length + tools} tools · everything in one place`} />
       <div className="mod-grid">
         {keys.map((k) => {
           const m = MODULES[k]
@@ -36,6 +37,20 @@ export default function Modules() {
               <div className="mod-txt">
                 <div className="mod-name">{m.label}</div>
                 <div className="mod-metric">{m.metric ? m.metric(total ?? 0) : `${total ?? 0} items`}</div>
+              </div>
+            </button>
+          )
+        })}
+        {Object.entries(TOOLS).filter(([, t]) => can(t.gate)).map(([k, t]) => {
+          const Icon = t.Icon
+          const total = totals[k]
+          return (
+            <button key={k} className="mod-tile" onClick={() => go(k)}>
+              <span className="mod-glow" style={{ background: t.color }} />
+              <div className="mod-ic" style={{ background: t.color }}><Icon /></div>
+              <div className="mod-txt">
+                <div className="mod-name">{t.label}</div>
+                <div className="mod-metric">{t.metric ? t.metric(total ?? 0) : ''}</div>
               </div>
             </button>
           )
