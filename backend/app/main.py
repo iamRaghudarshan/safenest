@@ -257,6 +257,12 @@ def _migrate() -> None:
         # Phone push. 'web' for a browser subscription, 'fcm' for the app.
         ("push_subscriptions", "kind",
          "ALTER TABLE push_subscriptions ADD COLUMN kind VARCHAR(8) NOT NULL DEFAULT 'web'"),
+        # A phone that rings its own reminders, so the server does not push a
+        # second copy (4626ac3). Missing from this list until 2 Dec 2026: the
+        # model had it, so every push and digest query failed on this MySQL
+        # with "Unknown column push_subscriptions.handles_reminders".
+        ("push_subscriptions", "handles_reminders",
+         "ALTER TABLE push_subscriptions ADD COLUMN handles_reminders INT NULL DEFAULT 0"),
         # Lets a phone ask what the server already has before uploading it.
         ("gallery_photos", "source_hash",
          "ALTER TABLE gallery_photos ADD COLUMN source_hash VARCHAR(64) NULL"),
