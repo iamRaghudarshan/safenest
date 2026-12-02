@@ -862,11 +862,18 @@ _CSP = "; ".join([
     "frame-src 'none'",
     "worker-src 'self'",          # the service worker, and nothing else
     "manifest-src 'self'",
-    # Anything that slipped through as http:// is fetched over https instead of
-    # being blocked outright. On a customer's own domain this is the difference
-    # between a mixed-content failure they cannot diagnose and it simply working.
-    "upgrade-insecure-requests",
 ])
+# Anything that slipped through as http:// is fetched over https instead of
+# being blocked outright. On a customer's own domain this is the difference
+# between a mixed-content failure they cannot diagnose and it simply working.
+#
+# ONLY over https. Sent on a plain-http page — the home-network address,
+# http://192.168.x.x:8080, which is how the phone reaches its own computer —
+# it upgrades the page's OWN scripts to https://192.168.x.x:8080, which nothing
+# answers, and the page is blank. Found 2 Dec 2026 when the phone's Sheets
+# editor opened white on a LAN address: every /assets/ request failed with
+# ERR_SSL_PROTOCOL_ERROR. Same rule as HSTS below.
+_CSP_HTTPS = _CSP + "; upgrade-insecure-requests"
 
 
 # Endpoints a licensed copy must answer even when its licence has lapsed. Without
@@ -1176,7 +1183,12 @@ async def log_upload_failures(request: Request, call_next):
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     resp = await call_next(request)
-    resp.headers.setdefault("Content-Security-Policy", _CSP)
+    # HSTS and upgrade-insecure-requests only over TLS — behind
+    # cloudflared/Tailscale the local hop is plain HTTP, so trust the
+    # forwarded scheme they set.
+    https = (request.url.scheme == "https"
+             or request.headers.get("x-forwarded-proto", "").lower() == "https")
+    resp.headers.setdefault("Content-Security-Policy", _CSP_HTTPS if https else _CSP)
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("X-Frame-Options", "DENY")
     resp.headers.setdefault("Referrer-Policy", "no-referrer")
@@ -1216,10 +1228,6 @@ async def security_headers(request: Request, call_next):
     elif path in ("/", "/index.html", "/sw.js", "/manifest.webmanifest"):
         # Must be revalidated every load or a deploy can never reach the client.
         resp.headers["Cache-Control"] = "no-cache, must-revalidate"
-    # HSTS only over TLS — behind cloudflared/Tailscale the local hop is plain HTTP,
-    # so trust the forwarded scheme they set.
-    https = (request.url.scheme == "https"
-             or request.headers.get("x-forwarded-proto", "").lower() == "https")
     if https:
         resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     return resp
