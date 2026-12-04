@@ -474,6 +474,73 @@ button.hs-card:hover { filter: brightness(1.06); }
 .cat-bar i { display: block; height: 100%; border-radius: inherit; }
 .cat-a { font-weight: 600; color: var(--ink-soft); }
 
+
+/* ============================================== Photos like Google Photos
+   Photos sit straight on the page: no card around the library, tight gaps,
+   square-edged tiles, a quiet date heading. */
+.ptl-surface { background: transparent; border-radius: 0; padding: 0; margin-top: 0; }
+.ptl-tile { border-radius: 2px; background: color-mix(in srgb, var(--line) 60%, transparent); }
+.ptl-tile.sel { border-radius: 8px; }
+.ptl-head { font-size: 14px; font-weight: 600; padding: 12px 0 6px; }
+
+/* ================================================ Files like Google Drive */
+.doc-viewbar { display: flex; align-items: center; justify-content: space-between; margin: 6px 0 8px; }
+.doc-viewbar-t { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.doc-viewsw { display: flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; background: var(--card); }
+.doc-viewsw button { display: grid; place-items: center; width: 40px; height: 30px; border: 0; background: none; color: var(--ink-soft); cursor: pointer; }
+.doc-viewsw button + button { border-left: 1px solid var(--line); }
+.doc-viewsw button.on { background: color-mix(in srgb, var(--c-documents) 14%, var(--card)); color: var(--c-documents); }
+
+/* Grid: small thumbnail cards, as many as fit. */
+.doc-grid { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 10px; }
+.doc-card { border-radius: 10px; box-shadow: none; }
+.doc-card:hover { border-color: color-mix(in srgb, var(--c-documents) 45%, var(--line)); }
+.doc-thumb { aspect-ratio: 4 / 3; }
+.doc-fileicon span { font-size: 28px; }
+.doc-meta { padding: 8px 10px 9px; }
+.doc-title { font-size: 13px; font-weight: 600; }
+.doc-sub { font-size: 11.5px; }
+.doc-col, .doc-sub-exp, .doc-listhead { display: none; }
+
+/* List: Drive's rows — icon, name, modified, size. */
+.doc-listhead, .doc-grid.as-list .doc-hit {
+  grid-template-columns: 36px minmax(0, 1fr) 130px 80px; gap: 12px; align-items: center;
+}
+.doc-listhead { display: grid; padding: 0 76px 6px 12px; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-faint); }
+.doc-grid.as-list { display: flex; flex-direction: column; gap: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.as-list .doc-card { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; overflow: visible; background: transparent; }
+.as-list .doc-card:last-child { border-bottom: 0; }
+.as-list .doc-card:hover { background: color-mix(in srgb, var(--c-documents) 5%, var(--card)); }
+.as-list .doc-card.picked { box-shadow: none; background: color-mix(in srgb, var(--c-documents) 10%, var(--card)); }
+.as-list .doc-hit { display: grid; padding: 6px 76px 6px 12px; }
+.as-list .doc-thumb { width: 32px; height: 32px; aspect-ratio: auto; border-radius: 6px; }
+.as-list .doc-fileicon span { font-size: 17px; }
+.as-list .doc-fileicon b, .as-list .doc-thumb .doc-exp, .as-list .doc-star { display: none; }
+.as-list .doc-meta { padding: 0; display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.as-list .doc-title { font-weight: 500; font-size: 13.5px; flex: 0 1 auto; min-width: 0; }
+.as-list .doc-sub { margin: 0; display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; }
+.as-list .doc-sub-exp { display: inline-flex; }
+.as-list .doc-sub-exp .doc-exp { position: static; font-size: 10.5px; padding: 2px 7px; }
+.as-list .doc-col { display: block; font-size: 12.5px; color: var(--ink-faint); white-space: nowrap; }
+.as-list .doc-pick { top: 50%; right: 10px; transform: translateY(-50%); width: 22px; height: 22px; font-size: 12px;
+                     border: 2px solid var(--line); background: var(--card); color: #fff; }
+.as-list .doc-pick.on { background: var(--c-documents); border-color: var(--c-documents); }
+.as-list .doc-move { top: 50%; left: auto; right: 40px; transform: translateY(-50%); width: 26px; height: 26px;
+                     background: var(--bg); color: var(--ink-soft); line-height: 26px; }
+@media (max-width: 640px) {
+  .doc-listhead, .doc-grid.as-list .doc-hit { grid-template-columns: 32px minmax(0, 1fr) 84px; }
+  .as-list .doc-col:last-of-type, .doc-listhead span:last-child { display: none; }
+  .as-list .doc-meta { flex-direction: column; gap: 1px; align-items: flex-start; }
+  .doc-grid:not(.as-list) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Photos search mode: a small two-way toggle, not a full-width bar. */
+.smart-row { gap: 0; margin: -4px 0 10px; width: max-content; max-width: 100%; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; background: var(--card); }
+.smart-row .chip { flex: 0 0 auto; border: 0; border-radius: 0; background: transparent; padding: 5px 12px; font-size: 12.5px; color: var(--ink-soft); }
+.smart-row .chip.on { background: color-mix(in srgb, var(--c-gallery) 14%, var(--card)); color: var(--c-gallery); }
+/* The photo layout switcher sits flat, like the rest of the page. */
+.view-switch { box-shadow: none; border: 1px solid var(--line); }
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the

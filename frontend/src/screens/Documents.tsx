@@ -106,6 +106,10 @@ export default function Documents() {
   const toast = useToast()
   const canEdit = can('documents')
   const fileRef = useRef<HTMLInputElement>(null)
+  // List by default, as in Google Drive; the choice is remembered.
+  const [layout, setLayout] = useState<'list' | 'grid'>(() =>
+    (localStorage.getItem('docs.layout') as 'list' | 'grid') || 'list')
+  const setLayoutSaved = (v: 'list' | 'grid') => { localStorage.setItem('docs.layout', v); setLayout(v) }
 
   const [data, setData] = useState<DocumentsData | null>(null)
   const [cats, setCats] = useState<Cat[]>(BUILTIN_CATS)
@@ -500,7 +504,27 @@ export default function Documents() {
                     ))}
                   </div>
                 )}
-                <div className="doc-grid">
+                {items.length > 0 && (
+                  <div className="doc-viewbar">
+                    <span className="doc-viewbar-t">Files</span>
+                    <div className="doc-viewsw" role="group" aria-label="Layout">
+                      <button className={layout === 'list' ? 'on' : ''} onClick={() => setLayoutSaved('list')}
+                        aria-label="List" title="List">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>
+                      </button>
+                      <button className={layout === 'grid' ? 'on' : ''} onClick={() => setLayoutSaved('grid')}
+                        aria-label="Grid" title="Grid">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" /></svg>
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {layout === 'list' && items.length > 0 && (
+                  <div className="doc-listhead" aria-hidden="true">
+                    <span /><span>Name</span><span>Modified</span><span>Size</span>
+                  </div>
+                )}
+                <div className={`doc-grid${layout === 'list' ? ' as-list' : ''}`}>
                   {items.map((d) => (
                     <DocCard key={d.id} d={d}
                       selected={sel.has(d.id)}
@@ -652,6 +676,22 @@ function ExpiryBadge({ d }: { d: DocumentItem }) {
   return <span className={`doc-exp ${s}`}>{txt}</span>
 }
 
+/** "4 Dec 2026", or a dash. */
+function shortDate(iso?: string | null): string {
+  if (!iso) return '—'
+  const t = new Date(iso.length === 10 ? iso + 'T00:00:00' : iso)
+  return Number.isNaN(t.getTime()) ? '—'
+    : t.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+/** "412 KB", "1.2 MB". */
+function fileSize(n?: number | null): string {
+  if (!n) return '—'
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`
+  return `${(n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB`
+}
+
 function DocCard({ d, onOpen, onMove, selected, selecting, onToggle, draggable }: {
   d: DocumentItem; onOpen: () => void; onMove?: () => void
   selected?: boolean; selecting?: boolean; onToggle?: () => void; draggable?: boolean
@@ -687,8 +727,11 @@ function DocCard({ d, onOpen, onMove, selected, selecting, onToggle, draggable }
         </div>
         <div className="doc-meta">
           <div className="doc-title">{d.title}</div>
-          <div className="doc-sub">{meta.emoji} {meta.label}{d.doc_number ? ` · ${mask(d.doc_number)}` : ''}</div>
+          <div className="doc-sub">{meta.emoji} {meta.label}{d.doc_number ? ` · ${mask(d.doc_number)}` : ''}<span className="doc-sub-exp"><ExpiryBadge d={d} /></span></div>
         </div>
+        {/* Only shown in the list layout: Drive's Modified and Size columns. */}
+        <span className="doc-col">{shortDate(d.updated_at || d.created_at)}</span>
+        <span className="doc-col">{fileSize(d.size_bytes)}</span>
       </button>
       {onMove && (
         <button className="doc-move" title="Move to a folder"
