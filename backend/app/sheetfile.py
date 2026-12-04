@@ -47,9 +47,14 @@ from typing import Any
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-from openpyxl.styles.colors import COLOR_INDEX
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.datetime import to_excel
+
+from .excel_look import (CF_PLUGIN, OFFICE_2013_THEME, Palette, apply_tint,
+                         cf_from_univer, cf_to_univer, merge_table_look,
+                         original_cf, strip_table_look, sync_table_headers,
+                         table_looks, TABLE_LOOK_KEY)
+from .xlsx_structure import apply_structure
 
 #: Extensions this can OPEN in the editor, and what each saves back as.
 #: .xls (the pre-2007 binary format), .ods and .numbers are not here: openpyxl
@@ -62,11 +67,14 @@ SHEET_EXT = {"xlsx", "xlsm", "xls", "csv", "tsv", "ods", "numbers"}
 MAX_CELLS = 250_000
 MAX_SHEETS = 64
 
-#: Univer's defaults, in pixels. Excel's default column is 8.43 characters
-#: (64 px) and its default row 15 pt (20 px); the editor draws an 11 pt font
-#: and clips at 20, so rows get a little more room than Excel gives them.
+#: Univer's defaults, in pixels — used for a CSV and for a sheet the editor
+#: adds. An .xlsx opens at EXCEL's sizes instead (below), so its columns and
+#: rows sit where they sit in Excel.
 DEFAULT_COL_PX = 73
 DEFAULT_ROW_PX = 24
+#: Excel's: a column of 8.43 characters is 64 px, a row of 15 pt is 20 px.
+EXCEL_COL_PX = 64
+EXCEL_ROW_PT = 15.0
 
 #: Grid room beyond the data, so a sheet with ten rows is not a ten-row sheet.
 MIN_ROWS = 100
@@ -100,13 +108,8 @@ V_TO_UNIVER = {"top": V_TOP, "center": V_MIDDLE, "bottom": V_BOTTOM,
                "justify": V_MIDDLE, "distributed": V_MIDDLE}
 V_FROM_UNIVER = {V_TOP: "top", V_MIDDLE: "center", V_BOTTOM: "bottom"}
 
-#: The default Office theme, by THEME INDEX as a cell style uses it. Note the
-#: order: a cell's theme=0 is lt1 (white) and theme=1 is dk1 (black), the
-#: reverse of how the theme file lists them. A workbook that ships its own
-#: theme gets these approximations; the alternative is reading theme1.xml's
-#: DrawingML, which openpyxl exposes only as a string.
-THEME_RGB = ["FFFFFF", "000000", "E7E6E6", "44546A", "4472C4", "ED7D31",
-             "A5A5A5", "FFC000", "5B9BD5", "70AD47", "0563C1", "954F72"]
+#: Kept for callers that predate excel_look; a file's OWN theme is used now.
+THEME_RGB = OFFICE_2013_THEME
 
 
 class SheetError(ValueError):
@@ -114,57 +117,14 @@ class SheetError(ValueError):
 
 
 # ----------------------------------------------------------------------------
-# Colours
+# Colours — see excel_look.py, which resolves them against the file's theme.
 
-def _apply_tint(rgb: str, tint: float) -> str:
-    """Excel's tint, applied to a hex colour. Positive lightens, negative darkens.
-
-    Done in HLS the way the spec describes, on the luminance only, so a tinted
-    accent keeps its hue — a plain blend towards white would wash it grey.
-    """
-    import colorsys
-    r, g, b = (int(rgb[i:i + 2], 16) / 255 for i in (0, 2, 4))
-    h, l, s = colorsys.rgb_to_hls(r, g, b)
-    if tint < 0:
-        l = l * (1 + tint)
-    else:
-        l = l * (1 - tint) + tint
-    r, g, b = colorsys.hls_to_rgb(h, max(0.0, min(1.0, l)), s)
-    return "".join(f"{round(x * 255):02X}" for x in (r, g, b))
+_apply_tint = apply_tint
 
 
-def _rgb_of(color) -> str | None:
+def _rgb_of(color, pal: Palette | None = None) -> str | None:
     """'#RRGGBB' for an openpyxl Color, or None when it is 'no colour'."""
-    if color is None:
-        return None
-    try:
-        kind = color.type
-    except AttributeError:
-        return None
-    rgb = None
-    if kind == "rgb" and isinstance(color.rgb, str):
-        raw = color.rgb.upper()
-        # ARGB most of the time; six characters when the alpha was omitted.
-        rgb = raw[-6:] if len(raw) in (6, 8) and all(c in "0123456789ABCDEF" for c in raw) else None
-        if rgb is None:
-            return None
-        # openpyxl reports a missing fill colour as "00000000" — alpha zero.
-        if len(raw) == 8 and raw[:2] == "00" and rgb == "000000":
-            return None
-    elif kind == "theme" and isinstance(color.theme, int) and 0 <= color.theme < len(THEME_RGB):
-        rgb = THEME_RGB[color.theme]
-    elif kind == "indexed" and isinstance(color.indexed, int) and 0 <= color.indexed < len(COLOR_INDEX):
-        idx = COLOR_INDEX[color.indexed]
-        # 64 and 65 are "system foreground/background", which are not colours.
-        if color.indexed >= 64:
-            return None
-        rgb = idx[-6:]
-    if rgb is None:
-        return None
-    tint = getattr(color, "tint", 0) or 0
-    if tint:
-        rgb = _apply_tint(rgb, float(tint))
-    return "#" + rgb
+    return (pal or Palette()).rgb(color)
 
 
 _HEX = re.compile(r"^#?([0-9a-fA-F]{6})([0-9a-fA-F]{2})?$")
@@ -189,15 +149,40 @@ def _hex_of(value) -> str | None:
 # ----------------------------------------------------------------------------
 # Styles: openpyxl cell -> Univer IStyleData -> openpyxl objects
 
-def _style_of(cell) -> dict | None:
-    """The Univer style of one cell, or None when it has nothing worth saying."""
+#: (name, size) of a workbook with no font table — Excel 2007-2022's default.
+DEFAULT_FONT = ("Calibri", 11.0)
+
+
+def _default_font(wb) -> tuple[str, float]:
+    """The workbook's own default font: what an unformatted cell is drawn in.
+    Calibri 11 for files from Excel 2007-2022, Aptos Narrow 11 from Excel
+    2023 on — which is why it is read, not assumed."""
+    try:
+        f = wb._fonts[0]
+        return (f.name or DEFAULT_FONT[0]), float(f.sz or DEFAULT_FONT[1])
+    except (AttributeError, IndexError, TypeError, ValueError):
+        return DEFAULT_FONT
+
+
+def _size(sz: float):
+    return int(sz) if float(sz) == int(sz) else float(sz)
+
+
+def _style_of(cell, pal: Palette | None = None,
+              dfont: tuple[str, float] = DEFAULT_FONT) -> dict | None:
+    """The Univer style of one cell, or None when it has nothing worth saying.
+
+    Font name and size are said only where they differ from the workbook's
+    default, which the editor is given once as the workbook's default style.
+    """
+    pal = pal or Palette()
     out: dict[str, Any] = {}
     f = cell.font
     if f is not None:
-        if f.name and f.name != "Calibri":
+        if f.name and f.name != dfont[0]:
             out["ff"] = f.name
-        if f.sz and float(f.sz) != 11.0:
-            out["fs"] = float(f.sz) if float(f.sz) != int(f.sz) else int(f.sz)
+        if f.sz and float(f.sz) != dfont[1]:
+            out["fs"] = _size(f.sz)
         if f.b:
             out["bl"] = 1
         if f.i:
@@ -206,14 +191,27 @@ def _style_of(cell) -> dict | None:
             out["ul"] = {"s": 1}
         if f.strike:
             out["st"] = {"s": 1}
-        c = _rgb_of(f.color)
+        c = pal.rgb(f.color)
         if c and c != "#000000":
             out["cl"] = {"rgb": c}
     fill = cell.fill
-    if fill is not None and getattr(fill, "patternType", None) == "solid":
-        c = _rgb_of(fill.fgColor)
+    pt = getattr(fill, "patternType", None) if fill is not None else None
+    if pt == "solid":
+        c = pal.rgb(fill.fgColor)
         if c:
             out["bg"] = {"rgb": c}
+    elif pt and pt != "none":
+        # A hatched pattern (gray125, lightGrid ...). The editor draws only
+        # solid fills; the pattern's colour is the nearest it can show.
+        c = pal.rgb(fill.fgColor) or pal.rgb(fill.bgColor)
+        if c:
+            out["bg"] = {"rgb": c}
+    elif fill is not None and getattr(fill, "type", None) == "gradient":
+        stops = list(getattr(fill, "stop", None) or [])
+        if stops:
+            c = pal.rgb(stops[0].color)
+            if c:
+                out["bg"] = {"rgb": c}
     a = cell.alignment
     if a is not None:
         if a.horizontal in H_TO_UNIVER:
@@ -234,7 +232,7 @@ def _style_of(cell) -> dict | None:
         for key, side in (("t", b.top), ("b", b.bottom), ("l", b.left), ("r", b.right)):
             if side is not None and side.style in BORDER_TO_UNIVER:
                 bd[key] = {"s": BORDER_TO_UNIVER[side.style],
-                           "cl": {"rgb": _rgb_of(side.color) or "#000000"}}
+                           "cl": {"rgb": pal.rgb(side.color) or "#000000"}}
         if bd:
             out["bd"] = bd
     nf = cell.number_format
@@ -243,11 +241,17 @@ def _style_of(cell) -> dict | None:
     return out or None
 
 
-def _apply_style(cell, st: dict) -> None:
-    """Put a Univer IStyleData onto an openpyxl cell."""
+def _apply_style(cell, st: dict, dfont: tuple[str, float] | None = None) -> None:
+    """Put a Univer IStyleData onto an openpyxl cell.
+
+    `dfont` is the workbook's default font: a style that names no font means
+    THAT font (see _style_of), so it is written out rather than left blank.
+    """
     if not isinstance(st, dict):
         return
     font_kw: dict[str, Any] = {}
+    if dfont is not None:
+        font_kw["name"], font_kw["sz"] = dfont[0], dfont[1]
     if st.get("ff"):
         font_kw["name"] = str(st["ff"])[:64]
     if st.get("fs"):
@@ -413,6 +417,9 @@ def read_xlsx(data: bytes, title: str, unit_id: str) -> dict:
     if len(wb.worksheets) > MAX_SHEETS:
         raise SheetError(f"That workbook has more than {MAX_SHEETS} sheets")
 
+    pal = Palette.of(wb)
+    dfont = _default_font(wb)
+    cf_by_sheet: dict[str, list] = {}
     styles: dict[str, dict] = {}
     style_ids: dict[str, str] = {}
 
@@ -434,12 +441,25 @@ def read_xlsx(data: bytes, title: str, unit_id: str) -> dict:
         sid = _sheet_id(n)
         cell_data: dict[str, dict[str, dict]] = {}
         max_r = max_c = 0
+        # Excel tables draw their header, stripes and borders from a table
+        # style, not from the cells; that look goes under each cell's own.
+        looks = table_looks(ws, pal)
+
+        def put(r: int, c: int, entry: dict) -> None:
+            nonlocal total_cells, max_r, max_c
+            total_cells += 1
+            if total_cells > MAX_CELLS:
+                raise SheetError(f"That workbook has more than {MAX_CELLS:,} filled cells, "
+                                 "which is more than the editor can hold")
+            cell_data.setdefault(str(r), {})[str(c)] = entry
+            max_r, max_c = max(max_r, r + 1), max(max_c, c + 1)
 
         for row in ws.iter_rows():
             for cell in row:
-                if cell.value is None and not cell.has_style:
-                    continue
                 r, c = cell.row - 1, cell.column - 1
+                look = looks.pop((r, c), None)
+                if cell.value is None and not cell.has_style and look is None:
+                    continue
                 entry: dict[str, Any] = {}
                 v, t, f = _value_of(cell, cws.cell(row=cell.row, column=cell.column) if cws else None)
                 if v is not None:
@@ -448,18 +468,23 @@ def read_xlsx(data: bytes, title: str, unit_id: str) -> dict:
                     entry["t"] = t
                 if f:
                     entry["f"] = f
-                if cell.has_style:
-                    st = _style_of(cell)
-                    if st:
-                        entry["s"] = style_id(st)
+                st = _style_of(cell, pal, dfont) if cell.has_style else None
+                if look:
+                    st = merge_table_look(st, look)
+                if st:
+                    entry["s"] = style_id(st)
                 if not entry:
                     continue
-                total_cells += 1
-                if total_cells > MAX_CELLS:
-                    raise SheetError(f"That workbook has more than {MAX_CELLS:,} filled cells, "
-                                     "which is more than the editor can hold")
-                cell_data.setdefault(str(r), {})[str(c)] = entry
-                max_r, max_c = max(max_r, r + 1), max(max_c, c + 1)
+                put(r, c, entry)
+        # Table cells that hold nothing at all still show the table's look.
+        for (r, c), look in sorted(looks.items()):
+            st = merge_table_look(None, look)
+            if st:
+                put(r, c, {"s": style_id(st)})
+
+        rules, _ = cf_to_univer(ws, pal)
+        if rules:
+            cf_by_sheet[sid] = rules
 
         # Column widths. openpyxl keys dimensions by letter and a dimension may
         # span min..max when Excel grouped equal columns.
@@ -472,13 +497,24 @@ def read_xlsx(data: bytes, title: str, unit_id: str) -> dict:
             px = _px_from_chars(dim.width) if dim.width else None
             for ci in range(lo, hi + 1):
                 d: dict[str, Any] = {}
-                if px and dim.customWidth:
+                # Any stored width is the width Excel draws, whether or not
+                # the file flags it customWidth (many writers never do).
+                if px:
                     d["w"] = px
                 if dim.hidden:
                     d["hd"] = 1
                 if d:
                     column_data[str(ci - 1)] = d
                     max_c = max(max_c, ci)
+
+        row_pt_default = EXCEL_ROW_PT
+        if ws.sheet_format is not None and ws.sheet_format.defaultRowHeight:
+            try:
+                row_pt_default = float(ws.sheet_format.defaultRowHeight) or EXCEL_ROW_PT
+            except (TypeError, ValueError):
+                row_pt_default = EXCEL_ROW_PT
+        # A bigger default font makes Excel's rows taller (Calibri 14 -> 18.75 pt).
+        row_pt_default = max(row_pt_default, round(dfont[1] * 1.3 * 4) / 4)
 
         row_data: dict[str, dict] = {}
         for ri, dim in ws.row_dimensions.items():
@@ -492,6 +528,21 @@ def read_xlsx(data: bytes, title: str, unit_id: str) -> dict:
             if d:
                 row_data[str(int(ri) - 1)] = d
                 max_r = max(max_r, int(ri))
+        # A row with no height of its own is as tall as its largest font in
+        # Excel (an 18 pt title gets a 23.25 pt row). The editor does not
+        # measure, so the height Excel would compute is given as an automatic
+        # one (`ia`), which a save does not write back as a fixed height.
+        for r_s, cols in cell_data.items():
+            if "h" in row_data.get(r_s, {}):
+                continue
+            biggest = 0.0
+            for entry in cols.values():
+                st = styles.get(entry.get("s")) if isinstance(entry.get("s"), str) else None
+                if st and st.get("fs"):
+                    biggest = max(biggest, float(st["fs"]))
+            if biggest > dfont[1]:
+                pt = max(row_pt_default, round(biggest * 1.3 * 4) / 4)
+                row_data.setdefault(r_s, {}).update({"h": int(round(pt * 96 / 72)), "ia": 1})
 
         merges = []
         for rng in ws.merged_cells.ranges:
@@ -511,16 +562,15 @@ def read_xlsx(data: bytes, title: str, unit_id: str) -> dict:
             except Exception:
                 pass
 
-        default_col = DEFAULT_COL_PX
+        # Excel's own default sizes, so the grid lines fall where Excel's do.
+        default_col = EXCEL_COL_PX
         if ws.sheet_format is not None and ws.sheet_format.defaultColWidth:
-            default_col = _px_from_chars(ws.sheet_format.defaultColWidth) or DEFAULT_COL_PX
-        default_row = DEFAULT_ROW_PX
-        if ws.sheet_format is not None and ws.sheet_format.customHeight and ws.sheet_format.defaultRowHeight:
-            default_row = int(round(float(ws.sheet_format.defaultRowHeight) * 96 / 72))
+            default_col = _px_from_chars(ws.sheet_format.defaultColWidth) or EXCEL_COL_PX
+        default_row = int(round(row_pt_default * 96 / 72))
 
         tab = None
         try:
-            tab = _rgb_of(ws.sheet_properties.tabColor) if ws.sheet_properties.tabColor else None
+            tab = pal.rgb(ws.sheet_properties.tabColor) if ws.sheet_properties.tabColor else None
         except Exception:
             tab = None
 
@@ -537,6 +587,7 @@ def read_xlsx(data: bytes, title: str, unit_id: str) -> dict:
             "scrollLeft": 0,
             "defaultColumnWidth": default_col,
             "defaultRowHeight": default_row,
+            "defaultStyle": {"ff": dfont[0], "fs": _size(dfont[1])},
             "mergeData": merges,
             "cellData": cell_data,
             "rowData": row_data,
@@ -551,6 +602,9 @@ def read_xlsx(data: bytes, title: str, unit_id: str) -> dict:
     if not order:
         raise SheetError("That workbook has no sheets")
 
+    resources = []
+    if cf_by_sheet:
+        resources.append({"name": CF_PLUGIN, "data": json.dumps(cf_by_sheet, separators=(",", ":"))})
     return {
         "id": unit_id,
         "name": title,
@@ -559,7 +613,9 @@ def read_xlsx(data: bytes, title: str, unit_id: str) -> dict:
         "sheetOrder": order,
         "sheets": sheets,
         "styles": styles,
-        "resources": [],
+        # Every cell without a font of its own is drawn in the file's default.
+        "defaultStyle": {"ff": dfont[0], "fs": _size(dfont[1])},
+        "resources": resources,
     }
 
 
@@ -704,8 +760,7 @@ def _cell_value(entry: dict):
     return str(v)
 
 
-def write_xlsx(book: dict) -> bytes:
-    """Univer IWorkbookData -> .xlsx bytes. Raises SheetError on a malformed book."""
+def _book_order(book: dict) -> list[str]:
     if not isinstance(book, dict) or not isinstance(book.get("sheets"), dict):
         raise SheetError("That is not a workbook")
     sheets = book["sheets"]
@@ -715,6 +770,435 @@ def write_xlsx(book: dict) -> bytes:
         raise SheetError("That workbook has no sheets")
     if len(order) > MAX_SHEETS:
         raise SheetError(f"That workbook has more than {MAX_SHEETS} sheets")
+    return order
+
+
+def write_xlsx(book: dict, original: bytes | None = None,
+               structure: list | None = None) -> bytes | None:
+    """Univer IWorkbookData -> .xlsx bytes. Raises SheetError on a malformed book.
+
+    With `original` (the file the editor opened), the edits are written INTO
+    that file rather than into a new one, and None is returned when the book
+    changes nothing. That is what keeps everything the editor does not model —
+    Excel tables, conditional formatting the editor cannot show, data
+    validation, defined names, the theme, print settings, hyperlinks,
+    comments — exactly as Excel left it: a cell nobody touched is never
+    rewritten. Without it (or if the original cannot be read), a new file is
+    built from the book alone.
+
+    `structure` is the editor's list of rows and columns inserted or deleted
+    since the file was opened (or last saved); they are replayed on the
+    original first — see xlsx_structure.py — so tables and validation lists
+    move with their data.
+    """
+    _book_order(book)
+    if original is not None:
+        try:
+            wb = load_workbook(io.BytesIO(original), data_only=False)
+        except Exception:
+            wb = None
+        if wb is not None:
+            moved = False
+            if structure:
+                sheet_of = {_sheet_id(n): ws for n, ws in enumerate(wb.worksheets, start=1)}
+                if apply_structure(wb, sheet_of, structure):
+                    buf = io.BytesIO()
+                    wb.save(buf)
+                    original = buf.getvalue()
+                    wb = load_workbook(io.BytesIO(original), data_only=False)
+                    moved = True
+            out = _write_into(book, original, wb)
+            if out is None and moved:
+                # Only rows moved and nothing else: still a change to keep.
+                out = _normalise_zip(original)
+            return out
+    return _write_fresh(book)
+
+
+def _canon(x) -> str:
+    return json.dumps(x, sort_keys=True, separators=(",", ":"), default=str)
+
+
+def _raw_style(entry: dict | None, styles: dict) -> dict:
+    s = entry.get("s") if isinstance(entry, dict) else None
+    if isinstance(s, str):
+        s = styles.get(s)
+    return s if isinstance(s, dict) else {}
+
+
+def _style_dict(entry: dict, styles: dict, raw: dict | None = None) -> dict:
+    s = raw if raw is not None else _raw_style(entry, styles)
+    if not s:
+        return {}
+    # The formatting the CELL carries: what an Excel table drew is taken off,
+    # since the table style goes on drawing it (excel_look.strip_table_look).
+    s = strip_table_look(s)
+    # Univer writes empty or null members for a style it has touched and then
+    # reset; they say nothing and must not read as a change.
+    return {k: v for k, v in s.items() if v not in (None, {}, [], "")}
+
+
+def _value_key(entry: dict):
+    v = _cell_value(entry)
+    if isinstance(v, bool):
+        return ("b", v)
+    if isinstance(v, (int, float)):
+        return ("n", float(v))
+    return ("s", v)
+
+
+def _resolve_shared(cell_data: dict) -> dict:
+    """cellData with every shared-formula follower given its own formula."""
+    origins: dict[str, tuple[int, int, str]] = {}
+    for r_s, cols in cell_data.items():
+        if not isinstance(cols, dict):
+            continue
+        for c_s, entry in cols.items():
+            if isinstance(entry, dict) and entry.get("si") and isinstance(entry.get("f"), str):
+                try:
+                    origins.setdefault(str(entry["si"]), (int(r_s), int(c_s), entry["f"]))
+                except ValueError:
+                    pass
+    out: dict[tuple[int, int], dict] = {}
+    for r_s, cols in cell_data.items():
+        if not isinstance(cols, dict):
+            continue
+        try:
+            r = int(r_s)
+        except ValueError:
+            continue
+        for c_s, entry in cols.items():
+            if not isinstance(entry, dict):
+                continue
+            try:
+                c = int(c_s)
+            except ValueError:
+                continue
+            if r < 0 or c < 0 or r >= 1_048_576 or c >= 16_384:
+                continue
+            if entry.get("si") and not entry.get("f") and str(entry["si"]) in origins:
+                orow, ocol, of = origins[str(entry["si"])]
+                entry = dict(entry, f=shift_formula(of, r - orow, c - ocol))
+            out[(r, c)] = entry
+    return out
+
+
+def _cf_rules(book: dict) -> dict | None:
+    """{sheet id: rules} from the book's conditional-formatting resource, or
+    None when the book carries no such resource at all (an editor without the
+    plugin), which means "leave the file's rules alone"."""
+    for res in (book.get("resources") or []):
+        if isinstance(res, dict) and res.get("name") == CF_PLUGIN:
+            data = res.get("data")
+            if not data:
+                return {}
+            try:
+                parsed = json.loads(data) if isinstance(data, str) else data
+            except ValueError:
+                return {}
+            return parsed if isinstance(parsed, dict) else {}
+    return None
+
+
+def _explode_columns(ws) -> None:
+    """Split grouped column dimensions (Excel stores B:F of one width as one
+    entry) into one per column, so changing one column cannot leave two
+    overlapping entries — a file Excel would have to repair."""
+    from copy import copy
+    for key, dim in list(ws.column_dimensions.items()):
+        lo, hi = dim.min, dim.max
+        if lo and hi and hi > lo:
+            for ci in range(lo, hi + 1):
+                nd = copy(dim)
+                nd.index = get_column_letter(ci)
+                nd.min = nd.max = ci
+                ws.column_dimensions[nd.index] = nd
+            if key != get_column_letter(lo):
+                ws.column_dimensions.pop(key, None)
+
+
+def _copies_look(style: dict, look: dict) -> bool:
+    """Does `style` carry the table look `look` (its fill, or its borders)?"""
+    from .excel_look import _same
+    if "bg" in look and _same(style.get("bg"), look["bg"]):
+        return True
+    lbd, sbd = look.get("bd") or {}, style.get("bd") or {}
+    return bool(lbd) and all(_same(sbd.get(k), v) for k, v in lbd.items())
+
+
+def _table_rects(ws) -> list[tuple[int, int, int, int]]:
+    """(top, left, bottom, right), 0-based, of every Excel table on the sheet."""
+    from openpyxl.utils.cell import range_boundaries
+    out = []
+    try:
+        tables = list(ws.tables.values())
+    except AttributeError:
+        return out
+    for t in tables:
+        try:
+            c0, r0, c1, r1 = range_boundaries(t.ref)
+        except Exception:
+            continue
+        out.append((r0 - 1, c0 - 1, r1 - 1, c1 - 1))
+    return out
+
+
+def _reset_style(cell, dfont) -> None:
+    cell.font = Font(name=dfont[0], sz=dfont[1])
+    cell.fill = PatternFill()
+    cell.border = Border()
+    cell.alignment = Alignment()
+    cell.number_format = "General"
+
+
+def _write_into(book: dict, original: bytes, wb) -> bytes | None:
+    """The editor's book written over the original workbook, change by change."""
+    from openpyxl.cell.cell import MergedCell
+
+    order = _book_order(book)
+    base = read_xlsx(original, "", "")
+    dfont = _default_font(wb)
+    in_sheets, base_sheets = book["sheets"], base["sheets"]
+    in_styles = book.get("styles") if isinstance(book.get("styles"), dict) else {}
+    base_styles = base["styles"]
+    ws_of = {_sheet_id(n): ws for n, ws in enumerate(wb.worksheets, start=1)}
+    in_cf, base_cf = _cf_rules(book), (_cf_rules(base) or {})
+    changed = False
+    total = 0
+
+    # Sheets the editor deleted.
+    for sid in list(ws_of):
+        if sid not in in_sheets:
+            wb.remove(ws_of.pop(sid))
+            changed = True
+
+    # Names, with every rename done through a temporary name first so that
+    # swapping two names never collides halfway.
+    taken: set[str] = set()
+    wanted: dict[str, str] = {}
+    for sid in order:
+        sh = in_sheets[sid] if isinstance(in_sheets[sid], dict) else {}
+        wanted[sid] = _safe_sheet_name(sh.get("name"), taken)
+    for sid in order:
+        if sid in ws_of and ws_of[sid].title != wanted[sid]:
+            ws_of[sid].title = f"__sn_{sid}"[:31]
+            changed = True
+    for sid in order:
+        if sid not in ws_of:
+            ws_of[sid] = wb.create_sheet(title=wanted[sid])
+            changed = True
+        elif ws_of[sid].title != wanted[sid]:
+            ws_of[sid].title = wanted[sid]
+
+    for sid in order:
+        sh = in_sheets[sid] if isinstance(in_sheets[sid], dict) else {}
+        bs = base_sheets.get(sid) or {}
+        ws = ws_of[sid]
+
+        hidden = 1 if sh.get("hidden") else 0
+        if hidden != (1 if bs.get("hidden") else 0):
+            ws.sheet_state = "hidden" if hidden else "visible"
+            changed = True
+        tab = _hex_of(sh.get("tabColor"))
+        if tab != _hex_of(bs.get("tabColor")):
+            ws.sheet_properties.tabColor = tab
+            changed = True
+        grid = 0 if sh.get("showGridlines") == 0 else 1
+        if grid != (0 if bs.get("showGridlines") == 0 else 1):
+            ws.sheet_view.showGridLines = bool(grid)
+            changed = True
+
+        # Merges: compared as a set; any difference re-merges from the book.
+        def merges(s):
+            out = set()
+            for m in (s.get("mergeData") or []):
+                try:
+                    r1, r2 = sorted((int(m["startRow"]), int(m["endRow"])))
+                    c1, c2 = sorted((int(m["startColumn"]), int(m["endColumn"])))
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if (r1, c1) != (r2, c2) and min(r1, c1) >= 0:
+                    out.add((r1, c1, r2, c2))
+            return out
+        in_m, base_m = merges(sh), merges(bs)
+        if in_m != base_m:
+            for rng in list(ws.merged_cells.ranges):
+                ws.unmerge_cells(str(rng))
+            changed = True
+
+        in_cells = _resolve_shared(sh.get("cellData") if isinstance(sh.get("cellData"), dict) else {})
+        base_cells = _resolve_shared(bs.get("cellData") or {})
+        def own_in(key, entry) -> dict:
+            """The incoming cell's own formatting.
+
+            A cell that arrives WITHOUT the table-look marker but carrying a
+            table's look is a copy the editor made into an inserted row or
+            column: it rebuilds the copied style and drops keys it does not
+            know. Excel would copy only the neighbour's OWN format and let
+            the table draw the rest, so the copy borrows the marker of the
+            nearest marked cell above it (else to its left) — when what it
+            carries matches that cell's table look — and the copied banding
+            is taken off instead of being written into the file as fills.
+            """
+            raw = _raw_style(entry, in_styles)
+            if raw and TABLE_LOOK_KEY not in raw:
+                for step in ((-1, 0), (0, -1)):
+                    r, c = key[0] + step[0], key[1] + step[1]
+                    donor = None
+                    # Only through a run of identical copies (several rows
+                    # inserted at once) — never across a gap or another style.
+                    for _ in range(64):
+                        if r < 0 or c < 0:
+                            break
+                        d = _raw_style(in_cells.get((r, c)), in_styles)
+                        if TABLE_LOOK_KEY in d:
+                            donor = d
+                            break
+                        if _canon(d) != _canon(raw):
+                            break
+                        r, c = r + step[0], c + step[1]
+                    if donor is not None and _copies_look(raw, donor[TABLE_LOOK_KEY]):
+                        raw = dict(raw, **{TABLE_LOOK_KEY: donor[TABLE_LOOK_KEY]})
+                        break
+            return _style_dict(entry, in_styles, raw)
+
+        cells_changed = False
+        for key in set(in_cells) | set(base_cells):
+            a, b = in_cells.get(key), base_cells.get(key)
+            a_val = _value_key(a) if a else ("s", None)
+            b_val = _value_key(b) if b else ("s", None)
+            a_st = own_in(key, a) if a else {}
+            b_st = _style_dict(b, base_styles) if b else {}
+            val_diff, st_diff = a_val != b_val, _canon(a_st) != _canon(b_st)
+            if not val_diff and not st_diff:
+                continue
+            r, c = key
+            cell = ws.cell(row=r + 1, column=c + 1)
+            if isinstance(cell, MergedCell):
+                continue
+            total += 1
+            if total > MAX_CELLS:
+                raise SheetError(f"That workbook has more than {MAX_CELLS:,} filled cells")
+            if val_diff:
+                cell.value = _cell_value(a) if a else None
+            if st_diff:
+                _reset_style(cell, dfont)
+                if a_st:
+                    _apply_style(cell, a_st, dfont)
+            cells_changed = True
+        if cells_changed:
+            changed = True
+            sync_table_headers(ws)
+
+        if in_m != base_m:
+            for r1, c1, r2, c2 in sorted(in_m):
+                ws.merge_cells(start_row=r1 + 1, end_row=r2 + 1,
+                               start_column=c1 + 1, end_column=c2 + 1)
+
+        # Column widths and hidden columns.
+        in_cols = sh.get("columnData") if isinstance(sh.get("columnData"), dict) else {}
+        base_cols = bs.get("columnData") or {}
+        col_keys = [k for k in set(in_cols) | set(base_cols)
+                    if _canon(in_cols.get(k) or {}) != _canon(base_cols.get(k) or {})]
+        if col_keys:
+            _explode_columns(ws)
+            changed = True
+        for k in col_keys:
+            try:
+                ci = int(k)
+            except ValueError:
+                continue
+            if ci < 0 or ci >= 16_384:
+                continue
+            d = in_cols.get(k) if isinstance(in_cols.get(k), dict) else {}
+            dim = ws.column_dimensions[get_column_letter(ci + 1)]
+            w = _chars_from_px(d.get("w"))
+            dim.width = w if w is not None else None
+            dim.customWidth = w is not None
+            dim.hidden = bool(d.get("hd"))
+
+        # Row heights and hidden rows.
+        in_rows = sh.get("rowData") if isinstance(sh.get("rowData"), dict) else {}
+        base_rows = bs.get("rowData") or {}
+        for k in set(in_rows) | set(base_rows):
+            a = in_rows.get(k) if isinstance(in_rows.get(k), dict) else {}
+            b = base_rows.get(k) or {}
+            a_h = a.get("h")
+            # `ia` marks a height the editor measured for itself; it counts
+            # only when it differs from what the file said.
+            if a.get("ia") and a_h != b.get("h"):
+                a_h = None
+            if (a_h, bool(a.get("hd"))) == (b.get("h"), bool(b.get("hd"))):
+                continue
+            try:
+                ri = int(k)
+            except ValueError:
+                continue
+            if ri < 0 or ri >= 1_048_576:
+                continue
+            dim = ws.row_dimensions[ri + 1]
+            try:
+                dim.height = round(float(a_h) * 72 / 96, 2) if a_h else None
+            except (TypeError, ValueError):
+                dim.height = None
+            dim.hidden = bool(a.get("hd"))
+            changed = True
+
+        def fz(s):
+            f = s.get("freeze") if isinstance(s.get("freeze"), dict) else {}
+            try:
+                return max(0, int(f.get("ySplit") or 0)), max(0, int(f.get("xSplit") or 0))
+            except (TypeError, ValueError):
+                return 0, 0
+        if fz(sh) != fz(bs):
+            ys, xs = fz(sh)
+            ws.freeze_panes = ws.cell(row=ys + 1, column=xs + 1) if (ys or xs) else None
+            changed = True
+
+        if sh.get("defaultColumnWidth") != bs.get("defaultColumnWidth"):
+            dc = _chars_from_px(sh.get("defaultColumnWidth"))
+            if dc:
+                ws.sheet_format.defaultColWidth = dc
+                changed = True
+
+        if in_cf is not None:
+            a_rules = in_cf.get(sid) or []
+            b_rules = base_cf.get(sid) or []
+            if _canon(a_rules) != _canon(b_rules):
+                cf_from_univer(ws, a_rules if isinstance(a_rules, list) else [], b_rules,
+                               original_cf(ws))
+                changed = True
+
+    # Sheet order, as the editor has it; chart sheets keep their place after.
+    want = [ws_of[s] for s in order]
+    rest = [s for s in wb._sheets if s not in want]
+    if wb._sheets[:len(want)] != want:
+        wb._sheets = want + rest
+        changed = True
+    # The sheet Excel opens on must exist and be visible.
+    try:
+        act = wb.active
+    except Exception:
+        act = None
+    if act is None or act not in wb._sheets or getattr(act, "sheet_state", "visible") != "visible":
+        for i, s in enumerate(wb._sheets):
+            if getattr(s, "sheet_state", "visible") == "visible":
+                wb.active = i
+                break
+
+    if not changed:
+        return None
+    wb.properties.modified = _EPOCH
+    wb.properties.lastModifiedBy = "SafeNest"
+    buf = io.BytesIO()
+    wb.save(buf)
+    return _normalise_zip(buf.getvalue())
+
+
+def _write_fresh(book: dict) -> bytes:
+    """The book alone as a new .xlsx — for a book with no original file."""
+    order = _book_order(book)
+    sheets = book["sheets"]
     styles = book.get("styles") if isinstance(book.get("styles"), dict) else {}
 
     wb = Workbook()
@@ -782,7 +1266,7 @@ def write_xlsx(book: dict) -> bytes:
                 if value is not None:
                     cell.value = value
                 if isinstance(style, dict):
-                    _apply_style(cell, style)
+                    _apply_style(cell, strip_table_look(style))
 
         col_data = sh.get("columnData") if isinstance(sh.get("columnData"), dict) else {}
         for c_s, d in col_data.items():

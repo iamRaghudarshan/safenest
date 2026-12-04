@@ -1,0 +1,35 @@
+/* Excel's fonts, for a sheet drawn outside Excel.
+
+   A workbook names its fonts — Aptos Narrow (Excel 2023+), Calibri (2007-2022),
+   Cambria, Consolas — and the editor draws every cell in exactly that family.
+   On a machine without it, a canvas falls back to the browser's default, which
+   is a SERIF face: a heading in "Aptos Display" came out in Times. Each family
+   here is the real font when installed (local() asks the system first) and
+   otherwise the closest face every platform has: Segoe UI / Arial on Windows
+   and macOS, Roboto on Android, Helvetica on iPhone. Carlito and Caladea are
+   metric-compatible stand-ins for Calibri and Cambria where they exist. */
+
+@font-face { font-family: 'Aptos'; font-weight: 400;
+  src: local('Aptos'), local('Segoe UI'), local('Arial'), local('Roboto'), local('Helvetica'); }
+@font-face { font-family: 'Aptos'; font-weight: 700;
+  src: local('Aptos Bold'), local('Segoe UI Bold'), local('Arial Bold'), local('Roboto Bold'), local('Helvetica Bold'); }
+@font-face { font-family: 'Aptos Narrow'; font-weight: 400;
+  src: local('Aptos Narrow'), local('Arial Narrow'), local('Roboto Condensed'), local('Segoe UI'), local('Arial'), local('Roboto'), local('Helvetica'); }
+@font-face { font-family: 'Aptos Narrow'; font-weight: 700;
+  src: local('Aptos Narrow Bold'), local('Arial Narrow Bold'), local('Roboto Condensed Bold'), local('Segoe UI Bold'), local('Arial Bold'), local('Roboto Bold'), local('Helvetica Bold'); }
+@font-face { font-family: 'Aptos Display'; font-weight: 400;
+  src: local('Aptos Display'), local('Segoe UI'), local('Arial'), local('Roboto'), local('Helvetica'); }
+@font-face { font-family: 'Aptos Display'; font-weight: 700;
+  src: local('Aptos Display Bold'), local('Segoe UI Bold'), local('Arial Bold'), local('Roboto Bold'), local('Helvetica Bold'); }
+@font-face { font-family: 'Calibri'; font-weight: 400;
+  src: local('Calibri'), local('Carlito'), local('Segoe UI'), local('Arial'), local('Roboto'), local('Helvetica'); }
+@font-face { font-family: 'Calibri'; font-weight: 700;
+  src: local('Calibri Bold'), local('Carlito Bold'), local('Segoe UI Bold'), local('Arial Bold'), local('Roboto Bold'), local('Helvetica Bold'); }
+@font-face { font-family: 'Calibri Light'; font-weight: 400;
+  src: local('Calibri Light'), local('Segoe UI Light'), local('Arial'), local('Roboto Light'), local('Helvetica Light'); }
+@font-face { font-family: 'Cambria'; font-weight: 400;
+  src: local('Cambria'), local('Caladea'), local('Georgia'), local('Times New Roman'), local('Noto Serif'); }
+@font-face { font-family: 'Cambria'; font-weight: 700;
+  src: local('Cambria Bold'), local('Caladea Bold'), local('Georgia Bold'), local('Times New Roman Bold'), local('Noto Serif Bold'); }
+@font-face { font-family: 'Consolas'; font-weight: 400;
+  src: local('Consolas'), local('Cascadia Mono'), local('Menlo'), local('Courier New'), local('Droid Sans Mono'); }

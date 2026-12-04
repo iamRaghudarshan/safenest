@@ -211,14 +211,19 @@ def save(id: int, body: dict = Body(...), user: User = Depends(guard("documents"
         if fmt == "csv":
             raw = sheetfile.write_csv(book, delimiter="\t" if ext == "tsv" else ",")
         else:
-            raw = sheetfile.write_xlsx(book)
+            # Written INTO the file on disk, so what the editor does not model
+            # (Excel tables, validation, names, the theme) survives the save.
+            # None means the book changed nothing.
+            structure = body.get("structure")
+            raw = sheetfile.write_xlsx(book, original=raw_now,
+                                       structure=structure if isinstance(structure, list) else None)
     except sheetfile.SheetError as exc:
         raise HTTPException(422, str(exc))
     except Exception as exc:
         print(f"[sheets] save failed for {id}: {exc!r}")
         raise HTTPException(422, "That workbook could not be written")
 
-    new_hash = _sha(raw)
+    new_hash = _sha(raw) if raw is not None else current_hash
     if new_hash == current_hash:
         # Nothing changed — a save the editor sent out of caution. No file, no
         # version, no audit row: a no-op must not look like an edit.

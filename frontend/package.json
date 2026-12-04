@@ -10,6 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@univerjs/preset-sheets-conditional-formatting": "1.5.2",
     "@univerjs/preset-sheets-core": "1.5.2",
     "@univerjs/presets": "1.5.2",
     "react": "^19.2.7",

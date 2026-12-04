@@ -397,6 +397,245 @@ class Colours(unittest.TestCase):
         self.assertNotEqual(st["bg"]["rgb"], "#4472C4")     # tinted, not the raw accent
 
 
+def _excel_like() -> bytes:
+    """A workbook the way Excel 2023+ makes one: its own theme (accent 1 is
+    #156082, not 2013's #4472C4), Aptos Narrow, a "Format as Table" table,
+    conditional formatting and a validation list."""
+    from openpyxl.formatting.rule import CellIsRule, ColorScaleRule, FormulaRule
+    from openpyxl.styles.colors import Color
+    from openpyxl.worksheet.datavalidation import DataValidation
+    from openpyxl.worksheet.table import Table, TableStyleInfo
+    from openpyxl.writer.theme import theme_xml
+
+    wb = Workbook()
+    wb.loaded_theme = theme_xml.replace('<a:srgbClr val="4F81BD"/>', '<a:srgbClr val="156082"/>') \
+        .encode("utf-8")
+    wb._fonts[0].name = "Aptos Narrow"           # the workbook's default font
+    ws = wb.active
+    ws.title = "Sales"
+    ws.append(["Region", "Q1", "Q2"])
+    for row in (["North", 10, 30], ["South", 25, 5], ["East", 40, 20], ["West", 5, 50]):
+        ws.append(row)
+    t = Table(displayName="Sales", ref="A1:C5")
+    t.tableStyleInfo = TableStyleInfo(name="TableStyleMedium2", showRowStripes=True)
+    ws.add_table(t)
+    ws["E1"] = "accent"
+    ws["E1"].fill = PatternFill(patternType="solid", fgColor=Color(theme=4))
+    red = PatternFill(patternType="solid", bgColor="FFFFC7CE", fgColor="FFFFC7CE")
+    ws.conditional_formatting.add("B2:B5", CellIsRule(operator="greaterThan", formula=["20"],
+                                                      fill=red, font=Font(color="FF9C0006")))
+    ws.conditional_formatting.add("C2:C5", ColorScaleRule(start_type="min", start_color="FFF8696B",
+                                                          end_type="max", end_color="FF63BE7B"))
+    ws.conditional_formatting.add("A2:A5", FormulaRule(formula=['$A2="East"'], fill=red))
+    dv = DataValidation(type="list", formula1='"North,South,East,West"')
+    dv.add("A2:A5")
+    ws.add_data_validation(dv)
+    return _book_bytes(wb)
+
+
+class ExcelLook(unittest.TestCase):
+    """What Excel SHOWS, which is more than what the cells say."""
+
+    def setUp(self):
+        self.book = sf.read_xlsx(_excel_like(), "Sales", "u")
+        self.sh = self.book["sheets"]["sheet-1"]
+
+    def style(self, r, c):
+        return self.book["styles"][self.sh["cellData"][str(r)][str(c)]["s"]]
+
+    def test_tint_matches_excel(self):
+        # The swatches Excel shows for Office 2013's accents. Excel's exact
+        # rounding is not published and no standard HLS variant reproduces
+        # every swatch (tried: HLSMAX 240/255, integer and float, linear
+        # light); the spec's float method lands within 2 of 255 per channel,
+        # which no eye can tell apart.
+        for hx, tint, want in (("4472C4", 0.7999816888943144, "D9E1F2"),
+                               ("4472C4", 0.3999755851924192, "8EA9DB"),
+                               ("4472C4", -0.249977111117893, "2F5597"),
+                               ("ED7D31", 0.5999938962981048, "F8CBAD")):
+            got = sf._apply_tint(hx, tint)
+            for i in (0, 2, 4):
+                self.assertLessEqual(abs(int(got[i:i + 2], 16) - int(want[i:i + 2], 16)), 2,
+                                     f"{hx} tint {tint}: {got} vs Excel {want}")
+
+    def test_theme_colour_comes_from_the_file(self):
+        self.assertEqual(self.style(0, 4)["bg"], {"rgb": "#156082"})
+
+    def test_default_font_is_the_files(self):
+        self.assertEqual(self.book["defaultStyle"], {"ff": "Aptos Narrow", "fs": 11})
+
+    def test_table_header_band_and_borders(self):
+        head = self.style(0, 0)
+        self.assertEqual(head["bg"], {"rgb": "#156082"})          # accent 1, this file's
+        self.assertEqual(head["cl"], {"rgb": "#FFFFFF"})
+        self.assertEqual(head["bl"], 1)
+        stripe, plain = self.style(1, 1), self.style(2, 1)
+        self.assertIn("bg", stripe)                               # first data row is banded
+        self.assertNotIn("bg", plain)                             # the second is not
+        self.assertEqual(stripe["bd"]["b"]["s"], 1)               # thin lines between rows
+        self.assertEqual(self.style(4, 2)["bd"]["b"]["s"], 1)     # and round the bottom
+
+    def test_conditional_formatting_reaches_the_editor(self):
+        res = {r["name"]: r for r in self.book["resources"]}
+        rules = __import__("json").loads(res[sf.CF_PLUGIN]["data"])["sheet-1"]
+        kinds = [(r["rule"]["type"], r["rule"].get("subType")) for r in rules]
+        self.assertEqual(kinds, [("highlightCell", "number"), ("colorScale", None),
+                                 ("highlightCell", "formula")])
+        self.assertEqual(rules[0]["rule"]["operator"], "greaterThan")
+        self.assertEqual(rules[0]["rule"]["value"], 20)
+        self.assertEqual(rules[0]["rule"]["style"]["bg"], {"rgb": "#FFC7CE"})
+        self.assertEqual(rules[0]["ranges"], [{"startRow": 1, "endRow": 4,
+                                                "startColumn": 1, "endColumn": 1}])
+        self.assertEqual(rules[1]["rule"]["config"][0]["color"], "#F8696B")
+
+    def test_excel_sizes(self):
+        self.assertEqual(self.sh["defaultColumnWidth"], 64)
+        self.assertEqual(self.sh["defaultRowHeight"], 20)
+
+
+class SaveIntoOriginal(unittest.TestCase):
+    """A save writes into the file it opened, so Excel's own parts survive."""
+
+    def setUp(self):
+        self.raw = _excel_like()
+        self.book = sf.read_xlsx(self.raw, "Sales", "u")
+
+    def save(self):
+        return load_workbook(io.BytesIO(sf.write_xlsx(self.book, original=self.raw)))
+
+    def test_untouched_book_is_no_change(self):
+        self.assertIsNone(sf.write_xlsx(self.book, original=self.raw))
+
+    def test_a_value_edit_keeps_table_rules_validation_and_theme(self):
+        self.book["sheets"]["sheet-1"]["cellData"]["1"]["1"]["v"] = 99
+        wb = self.save()
+        ws = wb["Sales"]
+        self.assertEqual(ws["B2"].value, 99)
+        self.assertEqual(list(ws.tables), ["Sales"])
+        self.assertEqual(ws.tables["Sales"].tableStyleInfo.name, "TableStyleMedium2")
+        self.assertEqual(len(list(ws.conditional_formatting)), 3)
+        self.assertEqual(len(ws.data_validations.dataValidation), 1)
+        self.assertIn(b"156082", wb.loaded_theme)
+        # The table's look was drawn, never written into the cells.
+        self.assertIsNone(ws["A1"].fill.patternType)
+        self.assertEqual(ws["E1"].fill.fgColor.theme, 4)      # still a theme reference
+
+    def test_renamed_header_renames_the_table_column(self):
+        self.book["sheets"]["sheet-1"]["cellData"]["0"]["1"]["v"] = "Jan-Mar"
+        ws = self.save()["Sales"]
+        self.assertEqual([c.name for c in ws.tables["Sales"].tableColumns],
+                         ["Region", "Jan-Mar", "Q2"])
+
+    def test_edited_rule_is_written_back(self):
+        import json
+        res = next(r for r in self.book["resources"] if r["name"] == sf.CF_PLUGIN)
+        rules = json.loads(res["data"])
+        rules["sheet-1"][0]["rule"]["value"] = 30
+        res["data"] = json.dumps(rules)
+        ws = self.save()["Sales"]
+        found = {str(cf.sqref): cf.rules[0] for cf in ws.conditional_formatting}
+        self.assertEqual(found["B2:B5"].formula, ["30"])
+        self.assertEqual(found["C2:C5"].type, "colorScale")       # the others untouched
+
+    def test_a_style_edit_writes_that_cell_only(self):
+        sh = self.book["sheets"]["sheet-1"]
+        sh["cellData"]["6"] = {"0": {"v": "note", "t": 1, "s": {"bl": 1}}}
+        ws = self.save()["Sales"]
+        self.assertTrue(ws["A7"].font.b)
+        self.assertEqual(ws["A7"].font.name, "Aptos Narrow")
+        self.assertEqual(ws["E1"].fill.fgColor.theme, 4)
+
+    def test_deleted_and_added_and_reordered_sheets(self):
+        sh = self.book["sheets"]
+        sh["new"] = {"name": "Summary", "cellData": {"0": {"0": {"v": 1, "t": 2}}}}
+        self.book["sheetOrder"] = ["new", "sheet-1"]
+        wb = self.save()
+        self.assertEqual(wb.sheetnames, ["Summary", "Sales"])
+        self.assertEqual(wb["Summary"]["A1"].value, 1)
+
+
+class InsertedRowsAndColumns(unittest.TestCase):
+    """What the editor sends after a row or column is inserted, and what Excel
+    expects to find in the file afterwards."""
+
+    def setUp(self):
+        self.raw = _excel_like()          # table A1:C5, header + 4 data rows
+        self.book = sf.read_xlsx(self.raw, "Sales", "u")
+        self.cells = self.book["sheets"]["sheet-1"]["cellData"]
+
+    def _insert_row_at(self, r):
+        """Shift cellData down from row r, as the editor does, copying the row
+        above's DRAWN style without the marker (the editor drops unknown keys)."""
+        rows = {int(k): v for k, v in self.cells.items()}
+        new = {}
+        for k, v in rows.items():
+            new[str(k + 1 if k >= r else k)] = v
+        above = rows.get(r - 1, {})
+        copied = {}
+        for c, e in above.items():
+            st = dict(self.book["styles"][e["s"]]) if isinstance(e.get("s"), str) else {}
+            st.pop("xtl", None)
+            if st:
+                copied[c] = {"s": st}
+        new[str(r)] = copied
+        self.book["sheets"]["sheet-1"]["cellData"] = new
+        self.cells = new
+
+    def save(self, ops):
+        # The editor moves its conditional-formatting ranges itself; this
+        # stand-in does not, so it sends none and the file's (replayed) rules
+        # are left as they are.
+        self.book["resources"] = []
+        return load_workbook(io.BytesIO(sf.write_xlsx(self.book, original=self.raw, structure=ops)))
+
+    def _insert_col_at(self, c):
+        for r, cols in list(self.cells.items()):
+            self.cells[r] = {str(int(k) + 1 if int(k) >= c else int(k)): v for k, v in cols.items()}
+
+    def test_table_grows_and_rules_and_validation_move(self):
+        self._insert_row_at(3)                                   # between South and East
+        self.cells["3"]["0"] = dict(self.cells["3"].get("0", {}), v="Mid", t=1)
+        ws = self.save([{"sheet": "sheet-1", "kind": "insert-row", "start": 3, "end": 3}])["Sales"]
+        self.assertEqual(ws.tables["Sales"].ref, "A1:C6")
+        self.assertEqual([c.value for c in ws["A"][:6]], ["Region", "North", "South", "Mid", "East", "West"])
+        self.assertEqual(sorted(str(cf.sqref) for cf in ws.conditional_formatting),
+                         ["A2:A6", "B2:B6", "C2:C6"])
+        self.assertEqual(str(ws.data_validations.dataValidation[0].sqref), "A2:A6")
+        # The copied banding is the table's, not the cell's: nothing written.
+        self.assertIsNone(ws["A4"].fill.patternType)
+        self.assertIsNone(ws["B4"].fill.patternType)
+
+    def test_deleting_rows_shrinks_and_deleting_all_drops(self):
+        ws = self.save([{"sheet": "sheet-1", "kind": "remove-rows", "start": 1, "end": 2}])["Sales"]
+        self.assertEqual(ws.tables["Sales"].ref, "A1:C3")
+        raw2 = sf.write_xlsx(sf.read_xlsx(self.raw, "S", "u"), original=self.raw,
+                             structure=[{"sheet": "sheet-1", "kind": "remove-rows", "start": 0, "end": 4}])
+        self.assertEqual(list(load_workbook(io.BytesIO(raw2))["Sales"].tables), [])
+
+    def test_inserted_column_adds_a_named_table_column(self):
+        self._insert_col_at(1)
+        ws = self.save([{"sheet": "sheet-1", "kind": "insert-col", "start": 1, "end": 1}])["Sales"]
+        t = ws.tables["Sales"]
+        self.assertEqual(t.ref, "A1:D5")
+        self.assertEqual(len(t.tableColumns), 4)
+        self.assertEqual(t.tableColumns[0].name, "Region")
+        self.assertEqual(t.tableColumns[2].name, "Q1")
+        self.assertEqual(len({c.name for c in t.tableColumns}), 4)       # unique, as Excel requires
+
+    def test_structure_helpers(self):
+        from app.xlsx_structure import shift_name_text, shift_span
+        self.assertEqual(shift_span(3, 8, 5, 2, True), (3, 10))         # inside: grows
+        self.assertEqual(shift_span(3, 8, 3, 2, True), (5, 10))         # at its top: moves
+        self.assertEqual(shift_span(3, 8, 9, 2, True), (3, 8))          # after: stays
+        self.assertEqual(shift_span(3, 8, 4, 2, False), (3, 6))         # rows deleted inside
+        self.assertIsNone(shift_span(3, 4, 2, 5, False))                # deleted whole
+        self.assertEqual(shift_span(3, 8, 1, 4, False), (1, 4))         # top part deleted: 5-8 move up
+        self.assertEqual(shift_name_text("'Sales'!$A$2:$A$5", "Sales", True, 3, 1, True),
+                         "'Sales'!$A$2:$A$6")
+        self.assertEqual(shift_name_text("Other!$A$2:$A$5", "Sales", True, 3, 1, True),
+                         "Other!$A$2:$A$5")
+
+
 class Blank(unittest.TestCase):
     def test_blank_opens(self):
         book = sf.read_xlsx(sf.blank_xlsx(), "New", "u")

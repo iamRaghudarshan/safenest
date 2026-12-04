@@ -26,6 +26,13 @@ import type { FUniver } from '@univerjs/presets'
 import { UniverSheetsCorePreset } from '@univerjs/preset-sheets-core'
 import sheetsCoreEnUS from '@univerjs/preset-sheets-core/locales/en-US'
 import '@univerjs/preset-sheets-core/lib/index.css'
+// Excel's conditional formatting (highlight rules, colour scales, data bars,
+// icon sets), drawn live from the rules the server converts out of the file.
+import { UniverSheetsConditionalFormattingPreset } from '@univerjs/preset-sheets-conditional-formatting'
+import sheetsCfEnUS from '@univerjs/preset-sheets-conditional-formatting/locales/en-US'
+import '@univerjs/preset-sheets-conditional-formatting/lib/index.css'
+import { loadSheetFonts } from './sheetFonts'
+import { installExcelInsertStyles, structureOp, type StructureOp } from './sheetExcel'
 import { api, apiBlob, errorMessage, ApiError } from '../api'
 import { useNav } from '../nav'
 import { useAuth } from '../auth'
@@ -70,6 +77,7 @@ export default function SheetEditor({ id }: { id: number }) {
   const timer = useRef<number | null>(null)
   const inFlight = useRef<Promise<void> | null>(null)
   const statusRef = useRef<Status>('loading')
+  const structure = useRef<StructureOp[]>([])   // inserts/deletes not yet saved
 
   const [doc, setDoc] = useState<DocumentItem | null>(null)
   const [status, setStatusState] = useState<Status>('loading')
@@ -109,13 +117,16 @@ export default function SheetEditor({ id }: { id: number }) {
       return
     }
     setStatus('saving')
+    const ops = structure.current.slice()
     const run = (async () => {
       try {
         const r = await api<SaveResp>(`/api/sheets/${id}`, {
-          method: 'PUT', body: { workbook: book, base_hash: baseHash.current, force },
+          method: 'PUT', body: { workbook: book, base_hash: baseHash.current, force, structure: ops },
         })
         baseHash.current = r.hash
         lastSent.current = json
+        // Those moves are in the file now; later ones stay queued.
+        structure.current.splice(0, ops.length)
         setDoc(r.item)
         setSavedAt(new Date())
         // Edits made WHILE this save was in flight are not in it.
@@ -148,8 +159,12 @@ export default function SheetEditor({ id }: { id: number }) {
   useEffect(() => {
     let live = true
     setStatus('loading'); setError('')
+    structure.current = []
     api<OpenResp>(`/api/sheets/${id}`)
-      .then((r) => {
+      .then(async (r) => {
+        // The fonts the workbook names, resolved before the first paint —
+        // a canvas cell drawn before its font is ready stays in the fallback.
+        await loadSheetFonts(r.workbook)
         if (!live || !host.current) return
         setDoc(r.item); setTitle(r.item.title); setFmt(r.format)
         baseHash.current = r.hash
@@ -159,7 +174,7 @@ export default function SheetEditor({ id }: { id: number }) {
         const narrow = window.innerWidth < 600
         const { univer, univerAPI } = createUniver({
           locale: LocaleType.EN_US,
-          locales: { [LocaleType.EN_US]: mergeLocales(sheetsCoreEnUS) },
+          locales: { [LocaleType.EN_US]: mergeLocales(sheetsCoreEnUS, sheetsCfEnUS) },
           // ALWAYS light, whatever the app's theme. Univer's dark mode remaps
           // cell colours for contrast, so a dark-green header with white text
           // displayed as light green with black — not the colours in the file,
@@ -172,10 +187,12 @@ export default function SheetEditor({ id }: { id: number }) {
             toolbar: true,
             ribbonType: RIBBON,
             footer: { sheetBar: true, statisticBar: !narrow, menus: true, zoomSlider: !narrow },
-          } as Parameters<typeof UniverSheetsCorePreset>[0])],
+          } as Parameters<typeof UniverSheetsCorePreset>[0]),
+          UniverSheetsConditionalFormattingPreset()],
         })
         uni.current = univerAPI
         disposeUni.current = () => { try { univer.dispose() } catch { /* already gone */ } }
+        installExcelInsertStyles(univerAPI)
         univerAPI.createWorkbook(r.workbook as never)
         if (!canEdit) {
           // View-only: Univer still lets you click about, but nothing is sent.
@@ -193,6 +210,9 @@ export default function SheetEditor({ id }: { id: number }) {
         univerAPI.addEvent(univerAPI.Event.CommandExecuted, (ev) => {
           if (ev.type !== MUTATION) return
           if (statusRef.current === 'loading') return
+          // Rows and columns inserted or deleted travel with the next save.
+          const op = structureOp(ev.id, ev.params)
+          if (op) structure.current.push(op)
           schedule()
         })
       })
@@ -209,7 +229,7 @@ export default function SheetEditor({ id }: { id: number }) {
         window.clearTimeout(timer.current); timer.current = null
         const book = snapshot()
         if (book && JSON.stringify(book) !== lastSent.current) {
-          api(`/api/sheets/${id}`, { method: 'PUT', body: { workbook: book, base_hash: baseHash.current } })
+          api(`/api/sheets/${id}`, { method: 'PUT', body: { workbook: book, base_hash: baseHash.current, structure: structure.current.slice() } })
             .catch(() => toast('Your last change to that spreadsheet could not be saved'))
         }
       }
