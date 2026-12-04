@@ -377,12 +377,47 @@ export default function Documents() {
         </div>
       )}
 
-      <div className="doc-search">
-        <input className="input" placeholder="Search documents…" value={q}
-          onChange={(e) => setQ(e.target.value)} />
+      {/* One toolbar, as in Google Drive: where you are on the left; search,
+          filters and the list/grid switch on the right. */}
+      <div className="doc-bar">
+        <div className="doc-crumbs">
+          {q || cat || recent
+            ? <span className="crumb here">{q ? `Results for “${q}”` : recent ? 'Recent' : (cats.find((c) => c.key === cat)?.label || 'Files')}</span>
+            : <>
+                <button className={`crumb${(data?.path || []).length ? '' : ' here'}`} onClick={() => setFolderId(0)}>My files</button>
+                {(data?.path || []).map((c, i, all) => (
+                  <span key={c.id}>
+                    <span className="crumb-sep">›</span>
+                    <button className={`crumb${i === all.length - 1 ? ' here' : ''}`} onClick={() => setFolderId(c.id)}>{c.name}</button>
+                  </span>
+                ))}
+              </>}
+        </div>
+        <div className="doc-tools">
+          <label className="doc-find">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+            <input placeholder="Search files" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search files" />
+          </label>
+          <button className={`doc-tool${filters || ftype || since || until || sort ? ' on' : ''}`}
+            onClick={() => setFilters((v) => !v)}>
+            Filters{(ftype ? 1 : 0) + (since || until ? 1 : 0) + (sort ? 1 : 0)
+              ? ` · ${(ftype ? 1 : 0) + (since || until ? 1 : 0) + (sort ? 1 : 0)}` : ''}
+          </button>
+          {(ftype || since || until || sort) && (
+            <button className="doc-tool" onClick={() => { setFtype(''); setSince(''); setUntil(''); setSort('') }}>Clear</button>
+          )}
+          <div className="doc-viewsw" role="group" aria-label="Layout">
+            <button className={layout === 'list' ? 'on' : ''} onClick={() => setLayoutSaved('list')} aria-label="List" title="List">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>
+            </button>
+            <button className={layout === 'grid' ? 'on' : ''} onClick={() => setLayoutSaved('grid')} aria-label="Grid" title="Grid">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" /></svg>
+            </button>
+          </div>
+        </div>
       </div>
 
-      <div className="doc-cats">
+      <div className="doc-cats one-line">
         <button className={`chip${cat === '' && !recent ? ' on' : ''}`}
           onClick={() => { setCat(''); setRecent(false) }}>All</button>
         {/* Recent is a view, not a category — it cuts across all of them, which
@@ -399,22 +434,6 @@ export default function Documents() {
         })}
       </div>
 
-      {/* Type and date. Behind a toggle because most visits do not need them
-          and a row of always-open date inputs above a phone-sized list costs
-          more screen than the folders it is meant to help find. */}
-      <div className="doc-cats">
-        <button className={`chip${filters || ftype || since || until ? ' on' : ''}`}
-          onClick={() => setFilters((v) => !v)}>
-          ⚙ Filters{(ftype ? 1 : 0) + (since || until ? 1 : 0) + (sort ? 1 : 0)
-            ? ` (${(ftype ? 1 : 0) + (since || until ? 1 : 0) + (sort ? 1 : 0)})` : ''}
-        </button>
-        {(ftype || since || until || sort) && (
-          <button className="chip"
-            onClick={() => { setFtype(''); setSince(''); setUntil(''); setSort('') }}>
-            Clear
-          </button>
-        )}
-      </div>
       {filters && (
         <div className="doc-filters">
           <div className="doc-types">
@@ -442,26 +461,6 @@ export default function Documents() {
         </div>
       )}
 
-      {/* The path back up. Hidden while searching, because search results come
-          from the whole tree and a breadcrumb over them would name a folder
-          most of the results are not in. */}
-      {!q && !cat && (
-        <div className="doc-crumbs">
-          <button className="crumb" onClick={() => setFolderId(0)}>Documents</button>
-          {(data?.path || []).map((c) => (
-            <span key={c.id}>
-              <span className="crumb-sep">›</span>
-              <button className="crumb" onClick={() => setFolderId(c.id)}>{c.name}</button>
-            </span>
-          ))}
-          {canEdit && (
-            <button className="crumb-new" onClick={() => setNewFolder(true)}>
-              + New folder
-            </button>
-          )}
-        </div>
-      )}
-
       <PullToRefresh onRefresh={() => load(true)}>
         {!data ? <Spinner />
           : items.length === 0 && !(data.folders || []).length
@@ -470,6 +469,14 @@ export default function Documents() {
                   ? 'Add a document, or make a folder to put things in'
                   : undefined} />
             : <>
+                {!!(data.folders || []).length && (
+                  <div className="doc-sec"><span>Folders</span>
+                    {canEdit && <button className="doc-sec-act" onClick={() => setNewFolder(true)}>+ New folder</button>}
+                  </div>
+                )}
+                {!(data.folders || []).length && canEdit && !q && !cat && (
+                  <div className="doc-sec"><span /><button className="doc-sec-act" onClick={() => setNewFolder(true)}>+ New folder</button></div>
+                )}
                 {!!(data.folders || []).length && (
                   <div className="folder-grid">
                     {(data.folders || []).map((f) => (
@@ -505,19 +512,7 @@ export default function Documents() {
                   </div>
                 )}
                 {items.length > 0 && (
-                  <div className="doc-viewbar">
-                    <span className="doc-viewbar-t">Files</span>
-                    <div className="doc-viewsw" role="group" aria-label="Layout">
-                      <button className={layout === 'list' ? 'on' : ''} onClick={() => setLayoutSaved('list')}
-                        aria-label="List" title="List">
-                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>
-                      </button>
-                      <button className={layout === 'grid' ? 'on' : ''} onClick={() => setLayoutSaved('grid')}
-                        aria-label="Grid" title="Grid">
-                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" /></svg>
-                      </button>
-                    </div>
-                  </div>
+                  <div className="doc-sec"><span>Files</span></div>
                 )}
                 {layout === 'list' && items.length > 0 && (
                   <div className="doc-listhead" aria-hidden="true">

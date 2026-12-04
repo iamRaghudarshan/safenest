@@ -355,6 +355,13 @@ export default function Gallery() {
   const headerRight = (
     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
       {canEdit && (
+        <label className="btn sm ph-upload" htmlFor={FILE_INPUT_ID} role="button" tabIndex={0}
+          onClick={() => { backupIntent.current = false }}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); backupIntent.current = false; fileRef.current?.click() } }}>
+          Upload
+        </label>
+      )}
+      {canEdit && (
         <button className="icon-btn" onClick={() => setDupOpen(true)} aria-label="Find duplicates" title="Find duplicates">
           <IcDuplicate className="ic" />
         </button>
@@ -383,7 +390,7 @@ export default function Gallery() {
 
   return (
     <div className="screen mod-screen" style={{ '--mod': 'var(--c-gallery)' } as React.CSSProperties}>
-      <TopBar title="Photos" sub={countLabel} onBack={canBack ? back : undefined} right={headerRight} icon={<IcImage />} />
+      <TopBar title="Media" sub={countLabel} onBack={canBack ? back : undefined} right={headerRight} icon={<IcImage />} />
 
       {/* Selection bar. Replaces nothing and hides nothing — it sits over the
           header only while something is selected, which is the one time the
@@ -527,45 +534,47 @@ export default function Gallery() {
           pick(files, backup).catch(() => toast('Those photos could not be queued'))
         }} />
 
-      <div className="seg4 seven">
-        {(['all', 'fav', 'albums', 'people', 'places', 'memories', 'archive'] as Tab[]).map((t) => (
-          <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
-            {t === 'all' ? 'All' : t === 'fav' ? '★' : t === 'albums' ? 'Albums'
-              : t === 'people' ? 'People' : t === 'places' ? 'Places'
-              : t === 'memories' ? 'Memories' : 'Archive'}
-          </button>
-        ))}
-      </div>
-
-      {searchable && (
-        <>
-          <div className="searchbar">
-            <span className="searchbar-ic" aria-hidden="true">{smart ? '✨' : '🔍'}</span>
-            <input value={typed} onChange={(e) => setTyped(e.target.value)} type="search"
-              enterKeyHint="search" autoComplete="off" autoCorrect="off" autoCapitalize="none"
-              placeholder={smart ? 'Describe the photo — beach, cake, my dog'
-                                 : 'Search by name, person, album, camera or year'}
-              aria-label="Search photos" />
-            {!!typed && (
-              <button className="searchbar-x" onClick={() => setTyped('')} aria-label="Clear search">✕</button>
-            )}
-          </div>
-
-          {/* Only offered once the models are installed — a mode that silently
-              returns nothing is worse than not showing it. */}
-          {index?.models.clip && (
-            <div className="smart-row">
-              <button className={`chip${smart ? '' : ' on'}`} onClick={() => setSmart(false)}>
-                Names &amp; tags
-              </button>
-              <button className={`chip${smart ? ' on' : ''}`} onClick={() => setSmart(true)}>
-                ✨ What&rsquo;s in the photo
-              </button>
+      {/* One toolbar, as in Google Photos: what you are looking at on the left;
+          search, the search mode and the layout on the right. */}
+      <div className="ph-bar">
+        <div className="seg4 seven">
+          {(['all', 'fav', 'albums', 'people', 'places', 'memories', 'archive'] as Tab[]).map((t) => (
+            <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
+              {t === 'all' ? 'All' : t === 'fav' ? 'Favourites' : t === 'albums' ? 'Albums'
+                : t === 'people' ? 'People' : t === 'places' ? 'Places'
+                : t === 'memories' ? 'Memories' : 'Archive'}
+            </button>
+          ))}
+        </div>
+        {searchable && (
+          <div className="ph-tools">
+            <div className="searchbar ph-search">
+              <span className="searchbar-ic" aria-hidden="true">{smart ? '✨' : '🔍'}</span>
+              <input value={typed} onChange={(e) => setTyped(e.target.value)} type="search"
+                enterKeyHint="search" autoComplete="off" autoCorrect="off" autoCapitalize="none"
+                placeholder={smart ? 'Describe the photo — beach, cake, my dog'
+                                   : 'Search people, places, albums, years'}
+                aria-label="Search photos" />
+              {!!typed && (
+                <button className="searchbar-x" onClick={() => setTyped('')} aria-label="Clear search">✕</button>
+              )}
             </div>
-          )}
-
-        </>
-      )}
+            {/* Only offered once the models are installed — a mode that silently
+                returns nothing is worse than not showing it. */}
+            {index?.models.clip && (
+              <div className="smart-row">
+                <button className={`chip${smart ? '' : ' on'}`} onClick={() => setSmart(false)}>
+                  Names &amp; tags
+                </button>
+                <button className={`chip${smart ? ' on' : ''}`} onClick={() => setSmart(true)}>
+                  ✨ What&rsquo;s in it
+                </button>
+              </div>
+            )}
+            {shown.length > 0 && <ViewSwitcher />}
+          </div>
+        )}
+      </div>
 
       {/* Faces matching what's typed, the way Google Photos offers them. Tapping
           one opens that person rather than filtering the grid, because "photos of
@@ -580,7 +589,6 @@ export default function Gallery() {
         : tab === 'memories' ? <Memories onOpen={setView} />
         : (
           <>
-          {shown.length > 0 && <div className="gallery-toolbar"><ViewSwitcher /></div>}
           <PullToRefresh onRefresh={refresh}>
             {loading ? <Spinner />
               : shown.length === 0 ? (

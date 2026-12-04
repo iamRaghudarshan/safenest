@@ -304,7 +304,7 @@
   .ab-av { width: 26px; height: 26px; font-size: 11.5px; }
   .ab-user, .ab-out { font-size: 13px; }
 
-  .screen { padding: 18px 24px 36px; margin: 0; }
+  .screen { padding: 18px 24px 36px; margin: 0; max-width: 1600px; }
   .topbar { padding: 0 0 8px; }
   .topbar h1 { font-size: 17px; }
   .topbar .sub { font-size: 12px; }
@@ -540,6 +540,59 @@ button.hs-card:hover { filter: brightness(1.06); }
 .smart-row .chip.on { background: color-mix(in srgb, var(--c-gallery) 14%, var(--card)); color: var(--c-gallery); }
 /* The photo layout switcher sits flat, like the rest of the page. */
 .view-switch { box-shadow: none; border: 1px solid var(--line); }
+
+/* ================================== Photos & Files: one toolbar per page */
+@media (min-width: 1024px) {
+  /* Use the width: Drive and Google Photos run edge to edge. */
+  .screen { max-width: 1600px; }
+}
+
+/* Photos */
+.ph-bar { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; margin: 0 0 10px; }
+.ph-bar .seg4.seven { margin: 0; flex: 0 1 auto; }
+.ph-tools { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ph-search { margin: 0; width: 280px; height: 34px; padding: 0 10px; }
+.ph-search input { font-size: 13.5px; padding: 6px 0; }
+.ph-tools .smart-row { margin: 0; }
+.ph-tools .view-switch { margin: 0; }
+.ph-upload { background: var(--c-gallery); color: #fff; cursor: pointer; }
+@media (max-width: 1023px) {
+  .ph-tools { margin-left: 0; width: 100%; }
+  .ph-search { flex: 1 1 200px; width: auto; }
+  .ph-upload { display: none; }          /* the round + does this on a phone */
+  .ph-bar .seg4.seven { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+}
+
+/* Files */
+.doc-bar { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; margin: 0 0 10px; }
+.doc-bar .doc-crumbs { margin: 0; display: flex; align-items: center; gap: 2px; flex-wrap: wrap; min-width: 0; font-size: 17px; }
+.doc-bar .crumb { border: 0; background: none; padding: 3px 6px; border-radius: 6px; font: inherit; font-size: 16px; font-weight: 500;
+                  color: var(--ink-soft); cursor: pointer; }
+.doc-bar .crumb:hover { background: color-mix(in srgb, var(--c-documents) 8%, transparent); color: var(--ink); }
+.doc-bar .crumb.here { color: var(--ink); font-weight: 650; cursor: default; }
+.doc-bar .crumb-sep { color: var(--ink-faint); padding: 0 2px; }
+.doc-tools { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.doc-find { display: flex; align-items: center; gap: 8px; width: 280px; height: 34px; padding: 0 12px; border-radius: 999px;
+            background: var(--card); border: 1px solid var(--line); color: var(--ink-faint); }
+.doc-find:focus-within { border-color: var(--c-documents); }
+.doc-find input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font: inherit; font-size: 13.5px; color: var(--ink); }
+.doc-tool { height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card);
+            font: inherit; font-size: 13px; font-weight: 600; color: var(--ink-soft); cursor: pointer; }
+.doc-tool.on { background: color-mix(in srgb, var(--c-documents) 14%, var(--card)); color: var(--c-documents); border-color: transparent; }
+.doc-viewsw button { height: 32px; }
+.doc-cats.one-line { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-bottom: 12px; padding-bottom: 2px; }
+.doc-cats.one-line::-webkit-scrollbar { display: none; }
+.doc-cats.one-line .chip { flex: none; }
+.doc-sec { display: flex; align-items: center; justify-content: space-between; margin: 14px 0 8px; font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.doc-sec:first-child { margin-top: 0; }
+.doc-sec-act { border: 0; background: none; padding: 0; font: inherit; font-size: 13px; font-weight: 600; color: var(--c-documents); cursor: pointer; }
+.folder-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin-bottom: 4px; }
+.folder-hit { padding: 10px 32px 10px 12px; }
+@media (max-width: 1023px) {
+  .doc-tools { margin-left: 0; width: 100%; }
+  .doc-find { flex: 1 1 180px; width: auto; }
+  .folder-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,

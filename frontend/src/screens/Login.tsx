@@ -81,7 +81,7 @@ const PHOTOS: [string, string][] = [
 
 // What the app keeps, each in its module colour (the same everywhere in the app).
 const KEEPS: [string, React.ReactNode, string][] = [
-  ['Photos', Ic.photo, 'var(--c-gallery)'],
+  ['Media', Ic.photo, 'var(--c-gallery)'],
   ['Files', Ic.folder, 'var(--c-documents)'],
   ['Money', Ic.chart, '#F97316'],
   ['Reminders', Ic.bell, 'var(--c-cards)'],
@@ -97,7 +97,7 @@ function Mosaic({ name, logo }: { name: string; logo: string }) {
         <span className="ln-name">{name}</span>
       </div>
       <div className="ln-copy">
-        <h1 className="ln-h1">Your photos and files, <span>kept at home.</span></h1>
+        <h1 className="ln-h1">Your media and files, <span>kept at home.</span></h1>
         <p className="ln-lead">Everything lives on your own computer. Open it from any browser, at home or anywhere.</p>
       </div>
       <div className="ln-collage">

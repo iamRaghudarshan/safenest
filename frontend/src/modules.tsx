@@ -60,8 +60,8 @@ export const MODULES: Record<ModuleKey, ModuleDef> = {
     blurb: 'Build a routine and keep the streak going — tick each day and watch the run grow.',
   },
   gallery: {
-    label: 'Gallery', color: 'var(--c-gallery)', Icon: IcImage,
-    metric: (n) => `${n} photos`, addLabel: 'Upload photos',
+    label: 'Media', color: 'var(--c-gallery)', Icon: IcImage,
+    metric: (n) => `${n} items`, addLabel: 'Upload media',
     blurb: 'Your private photo library, with people grouped automatically and duplicates found for you.',
   },
   vault: {
@@ -70,7 +70,7 @@ export const MODULES: Record<ModuleKey, ModuleDef> = {
     blurb: 'Passwords and logins, encrypted with AES-256 and revealed only when you ask.',
   },
   documents: {
-    label: 'Documents', color: 'var(--c-documents)', Icon: IcDoc,
+    label: 'Files', color: 'var(--c-documents)', Icon: IcDoc,
     metric: (n) => `${n} files`, addLabel: 'Add document',
     blurb: 'ID cards, policies and certificates — scanned, searchable and kept off the public web.',
   },

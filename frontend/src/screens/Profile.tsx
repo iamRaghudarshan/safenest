@@ -103,7 +103,7 @@ export default function Profile() {
 
       {can('gallery') && <>
         <PhotoIndexCard />
-        <SettingsGroup title="Photos">
+        <SettingsGroup title="Media">
           <SettingsRow icon="🧹" tint="var(--c-gallery)" label="Find duplicate photos"
             sub="Remove exact copies" onClick={() => go('gallery', 'duplicates')} />
           <SettingsRow icon="🔍" tint="var(--c-reminders)" label="Find similar photos"
@@ -1165,8 +1165,8 @@ function HostRows() {
 
 // -------------------------------------------------------------------- storage
 const SLICES = [
-  { key: 'gallery', label: 'Photos', icon: '🖼️', tint: 'var(--c-gallery)' },
-  { key: 'documents', label: 'Documents', icon: '📄', tint: 'var(--c-documents)' },
+  { key: 'gallery', label: 'Media', icon: '🖼️', tint: 'var(--c-gallery)' },
+  { key: 'documents', label: 'Files', icon: '📄', tint: 'var(--c-documents)' },
   { key: 'avatars', label: 'Profile photo', icon: '👤', tint: 'var(--c-loans)' },
   // Uploads that were interrupted and have not been resumed yet. Shown because
   // it is real space on the drive; it clears itself after 48 hours.

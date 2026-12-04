@@ -66,7 +66,7 @@ export default function Dashboard() {
         </div>
         <div className="hb-actions">
           {can('documents') && <button className="hb-btn ghost" onClick={() => go('documents')}>Add document</button>}
-          {can('gallery') && <button className="hb-btn sun" onClick={() => go('gallery')}>Upload photos</button>}
+          {can('gallery') && <button className="hb-btn sun" onClick={() => go('gallery')}>Upload media</button>}
           <span className="hb-phone"><NotificationBell /></span>
           <button className="hb-avatar hb-phone" onClick={() => go('profile')} aria-label="Your profile">
             {user?.avatar_url ? <img src={user.avatar_url} alt="" /> : <span>{user?.initials}</span>}
@@ -75,14 +75,14 @@ export default function Dashboard() {
       </header>
       <button className="hb-search hb-phone-block" onClick={() => go('search')}>
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
-        Search photos, files, people and notes
+        Search media, files, people and notes
       </button>
 
       {/* Four solid colour cards: what you have, and what needs you. */}
       <div className="hs">
         {can('gallery') && (
           <button className="hs-card" style={{ background: 'var(--c-gallery)' }} onClick={() => go('gallery')}>
-            <span className="hs-l">Photos</span>
+            <span className="hs-l">Media</span>
             <span className="hs-v">{count(totals.gallery || 0)}</span>
             <span className="hs-n">photos and videos</span>
           </button>
@@ -117,7 +117,7 @@ export default function Dashboard() {
       <div className="hg">
         {can('gallery') && (
           <section className="hc">
-            <div className="hc-h"><h2>Recent photos</h2><button className="hc-link" onClick={() => go('gallery')}>Open Photos</button></div>
+            <div className="hc-h"><h2>Recent media</h2><button className="hc-link" onClick={() => go('gallery')}>Open Media</button></div>
             {photos.length > 0
               ? <div className="hc-photos">
                   {photos.slice(0, 16).map((p) => (
