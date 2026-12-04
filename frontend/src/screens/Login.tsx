@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useAuth } from '../auth'
 import { ApiError, api } from '../api'
 import { useBranding } from '../branding'
+import safenestLogo from '../assets/brand/safenest-logo.png'
 import imgFamily from '../assets/signin/big-family.jpg'
 import imgPug from '../assets/signin/sq-pug.jpg'
 import imgLake from '../assets/signin/sq-lake.jpg'
@@ -88,11 +89,11 @@ const KEEPS: [string, React.ReactNode, string][] = [
   ['Passwords', Ic.lock, 'var(--c-reminders)'],
 ]
 
-function Mosaic({ name }: { name: string }) {
+function Mosaic({ name, logo }: { name: string; logo: string }) {
   return (
     <section className="ln-panel" aria-label={`What ${name} keeps`}>
       <div className="ln-brandrow">
-        <span className="ln-mark"><Svg d={Ic.home} size={22} /></span>
+        <img className="ln-mark" src={logo} alt="" />
         <span className="ln-name">{name}</span>
       </div>
       <div className="ln-copy">
@@ -172,9 +173,12 @@ export default function Login() {
     setChallenge(null); setCode(''); setErr(''); setUseRecovery(false)
   }
 
+  // The icon an admin uploaded (a rebranded copy shows its own), else SafeNest's.
+  const logo = brand.icon_version > 0 ? brand.icons['192'] : safenestLogo
+
   return (
     <div className="ln">
-      <Mosaic name={brand.app_name} />
+      <Mosaic name={brand.app_name} logo={logo} />
 
       <main className="ln-main">
         <div className="ln-inner">
@@ -218,6 +222,7 @@ export default function Login() {
               <div className="ln-stripe" aria-hidden="true"><i /><i /><i /><i /><i /><i /></div>
               <div className="ln-card-body">
                 <div>
+                  <img className="ln-card-logo" src={logo} alt={brand.app_name} />
                   <h2 className="ln-h2">Welcome back</h2>
                   <p className="ln-sub">Sign in to your {brand.app_name}.</p>
                 </div>

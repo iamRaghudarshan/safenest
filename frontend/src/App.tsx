@@ -42,6 +42,7 @@ import { MODULES, TOOLS } from './modules'
 // Lazy: the spreadsheet engine is megabytes, and only this screen needs it.
 const SheetEditor = lazy(() => import('./screens/SheetEditor'))
 import { useBranding } from './branding'
+import safenestLogo from './assets/brand/safenest-logo.png'
 import type { ModuleKey } from './types'
 
 const SCREENS: Record<string, () => React.ReactElement> = {
@@ -115,9 +116,7 @@ function Sidebar() {
   return (
     <aside className="sidebar">
       <div className="sb-brand">
-        {brand.icon_version > 0
-          ? <img src={brand.icons['192']} alt="" />
-          : <span className="sb-mark"><IcHome /></span>}
+        <img src={brand.icon_version > 0 ? brand.icons['192'] : safenestLogo} alt="" />
         <span>{brand.app_name}</span>
       </div>
       {can('gallery') && (

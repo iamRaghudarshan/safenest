@@ -39,7 +39,7 @@
 }
 .sb-brand, .sb-upload { flex: none; }
 .sb-brand { font-size: 19px; font-weight: 850; letter-spacing: -.01em; padding: 4px 8px 16px; }
-.sb-brand img { width: 38px; height: 38px; border-radius: 11px; }
+.sb-brand img { width: 40px; height: 40px; border-radius: 11px; object-fit: contain; }
 .sb-mark { width: 38px; height: 38px; border-radius: 11px; background: var(--brand); color: #fff;
            display: grid; place-items: center; }
 .sb-mark svg { width: 21px; height: 21px; }
@@ -172,7 +172,8 @@ html.on-auth { background: var(--bold-ground); }
 .ln-panel { position: relative; overflow: hidden; border-radius: 24px; background: var(--bold-deep); color: #fff;
             padding: 20px 20px 18px; display: flex; flex-direction: column; gap: 14px; }
 .ln-brandrow { display: flex; align-items: center; gap: 10px; }
-.ln-mark { width: 36px; height: 36px; border-radius: 11px; background: #fff; color: var(--brand); display: grid; place-items: center; }
+.ln-mark { width: 40px; height: 40px; border-radius: 11px; background: #fff; object-fit: cover; display: block; }
+.ln-card-logo { width: 52px; height: 52px; object-fit: contain; display: block; margin-bottom: 12px; border-radius: 14px; }
 .ln-name { font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
 .ln-copy { display: flex; flex-direction: column; gap: 8px; }
 .ln-h1 { font-size: 26px; font-weight: 800; line-height: 1.1; letter-spacing: -.02em; color: #fff; text-wrap: balance; }
@@ -245,7 +246,7 @@ html.on-auth { background: var(--bold-ground); }
   .ln-panel { max-width: none; margin: 0; }
   .ln-inner { max-width: 420px; }
   .ln-panel { height: 100%; min-height: 0; padding: clamp(24px, 4vh, 44px) clamp(28px, 3.4vw, 52px); gap: clamp(16px, 3vh, 28px); border-radius: 28px; }
-  .ln-mark { width: 40px; height: 40px; }
+  .ln-mark { width: 46px; height: 46px; }
   .ln-name { font-size: 20px; }
   .ln-h1 { font-size: clamp(32px, 3.4vw, 50px); line-height: 1.06; max-width: 15ch; }
   .ln-lead { font-size: 16px; }
