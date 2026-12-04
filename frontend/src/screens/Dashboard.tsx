@@ -8,8 +8,8 @@ import { useAttention } from '../attention'
 import { money, dueLabel } from '../format'
 import { Spinner } from '../ui'
 import { PullToRefresh } from '../PullToRefresh'
-import { IcWallet, IcBell, IcImage } from '../icons'
-import type { DashboardData, BriefingData, BriefingDue, ModuleKey, Habit, Photo } from '../types'
+import { IcWallet, IcBell, IcImage, IcDoc } from '../icons'
+import type { DashboardData, BriefingData, BriefingDue, ModuleKey, Habit, Photo, DocumentsData, DocumentItem } from '../types'
 import { MODULES } from '../modules'
 
 export default function Dashboard() {
@@ -20,10 +20,17 @@ export default function Dashboard() {
   const [data, setData] = useState<DashboardData | null>(null)
   const [brief, setBrief] = useState<BriefingData | null>(null)
 
+  const [photos, setPhotos] = useState<Photo[]>([])
+  const canGallery = can('gallery')
+
   const load = useCallback(async () => {
     try { setData(await api<DashboardData>('/api/dashboard')) } catch { /* keep */ }
     try { setBrief(await api<BriefingData>('/api/briefing')) } catch { /* keep */ }
-  }, [])
+    // The Photos tile and Memories both draw from this one request.
+    if (canGallery) {
+      try { setPhotos((await api<{ items: Photo[] }>('/api/gallery')).items.slice(0, 12)) } catch { /* keep */ }
+    }
+  }, [canGallery])
   useEffect(() => { load() }, [load])
 
   async function payDue(d: BriefingDue) {
@@ -47,33 +54,57 @@ export default function Dashboard() {
   ].filter((g) => g.items.length > 0)
 
   const quickActions = [
+    can('gallery') && { key: 'gal', label: 'Back up photos', Icon: IcImage, color: 'var(--c-gallery)', on: () => go('gallery') },
+    can('documents') && { key: 'doc', label: 'Add a document', Icon: IcDoc, color: 'var(--c-documents)', on: () => go('documents') },
     can('expenses') && { key: 'exp', label: 'Add expense', Icon: IcWallet, color: 'var(--c-expenses)', on: () => go('expenses', 'add') },
     can('reminders') && { key: 'rem', label: 'Add reminder', Icon: IcBell, color: 'var(--c-reminders)', on: () => go('reminders', 'add') },
-    can('gallery') && { key: 'gal', label: 'Photos', Icon: IcImage, color: 'var(--c-gallery)', on: () => go('gallery') },
   ].filter(Boolean) as { key: string; label: string; Icon: (p: { className?: string }) => React.ReactElement; color: string; on: () => void }[]
 
+  const totals = data.moduleTotals || {}
+
   return (
-    <div className="screen">
+    <div className="screen bold-home">
      <PullToRefresh onRefresh={load}>
-      <div className="topbar home-bar">
-        <div className="topbar-text">
-          <h1>Hi {first}</h1>
+      {/* Bold+ header: the greeting, the one search box for everything, and the
+          bell and profile — the same shape as the phone app's Home. */}
+      <header className="bh">
+        <span className="bh-orb a" aria-hidden="true" /><span className="bh-orb b" aria-hidden="true" />
+        <div className="bh-top">
+          <div>
+            <h1 className="bh-h1">{greet}{first ? `, ${first}` : ''}</h1>
+            {brief?.date && <p className="bh-sub">{brief.date}</p>}
+          </div>
+          <div className="bh-actions">
+            <NotificationBell />
+            <button className="bh-avatar" onClick={() => go('profile')} aria-label="Your profile">
+              {user?.avatar_url ? <img src={user.avatar_url} alt="" /> : <span>{user?.initials}</span>}
+            </button>
+          </div>
         </div>
-        <div className="topbar-actions">
-          <button className="icon-btn" onClick={() => go('search')} aria-label="Search everything">
-            <span style={{ fontSize: 19 }}>🔎</span>
-          </button>
-          <NotificationBell />
-          <button className="avatar-btn" onClick={() => go('profile')} aria-label="Your profile">
-            {user?.avatar_url
-              ? <img src={user.avatar_url} className="avatar-img" alt="" />
-              : <span className="avatar">{user?.initials}</span>}
-          </button>
+        <button className="bh-search" onClick={() => go('search')}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+          Search photos, files, people and notes
+        </button>
+      </header>
+
+      {/* Photos and Files lead: they are what SafeNest is for. */}
+      {(can('gallery') || can('documents')) && (
+        <div className="bh-tiles">
+          {can('gallery') && <PhotosTile count={totals.gallery || 0} photos={photos} go={go} />}
+          {can('documents') && <FilesTile count={totals.documents || 0} go={go} />}
         </div>
-      </div>
-      {/* A friendly, original nature scene — warmth on the first screen someone
-          sees, and it carries the greeting the plain line used to. */}
-      <NatureHero greet={greet} date={brief?.date} />
+      )}
+
+      {quickActions.length > 0 && (
+        <div className="bh-quick">
+          {quickActions.map((a) => (
+            <button key={a.key} className="bh-q" style={{ '--qc': a.color } as React.CSSProperties} onClick={a.on}>
+              <span className="bh-q-ic"><a.Icon className="ic" /></span>
+              <span>{a.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Today's habits, front and centre: the tap-to-tick strip is the whole
           point of a habit tracker, so it belongs on the home page, not two taps
@@ -113,33 +144,29 @@ export default function Dashboard() {
         </div>
       ))}
 
-      {/* Quick actions */}
-      {quickActions.length > 0 && (
-        <div className="quick-row" style={{ marginTop: 14 }}>
-          {quickActions.map((a) => (
-            <button key={a.key} className="quick-act" onClick={a.on}>
-              <div className="qa-icon" style={{ background: a.color }}><a.Icon className="ic" /></div>
-              <span>{a.label}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* On this day memory */}
-      {brief && brief.memory && (
-        <button className="card memory-card" onClick={() => go('gallery')}>
-          <img src={brief.memory.thumb_url} alt="" />
-          <div>
-            <div style={{ fontWeight: 800, fontSize: 15 }}>📸 On this day</div>
-            <div className="sub" style={{ fontSize: 12.5 }}>{brief.memory.label}</div>
+      {/* Memories: "on this day" first, then the most recent photos. */}
+      {can('gallery') && photos.length > 0 && (
+        <section className="bh-mem">
+          <div className="bh-sec-head">
+            <h2 className="bh-h2">Memories</h2>
+            <button className="bh-more" onClick={() => go('gallery')}>See all photos</button>
           </div>
-          <span className="spacer" /><span className="muted" style={{ fontSize: 18 }}>›</span>
-        </button>
+          <div className="bh-recent">
+            {brief?.memory && (
+              <button className="bh-memcard" onClick={() => go('gallery')}>
+                <img src={brief.memory.thumb_url} alt="" />
+                <span className="bh-memtag">On this day</span>
+                <span className="bh-memcap">{brief.memory.label}</span>
+              </button>
+            )}
+            {photos.slice(0, brief?.memory ? 7 : 8).map((p) => (
+              <button key={p.id} className="bh-ph" onClick={() => go('gallery')} aria-label={p.caption || 'Open photo'}>
+                <img src={p.thumb_url || p.url} alt="" loading="lazy" />
+              </button>
+            ))}
+          </div>
+        </section>
       )}
-
-      {/* A gentle auto-playing carousel of recent photos — a warm, personal
-          window straight on the home page. */}
-      {can('gallery') && <GalleryCarousel go={go} />}
 
       {/* Snapshot: portfolio / owe / spent */}
       <div className="section-title">Snapshot</div>
@@ -165,108 +192,6 @@ export default function Dashboard() {
           today's habits, the snapshot), not a launcher — the Modules tab is the
           launcher. */}
      </PullToRefresh>
-    </div>
-  )
-}
-
-/** An original, brand-tinted nature scene: sun, clouds, rolling hills and a
- *  growing sprout — the "grow a good habit" motif. Pure inline SVG so it is
- *  asset-free, crisp at any size, and re-colours itself for dark mode via CSS
- *  variables. Deliberately NOT anyone's mascot. */
-function NatureHero({ greet, date }: { greet: string; date?: string }) {
-  return (
-    <div className="nature-hero">
-      <svg className="nh-scene" viewBox="0 0 400 210" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-        <defs>
-          <linearGradient id="nhSky" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="var(--sky1)" />
-            <stop offset="0.6" stopColor="var(--sky2)" />
-            <stop offset="1" stopColor="var(--sky3)" />
-          </linearGradient>
-        </defs>
-        <rect width="400" height="210" fill="url(#nhSky)" />
-
-        {/* sun */}
-        <circle className="nh-halo" cx="352" cy="40" r="34" fill="var(--sun)" />
-        <circle cx="352" cy="40" r="20" fill="var(--sun)" />
-
-        {/* fluffy flat clouds */}
-        <g className="nh-cloud1" fill="var(--cloud)">
-          <circle cx="70" cy="48" r="16" /><circle cx="92" cy="39" r="22" /><circle cx="117" cy="48" r="16" />
-          <rect x="64" y="46" width="60" height="16" rx="8" />
-        </g>
-        <g className="nh-cloud2" fill="var(--cloud)" opacity="0.94">
-          <circle cx="240" cy="34" r="12" /><circle cx="258" cy="26" r="17" /><circle cx="277" cy="34" r="12" />
-          <rect x="236" y="32" width="45" height="13" rx="6.5" />
-        </g>
-        {/* two birds */}
-        <g stroke="var(--mtn2)" strokeWidth="2" strokeLinecap="round" fill="none" opacity="0.5">
-          <path d="M170 60 q6 -6 12 0 q6 -6 12 0" /><path d="M200 52 q5 -5 10 0 q5 -5 10 0" />
-        </g>
-
-        {/* layered snow-capped mountains */}
-        <path d="M2 124 L96 50 L190 124 Z" fill="var(--mtn1)" />
-        <path d="M96 50 L118 74 Q106 66 96 74 Q86 66 74 74 Z" fill="var(--snow)" />
-        <path d="M118 124 L232 40 L346 124 Z" fill="var(--mtn2)" />
-        <path d="M232 40 L258 68 Q244 59 232 68 Q220 59 206 68 Z" fill="var(--snow)" />
-        <path d="M300 124 L366 66 L400 124 Z" fill="var(--mtn1)" opacity="0.85" />
-        <path d="M366 66 L384 86 Q375 79 366 86 Q357 79 348 86 Z" fill="var(--snow)" />
-
-        {/* meadow — three green layers */}
-        <path d="M0 126 Q100 114 200 124 T400 120 V210 H0 Z" fill="var(--hill1)" />
-        <path d="M0 152 Q120 140 240 150 T400 146 V210 H0 Z" fill="var(--hill2)" />
-        <path d="M0 180 Q140 170 280 180 T400 176 V210 H0 Z" fill="var(--hill3)" />
-
-        {/* a lake */}
-        <ellipse cx="300" cy="168" rx="48" ry="9" fill="var(--water2)" />
-        <ellipse cx="300" cy="166" rx="34" ry="5" fill="var(--water)" opacity="0.8" />
-
-        {/* a pine forest along the hills */}
-        {[[26, 132, 0.85], [58, 138, 1.05], [92, 132, 0.75], [340, 134, 1], [372, 130, 0.8], [216, 150, 0.7]].map(([x, y, s], i) => (
-          <g key={i} transform={`translate(${x} ${y}) scale(${s})`}>
-            <rect x="-2.5" y="0" width="5" height="10" fill="var(--trunk)" />
-            <path d="M0 -30 L13 -7 L-13 -7 Z" fill="var(--pine)" />
-            <path d="M0 -20 L15 6 L-15 6 Z" fill="var(--pine2)" />
-          </g>
-        ))}
-
-        {/* a cute bear on the meadow */}
-        <g transform="translate(150 188)">
-          <ellipse cx="-11" cy="5" rx="7" ry="4.5" fill="var(--bear2)" /><ellipse cx="11" cy="5" rx="7" ry="4.5" fill="var(--bear2)" />
-          <ellipse cx="0" cy="-6" rx="16" ry="14" fill="var(--bear)" />
-          <circle cx="-11" cy="-23" r="5" fill="var(--bear)" /><circle cx="11" cy="-23" r="5" fill="var(--bear)" />
-          <circle cx="-11" cy="-23" r="2.4" fill="var(--bear2)" /><circle cx="11" cy="-23" r="2.4" fill="var(--bear2)" />
-          <circle cx="0" cy="-19" r="12" fill="var(--bear)" />
-          <ellipse cx="0" cy="-14" rx="6.5" ry="5" fill="var(--bearface)" />
-          <circle cx="-4.5" cy="-21" r="1.6" fill="#3a2a1a" /><circle cx="4.5" cy="-21" r="1.6" fill="#3a2a1a" />
-          <ellipse cx="0" cy="-16" rx="1.9" ry="1.3" fill="#3a2a1a" />
-        </g>
-
-        {/* wildflowers */}
-        {[[40, 194], [96, 200], [214, 190], [356, 194]].map(([x, y], i) => (
-          <g key={i} transform={`translate(${x} ${y})`}>
-            <line x1="0" y1="0" x2="0" y2="10" stroke="var(--stem)" strokeWidth="2" />
-            <circle cx="0" cy="-2" r="3.6" fill={i % 2 ? 'var(--petal2)' : 'var(--petal)'} />
-            <circle cx="0" cy="-2" r="1.5" fill="#fff" opacity="0.85" />
-          </g>
-        ))}
-
-        {/* two butterflies */}
-        <g className="nh-fly" transform="translate(196 96)">
-          <path d="M0 0 Q-11 -9 -13 -1 Q-11 7 0 1 Z" fill="var(--petal)" opacity="0.92" />
-          <path d="M0 0 Q11 -9 13 -1 Q11 7 0 1 Z" fill="var(--brand)" opacity="0.8" />
-          <line x1="0" y1="-2" x2="0" y2="4" stroke="#3a2f66" strokeWidth="1.3" strokeLinecap="round" />
-        </g>
-        <g className="nh-fly" transform="translate(268 120)" style={{ animationDelay: '-1.6s' }}>
-          <path d="M0 0 Q-9 -7 -11 -1 Q-9 6 0 1 Z" fill="var(--petal2)" opacity="0.92" />
-          <path d="M0 0 Q9 -7 11 -1 Q9 6 0 1 Z" fill="var(--water2)" opacity="0.85" />
-          <line x1="0" y1="-2" x2="0" y2="3" stroke="#3a2f66" strokeWidth="1.2" strokeLinecap="round" />
-        </g>
-      </svg>
-      <div className="nh-copy">
-        <div className="nh-greet">{greet} 👋</div>
-        {date && <div className="nh-sub">{date}</div>}
-      </div>
     </div>
   )
 }
@@ -315,47 +240,52 @@ function HabitsToday({ go }: { go: (k: string) => void }) {
   )
 }
 
-/** An auto-playing slideshow of recent photos. Cross-fades every few seconds,
- *  taps through to the Gallery, and quietly renders nothing on a copy with no
- *  photos yet. */
-function GalleryCarousel({ go }: { go: (k: string) => void }) {
-  const [photos, setPhotos] = useState<Photo[]>([])
-  const [idx, setIdx] = useState(0)
+const count = (n: number) => n.toLocaleString('en-IN')
 
-  useEffect(() => {
-    api<{ items: Photo[] }>('/api/gallery').then((r) => setPhotos(r.items.slice(0, 10))).catch(() => { })
-  }, [])
-  useEffect(() => {
-    if (photos.length < 2) return
-    const t = setInterval(() => setIdx((i) => (i + 1) % photos.length), 4200)
-    return () => clearInterval(t)
-  }, [photos.length])
-
-  if (photos.length === 0) return null
-  const cur = photos[idx]
+/** The big blue Photos tile: the count and the five newest pictures. */
+function PhotosTile({ count: n, photos, go }: { count: number; photos: Photo[]; go: (k: string) => void }) {
   return (
-    <>
-      <div className="section-title" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <span>Your photos</span>
-        <button className="linklike" style={{ fontSize: 12.5, fontWeight: 700 }} onClick={() => go('gallery')}>Open ›</button>
-      </div>
-      <div className="home-slides" onClick={() => go('gallery')}>
-        {photos.map((p, i) => (
-          <img key={p.id} src={p.thumb_url || p.url} className={i === idx ? 'on' : ''} alt="" loading="lazy" />
-        ))}
-        <div className="hs-grad" />
-        <span className="hs-badge">📸 Gallery</span>
-        <div className="hs-dots">
-          {photos.map((p, i) => <span key={p.id} className={`hs-dot${i === idx ? ' on' : ''}`} />)}
-        </div>
-        {(cur.caption || cur.taken_fmt) && (
-          <div className="hs-cap">
-            {cur.caption && <div className="t">{cur.caption}</div>}
-            {cur.taken_fmt && <div className="s">{cur.taken_fmt}</div>}
-          </div>
-        )}
-      </div>
-    </>
+    <button className="bh-tile photos" onClick={() => go('gallery')}>
+      <span className="bh-tile-head">
+        <span className="bh-tile-ic"><IcImage className="ic" /></span>
+        <span className="bh-tile-t">Photos</span>
+      </span>
+      {photos.length > 0
+        ? <span className="bh-thumbs">
+            {photos.slice(0, 5).map((p) => <img key={p.id} src={p.thumb_url || p.url} alt="" loading="lazy" />)}
+          </span>
+        : <span className="bh-tile-empty">Back up your phone's photos to see them here.</span>}
+      <span className="bh-tile-n">{count(n)} {n === 1 ? 'item' : 'items'}</span>
+    </button>
+  )
+}
+
+/** The big green Files tile: the count and the two most recent documents. */
+function FilesTile({ count: n, go }: { count: number; go: (k: string) => void }) {
+  const [docs, setDocs] = useState<DocumentItem[]>([])
+  useEffect(() => {
+    api<DocumentsData>('/api/documents').then((r) => setDocs(r.items.slice(0, 2))).catch(() => { })
+  }, [])
+  return (
+    <button className="bh-tile files" onClick={() => go('documents')}>
+      <span className="bh-tile-head">
+        <span className="bh-tile-ic"><IcDoc className="ic" /></span>
+        <span className="bh-tile-t">Files</span>
+      </span>
+      {docs.length > 0
+        ? <span className="bh-docs">
+            {docs.map((d) => (
+              <span key={d.id} className="bh-doc">
+                <span className={`bh-ext ${d.is_sheet ? 'sheet' : d.is_pdf ? 'pdf' : 'other'}`}>
+                  {(d.ext || 'file').replace('.', '').slice(0, 4).toUpperCase()}
+                </span>
+                <span className="bh-doc-t">{d.title}</span>
+              </span>
+            ))}
+          </span>
+        : <span className="bh-tile-empty">Scan or upload IDs, policies and statements.</span>}
+      <span className="bh-tile-n">{count(n)} {n === 1 ? 'file' : 'files'}</span>
+    </button>
   )
 }
 

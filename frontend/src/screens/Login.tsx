@@ -2,6 +2,12 @@ import { useEffect, useState } from 'react'
 import { useAuth } from '../auth'
 import { ApiError, api } from '../api'
 import { useBranding } from '../branding'
+import imgFamily from '../assets/signin/big-family.jpg'
+import imgPug from '../assets/signin/sq-pug.jpg'
+import imgLake from '../assets/signin/sq-lake.jpg'
+import imgFood from '../assets/signin/sq-food.jpg'
+import imgFriends from '../assets/signin/sq-friends.jpg'
+import imgPeaks from '../assets/signin/sq-peaks.jpg'
 
 type Addresses = { current: 'lan' | 'internet'; lan: string; public: string }
 
@@ -28,23 +34,79 @@ function ConnectionSwitch() {
   if (!onLan && !addr.public) return null
 
   return (
-    <div className="auth-connect">
-      <span className="auth-connect-now">
-        {onLan ? '🏠 On your home Wi-Fi' : '🌐 Connected over the internet'}
+    <div className={`ln-connect ${onLan ? 'lan' : 'net'}`}>
+      <span className="ln-connect-now">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+          <path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01" />
+        </svg>
+        {onLan ? 'On your home Wi-Fi' : 'Connected over the internet'}
       </span>
-      {other && (
-        <a className="auth-connect-alt" href={other}>Open from anywhere →</a>
-      )}
+      {other && <a className="ln-connect-alt" href={other}>Open from anywhere</a>}
     </div>
   )
 }
 
-const POINTS: [string, string][] = [
-  ['🔒', 'AES-256 encrypted vault for your passwords'],
-  ['🏠', 'Your records stay on your own machine'],
-  ['🖼️', 'Back up your whole photo library'],
-  ['📄', 'Money, documents, photos & passwords in one place'],
+/** Stroke icons for the sign-in mosaic. Inline so the screen loads with no
+ *  extra request before anyone has signed in. */
+const Ic = {
+  home: <path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" />,
+  photo: <><rect x="3" y="3" width="18" height="18" rx="3" /><circle cx="9" cy="9" r="2" /><path d="M21 15l-5-5L5 21" /></>,
+  folder: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
+  chart: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
+  bell: <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21h4" />,
+  grid: <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M3 15h18M9 3v18" /></>,
+  lock: <><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></>,
+  mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 7l9 6 9-6" /></>,
+  phone: <><rect x="6" y="2" width="12" height="20" rx="2" /><path d="M11 18h2" /></>,
+  arrow: <path d="M5 12h14M13 6l6 6-6 6" />,
+}
+function Svg({ d, size = 24 }: { d: React.ReactNode; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+         strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>
+  )
+}
+
+// Stock photographs (Unsplash licence: free to use, no attribution required).
+// Never a customer's own pictures: this screen is shown before anyone signs in.
+const PHOTOS: [string, string][] = [
+  [imgFamily, 'Family on a beach at sunset'],
+  [imgPug, 'A pug in a jumper'],
+  [imgLake, 'A boat on a mountain lake'],
+  [imgFood, 'Dinner on the table'],
+  [imgFriends, 'Friends sitting on a wall'],
+  [imgPeaks, 'Peaks above the clouds'],
 ]
+
+function Mosaic({ name }: { name: string }) {
+  return (
+    <section className="ln-mosaic" aria-label={`What ${name} keeps`}>
+      <div className="ln-banner">
+        <div className="ln-brandrow">
+          <span className="ln-mark"><Svg d={Ic.home} /></span>
+          <span className="ln-name">{name}</span>
+        </div>
+        <h1 className="ln-h1">Your photos and files, <span>kept at home.</span></h1>
+        <p className="ln-lead">Everything lives on your own computer. Open it from any browser, at home or anywhere.</p>
+      </div>
+      <div className="ln-tile ln-photos">
+        <div className="ln-tile-head"><span className="ln-chip"><Svg d={Ic.photo} size={26} /></span>Photos</div>
+        <div className="ln-collage">
+          {PHOTOS.map(([src, alt], i) => <img key={i} src={src} alt={alt} className={i === 0 ? 'big' : ''} />)}
+        </div>
+        <span className="ln-tile-sub">Your whole library, backed up from every phone.</span>
+      </div>
+      <div className="ln-tile ln-files">
+        <span className="ln-chip"><Svg d={Ic.folder} size={26} /></span>
+        <div><div className="ln-tile-t">Files</div><div className="ln-tile-s">IDs, policies, statements</div></div>
+      </div>
+      <div className="ln-tile ln-money ln-x"><Svg d={Ic.chart} size={26} /><span className="ln-tile-t">Money</span></div>
+      <div className="ln-tile ln-icon ln-rem ln-x" title="Reminders"><Svg d={Ic.bell} size={28} /></div>
+      <div className="ln-tile ln-icon ln-sheets ln-x" title="Sheets"><Svg d={Ic.grid} size={28} /></div>
+      <div className="ln-tile ln-vault ln-x"><Svg d={Ic.lock} size={26} /><span className="ln-tile-t">Password vault</span></div>
+    </section>
+  )
+}
 
 export default function Login() {
   const { login, completeTwoFactor } = useAuth()
@@ -105,107 +167,89 @@ export default function Login() {
     setChallenge(null); setCode(''); setErr(''); setUseRecovery(false)
   }
 
-  const Logo = (
-    <div className="auth-logo">
-      {brand.icon_version > 0
-        ? <img src={brand.icons['192']} alt="" className="auth-logo-img" />
-        : '₹'}
-    </div>
-  )
-  const tagline = brand.tagline || 'Everything you own, kept safe at home.'
-
   return (
-    <div className="auth login-split">
-      <div className="auth-bg" aria-hidden="true">
-        <span className="orb o1" /><span className="orb o2" /><span className="orb o3" />
-      </div>
+    <div className="ln">
+      <Mosaic name={brand.app_name} />
 
-      {/* Brand panel — the whole left side on desktop, hidden on phones (the form
-          carries a compact brand block there instead). */}
-      <aside className="auth-hero">
-        <div className="auth-hero-in">
-          {Logo}
-          <h1 className="auth-hero-title">{brand.app_name}</h1>
-          <p className="auth-hero-tag">{tagline}</p>
-          <ul className="auth-points">
-            {POINTS.map(([ic, t]) => (
-              <li key={t}><span>{ic}</span>{t}</li>
-            ))}
-          </ul>
-        </div>
-        <div className="auth-hero-foot">🔒 Secured with JWT · AES-256 vault · role-based access</div>
-      </aside>
-
-      <main className="auth-main">
-        <div className="auth-inner">
-          <div className="auth-brand only-mobile">
-            {Logo}
-            <h1 className="auth-title">{brand.app_name}</h1>
-            <p className="auth-tag">{tagline}</p>
-          </div>
-
+      <main className="ln-main">
+        <div className="ln-inner">
           {challenge ? (
-            <form onSubmit={submitCode} className="auth-card">
-              <h2 className="auth-card-h">{useRecovery ? 'Use a recovery code' : 'Enter your code'}</h2>
-              <p className="auth-card-sub">
-                {useRecovery
-                  ? 'One of the codes you saved when you turned on two-step sign-in. Each one works once.'
-                  : `Open your authenticator app and type the six digits it shows for ${brand.app_name}.`}
-              </p>
-              <div className="field">
-                <label>{useRecovery ? 'Recovery code' : '6-digit code'}</label>
-                <input className="input" value={code} autoFocus required
-                  onChange={(e) => setCode(e.target.value)}
-                  // A one-time code is not a password: autocomplete="one-time-code"
-                  // is what lets iOS and Android offer the code from the keyboard.
-                  autoComplete={useRecovery ? 'off' : 'one-time-code'}
-                  inputMode={useRecovery ? 'text' : 'numeric'}
-                  placeholder={useRecovery ? 'xxxx-xxxx' : '000000'}
-                  maxLength={useRecovery ? 32 : 6}
-                  style={{ letterSpacing: useRecovery ? '0.05em' : '0.35em',
-                           textAlign: 'center', fontSize: '1.15rem' }} />
+            <form onSubmit={submitCode} className="ln-card">
+              <div className="ln-card-band">
+                <span className="ln-band-ic"><Svg d={Ic.phone} size={26} /></span>
+                <div>
+                  <h2 className="ln-band-t">{useRecovery ? 'Use a recovery code' : 'Enter your code'}</h2>
+                  <div className="ln-band-s">{useRecovery ? 'One of the codes you saved. Each works once.' : 'From your authenticator app'}</div>
+                </div>
               </div>
-              {err && <div className="auth-err">{err}</div>}
-              <button className="btn block auth-btn" disabled={busy || !code.trim()}>
-                {busy ? 'Checking…' : 'Sign in →'}
-              </button>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, marginTop: 12 }}>
-                <button type="button" className="btn ghost sm" onClick={backToPassword}>
-                  ← Back
+              <div className="ln-card-body">
+                <div className="ln-field">
+                  <label htmlFor="ln-code">{useRecovery ? 'Recovery code' : '6-digit code'}</label>
+                  <input id="ln-code" className="ln-input ln-code" value={code} autoFocus required
+                    onChange={(e) => setCode(e.target.value)}
+                    // A one-time code is not a password: autocomplete="one-time-code"
+                    // is what lets iOS and Android offer the code from the keyboard.
+                    autoComplete={useRecovery ? 'off' : 'one-time-code'}
+                    inputMode={useRecovery ? 'text' : 'numeric'}
+                    placeholder={useRecovery ? 'xxxx-xxxx' : '000000'}
+                    maxLength={useRecovery ? 32 : 6}
+                    style={{ letterSpacing: useRecovery ? '0.08em' : '0.45em' }} />
+                </div>
+                {err && <div className="ln-err" role="alert">{err}</div>}
+                <button className="ln-btn" disabled={busy || !code.trim()}>
+                  {busy ? 'Checking…' : 'Verify and sign in'}
                 </button>
-                <button type="button" className="btn ghost sm"
-                  onClick={() => { setUseRecovery((r) => !r); setCode(''); setErr('') }}>
-                  {useRecovery ? 'Use the app instead' : 'Lost your phone?'}
-                </button>
+                <div className="ln-links">
+                  <button type="button" className="ln-link muted" onClick={backToPassword}>Back</button>
+                  <button type="button" className="ln-link"
+                    onClick={() => { setUseRecovery((r) => !r); setCode(''); setErr('') }}>
+                    {useRecovery ? 'Use the app instead' : 'Lost your phone?'}
+                  </button>
+                </div>
               </div>
             </form>
           ) : (
-          <form onSubmit={submit} className="auth-card">
-            <h2 className="auth-card-h">Sign in</h2>
-            <p className="auth-card-sub">Welcome back — sign in to your {brand.app_name} account.</p>
-            <div className="field">
-              <label>Email</label>
-              <input className="input" type="email" autoComplete="username" placeholder="you@example.com"
-                value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
-            </div>
-            <div className="field">
-              <label>Password</label>
-              <div className="pw-wrap">
-                <input className="input" type={show ? 'text' : 'password'} autoComplete="current-password" placeholder="••••••••"
-                  value={password} onChange={(e) => setPassword(e.target.value)} required />
-                <button type="button" className="pw-toggle" onClick={() => setShow((s) => !s)}>{show ? 'Hide' : 'Show'}</button>
+            <form onSubmit={submit} className="ln-card">
+              <div className="ln-stripe" aria-hidden="true"><i /><i /><i /><i /><i /><i /></div>
+              <div className="ln-card-body">
+                <div>
+                  <h2 className="ln-h2">Welcome back</h2>
+                  <p className="ln-sub">Sign in to your {brand.app_name}.</p>
+                </div>
+                <div className="ln-field">
+                  <label htmlFor="ln-email">Email</label>
+                  <div className="ln-iwrap">
+                    <span className="ln-iic"><Svg d={Ic.mail} size={20} /></span>
+                    <input id="ln-email" className="ln-input" type="email" autoComplete="username"
+                      placeholder="you@example.com" value={email}
+                      onChange={(e) => setEmail(e.target.value)} required autoFocus />
+                  </div>
+                </div>
+                <div className="ln-field">
+                  <label htmlFor="ln-pw">Password</label>
+                  <div className="ln-iwrap">
+                    <span className="ln-iic"><Svg d={Ic.lock} size={20} /></span>
+                    <input id="ln-pw" className="ln-input ln-pw" type={show ? 'text' : 'password'}
+                      autoComplete="current-password" placeholder="Your password"
+                      value={password} onChange={(e) => setPassword(e.target.value)} required />
+                    <button type="button" className="ln-show" onClick={() => setShow((s) => !s)}>
+                      {show ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
+                </div>
+                {err && <div className="ln-err" role="alert">{err}</div>}
+                <button className="ln-btn" disabled={busy}>
+                  {busy ? 'Signing in…' : <>Sign in <Svg d={Ic.arrow} size={18} /></>}
+                </button>
               </div>
-            </div>
-            {err && <div className="auth-err">{err}</div>}
-            <button className="btn block auth-btn" disabled={busy}>{busy ? 'Signing in…' : 'Sign in →'}</button>
-          </form>
+            </form>
           )}
 
           <ConnectionSwitch />
-
-          <div className="auth-foot only-mobile">🔒 Secured with JWT · AES-256 vault · role-based access</div>
+          <p className="ln-foot">Stored on your own computer. Passwords locked with AES-256.</p>
         </div>
       </main>
     </div>
   )
 }
+

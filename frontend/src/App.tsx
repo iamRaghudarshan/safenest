@@ -99,25 +99,41 @@ function Sidebar() {
   const brand = useBranding()
   const initials = (user?.name || user?.email || '?').trim().charAt(0).toUpperCase()
 
+  // Every row carries its module's colour: a filled chip at rest, and the whole
+  // row filled in that colour when it is the open page (Bold+, as on the phone).
   const Item = (key: string, label: string,
-                Icon: (p: { className?: string }) => React.ReactElement, color?: string) => (
-    <button key={key} className={`snav ${route === key ? 'on' : ''}`} onClick={() => go(key)}>
-      <span className="snav-ic" style={color ? { color } : undefined}><Icon /></span>{label}
+                Icon: (p: { className?: string }) => React.ReactElement, color = 'var(--brand)') => (
+    <button key={key} className={`snav ${route === key ? 'on' : ''}`} onClick={() => go(key)}
+            style={{ '--nc': color } as React.CSSProperties}>
+      <span className="snav-ic"><Icon /></span>{label}
     </button>
   )
+  // Photos and Files lead (they are what SafeNest is for); the rest follow.
+  const LEAD: string[] = ['gallery', 'documents']
+  const leadLabel: Record<string, string> = { gallery: 'Photos', documents: 'Files' }
 
   return (
     <aside className="sidebar">
       <div className="sb-brand">
         {brand.icon_version > 0
           ? <img src={brand.icons['192']} alt="" />
-          : <span style={{ fontSize: 22 }}>₹</span>}
+          : <span className="sb-mark"><IcHome /></span>}
         <span>{brand.app_name}</span>
       </div>
+      {can('gallery') && (
+        <button className="sb-upload" onClick={() => go('gallery')}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
+          Upload photos
+        </button>
+      )}
       <nav className="sb-nav">
         <div className="sb-group">
-          {Item('home', 'Home', IcHome)}
-          {Item('search', 'Search', IcSearch)}
+          {Item('home', 'Home', IcHome, '#4F46E5')}
+          {LEAD.filter((k) => can(k as ModuleKey)).map((k) =>
+            Item(k, leadLabel[k], MODULES[k as ModuleKey].Icon, MODULES[k as ModuleKey].color))}
+          {Object.entries(TOOLS).filter(([, t]) => can(t.gate)).map(([k, t]) =>
+            Item(k, t.label, t.Icon, t.color))}
+          {Item('search', 'Search', IcSearch, '#0284C7')}
         </div>
         {user?.can_admin && (
           <>
@@ -133,17 +149,15 @@ function Sidebar() {
             </div>
           </>
         )}
-        <div className="sb-label">Modules</div>
+        <div className="sb-label">Also in {brand.app_name}</div>
         <div className="sb-group">
-          {MODULE_ORDER.filter((k) => can(k)).map((k) =>
+          {MODULE_ORDER.filter((k) => can(k) && !LEAD.includes(k)).map((k) =>
             Item(k, MODULES[k].label, MODULES[k].Icon, MODULES[k].color))}
-          {Object.entries(TOOLS).filter(([, t]) => can(t.gate)).map(([k, t]) =>
-            Item(k, t.label, t.Icon, t.color))}
         </div>
       </nav>
       <div className="sb-foot">
-        {Item('notifications', 'Notifications', IcBell)}
-        {Item('profile', 'Profile', IcUser)}
+        {Item('notifications', 'Notifications', IcBell, '#DB2777')}
+        {Item('profile', 'Profile', IcUser, '#475569')}
         <button className="sb-user" onClick={logout} title="Sign out">
           <span className="avatar-sm">{initials}</span>
           <span className="sb-user-name">{user?.name || user?.email}</span>
