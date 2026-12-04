@@ -41,6 +41,7 @@ import { MODULES, TOOLS } from './modules'
 
 // Lazy: the spreadsheet engine is megabytes, and only this screen needs it.
 const SheetEditor = lazy(() => import('./screens/SheetEditor'))
+import { NotificationBell } from './NotificationBell'
 import { useBranding } from './branding'
 import safenestLogo from './assets/brand/safenest-logo.png'
 import type { ModuleKey } from './types'
@@ -95,10 +96,9 @@ const MODULE_ORDER: ModuleKey[] = [
  *  the tab bar, so it exposes EVERY section — including the admin ones that the
  *  phone can only reach by drilling through Modules/Profile. */
 function Sidebar() {
-  const { user, can, logout } = useAuth()
+  const { user, can } = useAuth()
   const { route, go } = useNav()
   const brand = useBranding()
-  const initials = (user?.name || user?.email || '?').trim().charAt(0).toUpperCase()
 
   // Every row carries its module's colour: a filled chip at rest, and the whole
   // row filled in that colour when it is the open page (Bold+, as on the phone).
@@ -157,13 +157,36 @@ function Sidebar() {
       <div className="sb-foot">
         {Item('notifications', 'Notifications', IcBell, '#DB2777')}
         {Item('profile', 'Profile', IcUser, '#475569')}
-        <button className="sb-user" onClick={logout} title="Sign out">
-          <span className="avatar-sm">{initials}</span>
-          <span className="sb-user-name">{user?.name || user?.email}</span>
-          <span className="sb-out"><IcLogout /></span>
-        </button>
       </div>
     </aside>
+  )
+}
+
+/** The desktop top bar: one search box for everything, notifications, who is
+ *  signed in, and Sign out — the same on every screen. Hidden on phones by CSS,
+ *  where the bottom tab bar and Profile carry these. */
+function AppBar() {
+  const { user, logout } = useAuth()
+  const { go } = useNav()
+  const initials = (user?.name || user?.email || '?').trim().charAt(0).toUpperCase()
+  return (
+    <header className="appbar">
+      <button className="ab-search" onClick={() => go('search')}>
+        <IcSearch /><span>Search photos, files, people and notes</span>
+      </button>
+      <div className="ab-right">
+        <NotificationBell />
+        <button className="ab-user" onClick={() => go('profile')} title="Your profile">
+          {user?.avatar_url
+            ? <img src={user.avatar_url} alt="" className="ab-av" />
+            : <span className="ab-av">{initials}</span>}
+          <span className="ab-name">{user?.name || user?.email}</span>
+        </button>
+        <button className="ab-out" onClick={logout}>
+          <IcLogout /><span>Sign out</span>
+        </button>
+      </div>
+    </header>
   )
 }
 
@@ -344,6 +367,7 @@ export default function App() {
     <div className="app">
       <Sidebar />
       <div className="content">
+      <AppBar />
       <ConnectionBanner />
       <StorageBanner />
       {upd && (
