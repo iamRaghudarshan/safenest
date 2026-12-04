@@ -166,6 +166,115 @@
 .bold-home .hero-card [style*="font-size: 30px"] { font-size: 22px !important; }
 .bold-home .section-title { font-size: 16px; font-weight: 750; color: var(--ink); text-transform: none; letter-spacing: -.01em; margin-top: 14px; }
 
+
+/* ================================================================ density
+   Every feature screen (Expenses, Loans, Cards, Vault, Documents, Admin…) is
+   built from the same handful of parts, so making those parts compact makes
+   the whole app compact at once. Flat cards with a hairline edge instead of
+   floating shadows; 10–14px radii; solid buttons; tighter rows. Inputs keep
+   16px text on phones, where anything smaller makes iOS zoom on focus. */
+:root {
+  --radius: 14px;
+  --radius-sm: 10px;
+  --shadow: 0 1px 2px rgba(15, 23, 42, .06);
+  --shadow-lg: 0 12px 32px rgba(15, 23, 42, .14);
+}
+:root[data-theme='dark'] { --shadow: 0 1px 2px rgba(0, 0, 0, .4); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) { --shadow: 0 1px 2px rgba(0, 0, 0, .4); }
+}
+
+.topbar { padding: 2px 0 10px; gap: 10px; }
+.topbar h1 { font-size: 19px; font-weight: 750; letter-spacing: -.015em; }
+.topbar .sub { font-size: 12.5px; }
+.topbar .back { width: 34px; height: 34px; border-radius: 10px; }
+.icon-btn { width: 34px; height: 34px; border-radius: 10px; box-shadow: none; border: 1px solid var(--line); }
+
+.card { border-radius: var(--radius); padding: 13px 14px; border: 1px solid var(--line); box-shadow: var(--shadow); }
+.list { gap: 8px; }
+.section-title { margin: 16px 2px 8px; font-size: 12px; }
+
+.btn { padding: 10px 16px; border-radius: 10px; font-size: 14px; font-weight: 650; gap: 7px;
+       background: var(--brand); box-shadow: none; transition: background .12s, transform .12s; }
+.btn:hover { filter: brightness(1.06); }
+.btn.sm { padding: 7px 12px; font-size: 13px; border-radius: 8px; }
+.btn.xs { padding: 4px 9px; font-size: 12px; border-radius: 7px; }
+.btn.ghost { background: var(--bg-elev); color: var(--ink); box-shadow: none; border: 1px solid var(--line); }
+.btn.danger { background: var(--danger); box-shadow: none; }
+
+.field { gap: 5px; margin-bottom: 12px; }
+.field label { font-size: 12.5px; }
+.input, .select, textarea.input { padding: 10px 12px; border-radius: 10px; border-width: 1px; }
+.select { background-position: right 12px center; padding-right: 32px; }
+.segment { border-radius: 10px; padding: 3px; gap: 3px; border-width: 1px; }
+.segment button { padding: 7px 6px; border-radius: 8px; font-size: 13.5px; }
+.segment button.on, .seg4 button.on { box-shadow: none; }
+.seg4 { border-radius: 10px; padding: 3px; gap: 3px; box-shadow: none; border: 1px solid var(--line); margin-bottom: 12px; }
+.seg4 button { padding: 7px; border-radius: 8px; font-size: 13px; }
+.chip { padding: 5px 10px; font-size: 12.5px; border-width: 1px; }
+.pill { padding: 3px 8px; font-size: 11.5px; }
+.searchbar { border-radius: 10px; box-shadow: none; margin-bottom: 12px; }
+.searchbar input { padding: 9px 0; }
+
+.fab { width: 50px; height: 50px; border-radius: 14px; font-size: 26px; background: var(--brand);
+       box-shadow: 0 8px 20px rgba(79, 70, 229, .35); }
+
+.sheet { border-radius: 20px 20px 0 0; padding: 8px 16px calc(20px + var(--safe-bottom)); }
+.sheet h2 { font-size: 18px; font-weight: 750; margin-bottom: 12px; }
+.sheet .grab { margin: 4px auto 10px; }
+.empty { padding: 32px 16px; }
+.empty .big { font-size: 36px; margin-bottom: 8px; }
+
+/* Rows: transactions, vault items, due items, generic rows. */
+.txn-date-head { margin: 14px 2px 6px; font-size: 11.5px; }
+.txn, .vcard { padding: 8px 12px; gap: 10px; border-radius: 10px; border: 1px solid var(--line); box-shadow: none; }
+.txn-ic { width: 34px; height: 34px; border-radius: 9px; font-size: 16px; }
+.txn-cat, .vcard-title { font-size: 14px; font-weight: 650; }
+.txn-sub, .vcard-sub { font-size: 12px; }
+.txn-amt { font-size: 14.5px; font-weight: 750; }
+.vault-avatar { width: 34px; height: 34px; border-radius: 9px; font-size: 15px; }
+.duerow { padding: 9px 12px; }
+.rowitem { gap: 10px; }
+.rowitem .grip { width: 34px; height: 34px; border-radius: 9px; }
+.rowitem .grip svg { width: 18px; height: 18px; }
+.rowitem .main .t { font-size: 14px; font-weight: 650; }
+
+/* Module cards (Loans, Cards, Insurance, Investments) and the Modules grid. */
+.mcard { border-radius: var(--radius); padding: 13px 14px; border: 1px solid var(--line); box-shadow: var(--shadow); }
+.mcard-head { margin-bottom: 10px; gap: 9px; }
+.mcard-ic { width: 34px; height: 34px; border-radius: 9px; }
+.mcard-ic svg { width: 18px; height: 18px; }
+.mcard-title { font-size: 14.5px; font-weight: 700; }
+.mcard-big { font-size: 20px; font-weight: 750; }
+.mcard-val { font-size: 14px; }
+.mcard-foot, .mcard-pay { margin-top: 10px; }
+.mcard-pay { padding-top: 10px; }
+.mod-grid { gap: 10px; }
+.mod-tile { border-radius: var(--radius); padding: 13px; gap: 8px; border: 1px solid var(--line); box-shadow: none; }
+.mod-glow { display: none; }
+.mod-ic { width: 36px; height: 36px; border-radius: 10px; }
+.mod-ic svg { width: 19px; height: 19px; }
+.quick-act { padding: 9px 6px; gap: 5px; border: 1px solid var(--line); box-shadow: none; }
+.qa-icon { width: 32px; height: 32px; border-radius: 9px; }
+.kpi { border-radius: var(--radius); padding: 12px 14px; }
+.kpi-n { font-size: 24px; font-weight: 750; }
+
+/* A computer: a mouse is precise, so rows and fields can be tighter still,
+   and text inputs no longer need the 16px that stops iOS zooming. */
+@media (min-width: 1024px) {
+  .input, .select, textarea.input { font-size: 14.5px; padding: 8px 11px; }
+  .searchbar input { font-size: 14.5px; padding: 8px 0; }
+  .btn { padding: 8px 14px; font-size: 13.5px; }
+  .txn, .vcard { padding: 7px 12px; }
+  .mod-grid { grid-template-columns: repeat(4, 1fr); }
+  .fab { right: 32px; bottom: 28px; }
+  /* Content stops at a readable width instead of stretching a row of text
+     and its amount 1,100px apart. */
+  .screen { max-width: 1120px; }
+  /* Big module cards (loans, cards, policies, holdings) sit two to a row. */
+  .list:has(> .mcard), .list:has(> div > .mcard) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+}
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the
