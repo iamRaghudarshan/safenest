@@ -275,6 +275,71 @@
   .list:has(> .mcard), .list:has(> div > .mcard) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 }
 
+
+/* Grouped lists: a day's transactions read as one list with hairline
+   dividers, not a stack of separate floating cards. */
+.list:has(.txn) { gap: 0 !important; }  /* the screen sets gap inline */
+.list:has(.txn) .txn { border-radius: 0; border-bottom-width: 0; }
+.list:has(.txn) > :first-child .txn { border-radius: 10px 10px 0 0; }
+.list:has(.txn) > :last-child .txn { border-radius: 0 0 10px 10px; border-bottom-width: 1px; }
+.list:has(.txn) > :only-child .txn { border-radius: 10px; }
+.list:has(.txn) .swipe-actions { padding: 8px 12px; background: var(--card); border: 1px solid var(--line); border-bottom-width: 0; }
+.txn:hover { background: color-mix(in srgb, var(--brand) 4%, var(--card)); }
+
+/* A computer: one size smaller again. Mouse targets can be 32px. */
+@media (min-width: 1024px) {
+  .sidebar { width: 216px; flex-basis: 216px; padding: 14px 8px 10px; }
+  .sb-brand { font-size: 15.5px; padding: 2px 8px 12px; }
+  .sb-brand img { width: 28px; height: 28px; border-radius: 8px; }
+  .sb-upload { height: 34px; font-size: 13px; border-radius: 9px; margin-bottom: 8px; }
+  .snav { padding: 4px 8px; font-size: 13.5px; gap: 9px; }
+  .snav-ic { width: 24px; height: 24px; border-radius: 7px; }
+  .snav-ic svg { width: 14px; height: 14px; }
+  .sb-label { padding: 10px 10px 3px; font-size: 10.5px; }
+
+  .appbar { height: 52px; padding: 0 24px; }
+  .ab-search { height: 34px; font-size: 13.5px; max-width: 460px; }
+  .ab-right .bell, .ab-user, .ab-out { height: 34px; }
+  .ab-right .bell { width: 34px; }
+  .ab-av { width: 26px; height: 26px; font-size: 11.5px; }
+  .ab-user, .ab-out { font-size: 13px; }
+
+  .screen { padding: 18px 24px 36px; margin: 0; }
+  .topbar { padding: 0 0 8px; }
+  .topbar h1 { font-size: 17px; }
+  .topbar .sub { font-size: 12px; }
+
+  .card, .mcard { padding: 11px 13px; }
+  .txn, .vcard { padding: 6px 12px; }
+  .txn-ic, .vault-avatar { width: 30px; height: 30px; font-size: 14px; border-radius: 8px; }
+  .txn-cat, .vcard-title { font-size: 13.5px; }
+  .txn-sub, .vcard-sub { font-size: 11.5px; }
+  .txn-amt { font-size: 13.5px; }
+  .mcard-big { font-size: 18px; }
+  .mcard-ic { width: 30px; height: 30px; }
+  .mod-tile { padding: 11px 12px; }
+  .mod-ic { width: 32px; height: 32px; }
+  .fab { width: 46px; height: 46px; font-size: 24px; border-radius: 13px; }
+
+  /* Home */
+  .bold-home .bh { padding: 14px 18px; border-radius: 14px; margin-bottom: 12px; }
+  .bh-h1 { font-size: 19px; }
+  .bh-sub { font-size: 12.5px; }
+  .bh-tiles { gap: 10px; margin-bottom: 10px; }
+  .bh-tile { padding: 12px 14px; gap: 10px; border-radius: 14px; }
+  .bh-tile-ic { width: 28px; height: 28px; border-radius: 8px; }
+  .bh-tile-ic .ic { width: 16px; height: 16px; }
+  .bh-tile-t { font-size: 15.5px; }
+  .bh-thumbs img { max-height: 64px; border-radius: 7px; }
+  .bh-doc { padding: 6px 9px; font-size: 13px; }
+  .bh-tile-n { font-size: 12.5px; }
+  .bh-q { padding: 6px 9px; font-size: 13px; }
+  .bh-q-ic { width: 26px; height: 26px; border-radius: 7px; }
+  .bold-home .hero-card { padding: 10px 14px; border-radius: 14px; }
+  .bold-home .section-title, .bh-h2 { font-size: 15px; }
+  .bh-recent { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); }
+}
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the
