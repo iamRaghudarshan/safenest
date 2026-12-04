@@ -78,32 +78,37 @@ const PHOTOS: [string, string][] = [
   [imgPeaks, 'Peaks above the clouds'],
 ]
 
+// What the app keeps, each in its module colour (the same everywhere in the app).
+const KEEPS: [string, React.ReactNode, string][] = [
+  ['Photos', Ic.photo, 'var(--c-gallery)'],
+  ['Files', Ic.folder, 'var(--c-documents)'],
+  ['Money', Ic.chart, '#F97316'],
+  ['Reminders', Ic.bell, 'var(--c-cards)'],
+  ['Sheets', Ic.grid, 'var(--c-sheets)'],
+  ['Passwords', Ic.lock, 'var(--c-reminders)'],
+]
+
 function Mosaic({ name }: { name: string }) {
   return (
-    <section className="ln-mosaic" aria-label={`What ${name} keeps`}>
-      <div className="ln-banner">
-        <div className="ln-brandrow">
-          <span className="ln-mark"><Svg d={Ic.home} /></span>
-          <span className="ln-name">{name}</span>
-        </div>
+    <section className="ln-panel" aria-label={`What ${name} keeps`}>
+      <div className="ln-brandrow">
+        <span className="ln-mark"><Svg d={Ic.home} size={22} /></span>
+        <span className="ln-name">{name}</span>
+      </div>
+      <div className="ln-copy">
         <h1 className="ln-h1">Your photos and files, <span>kept at home.</span></h1>
         <p className="ln-lead">Everything lives on your own computer. Open it from any browser, at home or anywhere.</p>
       </div>
-      <div className="ln-tile ln-photos">
-        <div className="ln-tile-head"><span className="ln-chip"><Svg d={Ic.photo} size={26} /></span>Photos</div>
-        <div className="ln-collage">
-          {PHOTOS.map(([src, alt], i) => <img key={i} src={src} alt={alt} className={i === 0 ? 'big' : ''} />)}
-        </div>
-        <span className="ln-tile-sub">Your whole library, backed up from every phone.</span>
+      <div className="ln-collage">
+        {PHOTOS.map(([src, alt], i) => <img key={i} src={src} alt={alt} />)}
       </div>
-      <div className="ln-tile ln-files">
-        <span className="ln-chip"><Svg d={Ic.folder} size={26} /></span>
-        <div><div className="ln-tile-t">Files</div><div className="ln-tile-s">IDs, policies, statements</div></div>
-      </div>
-      <div className="ln-tile ln-money ln-x"><Svg d={Ic.chart} size={26} /><span className="ln-tile-t">Money</span></div>
-      <div className="ln-tile ln-icon ln-rem ln-x" title="Reminders"><Svg d={Ic.bell} size={28} /></div>
-      <div className="ln-tile ln-icon ln-sheets ln-x" title="Sheets"><Svg d={Ic.grid} size={28} /></div>
-      <div className="ln-tile ln-vault ln-x"><Svg d={Ic.lock} size={26} /><span className="ln-tile-t">Password vault</span></div>
+      <ul className="ln-keeps">
+        {KEEPS.map(([label, icon, c]) => (
+          <li key={label} style={{ '--kc': c } as React.CSSProperties}>
+            <span className="ln-keep-ic"><Svg d={icon} size={16} /></span>{label}
+          </li>
+        ))}
+      </ul>
     </section>
   )
 }
