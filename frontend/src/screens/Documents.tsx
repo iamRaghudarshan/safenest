@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { IcDoc } from '../icons'
 import { DocText } from '../DocText'
 import { api, apiBlob, errorMessage, tokenStore } from '../api'
 import { useNav, useOverlayBack } from '../nav'
@@ -351,8 +352,8 @@ export default function Documents() {
 
   return (
    <CatsCtx.Provider value={cats}>
-    <div className="screen">
-      <TopBar title="Documents" sub={data ? `${data.total} file${data.total === 1 ? '' : 's'} · secured` : undefined}
+    <div className="screen mod-screen" style={{ '--mod': 'var(--c-documents)' } as React.CSSProperties}>
+      <TopBar title="Files" icon={<IcDoc />} sub={data ? `${data.total} file${data.total === 1 ? '' : 's'} · secured` : undefined}
         onBack={canBack ? back : undefined} right={headerRight} />
       <input ref={fileRef} type="file" accept="*/*" hidden
         onChange={(e) => { pickFile(e.target.files); e.currentTarget.value = '' }} />

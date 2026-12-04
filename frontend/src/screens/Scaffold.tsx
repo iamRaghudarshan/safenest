@@ -93,8 +93,10 @@ export function ModuleScreen({ mod, sub, loading, empty, error, onRetry, childre
     )
 
   return (
-    <div className="screen">
-      <TopBar title={m.label} sub={sub} onBack={canBack ? back : undefined} right={headerRight} />
+    // --mod carries the module's colour to its title chip and + button.
+    <div className="screen mod-screen" style={{ '--mod': m.color } as React.CSSProperties}>
+      <TopBar title={m.label} sub={sub} onBack={canBack ? back : undefined} right={headerRight}
+        icon={<m.Icon />} />
       {/* FAB stays outside PullToRefresh so its transform doesn't move the fixed button */}
       {onRefresh ? <PullToRefresh onRefresh={onRefresh}>{body}</PullToRefresh> : body}
       {onAdd && canCreate && <button className="fab" onClick={onAdd} aria-label={m.addLabel}>+</button>}

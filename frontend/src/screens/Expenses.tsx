@@ -46,6 +46,13 @@ export default function Expenses() {
 
   async function save(body: Partial<Expense>) { await create(body); toast('Saved'); setOpen(false) }
 
+  // Spending per category, as a share of the biggest one (so the top bar is full).
+  const catTotals = new Map<string, number>()
+  for (const e of items) if (e.kind === 'expense') catTotals.set(e.category, (catTotals.get(e.category) || 0) + Number(e.amount))
+  const catMax = Math.max(1, ...catTotals.values())
+  const byCat = [...catTotals.entries()].sort((a, b) => b[1] - a[1])
+    .map(([cat, amt]) => ({ cat, amt, pct: Math.round((amt / catMax) * 100) }))
+
   // group transactions by day (items already sorted by txn_date desc)
   const groups: { date: string | null; items: Expense[] }[] = []
   for (const e of items) {
@@ -56,18 +63,37 @@ export default function Expenses() {
 
   return (
     <ModuleScreen mod="expenses" sub="This month" loading={loading} empty={items.length === 0} onAdd={() => setOpen(true)} error={error} onRetry={reload} onRefresh={refresh}>
-      {/* month summary */}
-      <div className="card" style={{ display: 'flex', alignItems: 'center', padding: 16 }}>
-        <div style={{ flex: 1 }}>
-          <div className="mcard-label">Income</div>
-          <div className="tabnum" style={{ fontSize: 21, fontWeight: 800, color: 'var(--ok)' }}>{money(totals.income, true)}</div>
+      {/* month summary: three solid colour cards */}
+      <div className="hs hs3">
+        <div className="hs-card" style={{ background: '#16A34A' }}>
+          <span className="hs-l">Income</span><span className="hs-v">{money(totals.income)}</span>
+          <span className="hs-n">this month</span>
         </div>
-        <div style={{ width: 1, alignSelf: 'stretch', background: 'var(--line)', margin: '2px 0' }} />
-        <div style={{ flex: 1, paddingLeft: 16 }}>
-          <div className="mcard-label">Spent</div>
-          <div className="tabnum" style={{ fontSize: 21, fontWeight: 800, color: 'var(--danger)' }}>{money(totals.expense, true)}</div>
+        <div className="hs-card" style={{ background: 'var(--c-expenses)' }}>
+          <span className="hs-l">Spent</span><span className="hs-v">{money(totals.expense)}</span>
+          <span className="hs-n">{items.filter((e) => e.kind === 'expense').length} transactions</span>
+        </div>
+        <div className="hs-card" style={{ background: 'var(--brand)' }}>
+          <span className="hs-l">Saved</span><span className="hs-v">{money(Math.max(0, totals.income - totals.expense))}</span>
+          <span className="hs-n">{totals.income > 0
+            ? <><b className="hs-pill sun">{Math.max(0, Math.round((1 - totals.expense / totals.income) * 100))}%</b> of income</>
+            : 'add your income to see this'}</span>
         </div>
       </div>
+
+      {/* Where the money went, biggest first. */}
+      {byCat.length > 0 && (
+        <div className="card cat-card">
+          <div className="cat-h">By category</div>
+          {byCat.slice(0, 6).map((c) => (
+            <div key={c.cat} className="cat-row">
+              <span className="cat-n">{catMeta(c.cat).e} {c.cat}</span>
+              <span className="cat-bar"><i style={{ width: `${c.pct}%`, background: catMeta(c.cat).c }} /></span>
+              <span className="cat-a tabnum">{money(c.amt)}</span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* date-grouped transactions */}
       {groups.map((g) => (

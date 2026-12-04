@@ -3,12 +3,15 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useOverlayBack } from './nav'
 
-export function TopBar({ title, sub, onBack, right }: {
+export function TopBar({ title, sub, onBack, right, icon }: {
   title: string; sub?: string; onBack?: () => void; right?: ReactNode
+  /** A module's colour chip, shown before the title. */
+  icon?: ReactNode
 }) {
   return (
     <div className="topbar">
       {onBack && <button className="back" onClick={onBack} aria-label="Back">‹</button>}
+      {icon && <span className="tb-chip">{icon}</span>}
       {/* min-width:0 lives on this wrapper: without it a long title refuses to
           shrink and shoves the trailing controls out of the bar. */}
       <div className="topbar-text">

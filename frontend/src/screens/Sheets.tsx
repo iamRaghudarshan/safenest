@@ -6,6 +6,7 @@
 // mean scrolling past passports and policies to find it. Tapping one opens
 // the editor; a kind the editor cannot open (the 1990s binary .xls) says why
 // and offers the download instead.
+import { IcSheet } from '../icons'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errorMessage } from '../api'
 import { useNav } from '../nav'
@@ -83,8 +84,8 @@ export default function Sheets() {
     : items
 
   return (
-    <div className="screen">
-      <TopBar title="Sheets"
+    <div className="screen mod-screen" style={{ '--mod': 'var(--c-sheets)' } as React.CSSProperties}>
+      <TopBar title="Sheets" icon={<IcSheet />}
         sub={loading ? 'Loading…' : `${items.length} spreadsheet${items.length === 1 ? '' : 's'} · edits save as you type`}
         right={canCreate ? <button className="btn sm" onClick={() => setCreating(true)}>＋ New</button> : undefined} />
 

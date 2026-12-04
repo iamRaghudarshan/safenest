@@ -10,7 +10,7 @@ import { PullToRefresh } from '../PullToRefresh'
 import { Zoomable } from '../Zoomable'
 import { PhotoIndexCard } from '../PhotoIndex'
 import { PhotoTimeline } from './PhotoTimeline'
-import { IcTrash } from '../icons'
+import { IcTrash, IcImage } from '../icons'
 import { fmtDate, fmtDateTime } from '../format'
 import { formatBytes } from '../maintenance'
 import { shareFile, shareFiles, safeFilename, MAX_SHARE_FILES } from '../share'
@@ -382,8 +382,8 @@ export default function Gallery() {
   const searchable = tab === 'all' || tab === 'fav' || tab === 'archive'
 
   return (
-    <div className="screen">
-      <TopBar title="Gallery" sub={countLabel} onBack={canBack ? back : undefined} right={headerRight} />
+    <div className="screen mod-screen" style={{ '--mod': 'var(--c-gallery)' } as React.CSSProperties}>
+      <TopBar title="Photos" sub={countLabel} onBack={canBack ? back : undefined} right={headerRight} icon={<IcImage />} />
 
       {/* Selection bar. Replaces nothing and hides nothing — it sits over the
           header only while something is selected, which is the one time the
