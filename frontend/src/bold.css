@@ -37,6 +37,7 @@
   .sidebar { background: var(--bg-elev); border-right: 0; padding: 22px 14px 14px; gap: 4px;
              box-shadow: 1px 0 0 var(--line); }
 }
+.sb-brand, .sb-upload { flex: none; }
 .sb-brand { font-size: 19px; font-weight: 850; letter-spacing: -.01em; padding: 4px 8px 16px; }
 .sb-brand img { width: 38px; height: 38px; border-radius: 11px; }
 .sb-mark { width: 38px; height: 38px; border-radius: 11px; background: var(--brand); color: #fff;
@@ -62,11 +63,11 @@
   position: relative; overflow: hidden; border-radius: 28px; background: var(--brand); color: #fff;
   padding: 22px 22px 24px; display: flex; flex-direction: column; gap: 18px; margin: 4px 0 16px;
   /* clears the notch on a phone, where this is the first thing on screen */
-  margin-top: calc(var(--safe-top) * 0 + 4px);
 }
 .bh-orb { position: absolute; border-radius: 50%; pointer-events: none; }
-.bh-orb.a { right: -60px; top: -90px; width: 240px; height: 240px; background: var(--brand-2); }
-.bh-orb.b { right: 90px; bottom: -120px; width: 190px; height: 190px; background: #F97316; opacity: .9; }
+.bh-orb.a { right: -70px; top: -110px; width: 280px; height: 280px; background: rgba(255, 255, 255, .08); }
+.bh-orb.b { right: 150px; bottom: -150px; width: 220px; height: 220px; background: rgba(255, 255, 255, .06); }
+.bh-orb.c { right: 60px; top: 40%; width: 14px; height: 14px; background: var(--bold-sun); box-shadow: -90px -40px 0 -3px #F472B6, -40px 34px 0 -4px #4ADE80; }
 .bh-top { position: relative; display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
 .bh-h1 { font-size: clamp(24px, 4vw, 34px); font-weight: 850; letter-spacing: -.02em; line-height: 1.1; color: #fff; text-wrap: balance; }
 .bh-sub { margin-top: 4px; font-size: 14.5px; color: #E0E7FF; }
@@ -101,12 +102,12 @@
           background: rgba(255, 255, 255, .16); font-size: 14px; font-weight: 650; min-width: 0; }
 .bh-doc-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bh-ext { flex: none; font-size: 11px; font-weight: 850; padding: 3px 6px; border-radius: 6px; background: #334155; }
-.bh-ext.pdf { background: #DC2626; }
-.bh-ext.sheet { background: #0D9488; }
+.bh-ext.bh-ext-pdf { background: #DC2626; }
+.bh-ext.bh-ext-xls { background: #0D9488; }
 .bh-tile-empty { font-size: 14px; color: rgba(255, 255, 255, .85); }
 .bh-tile-n { font-size: 15px; font-weight: 650; color: rgba(255, 255, 255, .88); font-variant-numeric: tabular-nums; }
 
-.bh-quick { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 6px; }
+.bh-quick { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 16px; }
 .bh-q { display: flex; align-items: center; gap: 12px; padding: 11px 13px; border: 0; border-radius: 18px;
         background: color-mix(in srgb, var(--qc) 13%, var(--card)); color: var(--ink);
         font: inherit; font-size: 14.5px; font-weight: 750; text-align: left; cursor: pointer; transition: transform .12s; }

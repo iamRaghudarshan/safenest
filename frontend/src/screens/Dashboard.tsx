@@ -276,7 +276,7 @@ function FilesTile({ count: n, go }: { count: number; go: (k: string) => void })
         ? <span className="bh-docs">
             {docs.map((d) => (
               <span key={d.id} className="bh-doc">
-                <span className={`bh-ext ${d.is_sheet ? 'sheet' : d.is_pdf ? 'pdf' : 'other'}`}>
+                <span className={`bh-ext ${d.is_sheet ? 'bh-ext-xls' : d.is_pdf ? 'bh-ext-pdf' : ''}`}>
                   {(d.ext || 'file').replace('.', '').slice(0, 4).toUpperCase()}
                 </span>
                 <span className="bh-doc-t">{d.title}</span>
