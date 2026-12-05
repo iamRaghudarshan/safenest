@@ -333,11 +333,21 @@ export default function Documents() {
   const headerRight = (
     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
       <button className="icon-btn" onClick={() => setTrashOpen(true)} aria-label="Recycle bin" title="Recycle bin">
-        🗑
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6" /></svg>
         {!!data?.trashed && <span className="attn-badge">{data.trashed > 9 ? '9+' : data.trashed}</span>}
       </button>
-      {canEdit && <button className="btn ghost sm" onClick={() => setScanning(true)}>📷 Scan</button>}
-      {canEdit && <button className="btn sm" onClick={() => fileRef.current?.click()}>＋ Add</button>}
+      {canEdit && (
+        <button className="btn ghost sm" onClick={() => setScanning(true)}>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M4 12h16" /></svg>
+          Scan
+        </button>
+      )}
+      {canEdit && (
+        <button className="btn sm" onClick={() => fileRef.current?.click()}>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          Upload
+        </button>
+      )}
     </div>
   )
 

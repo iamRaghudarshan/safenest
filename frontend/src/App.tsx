@@ -85,11 +85,9 @@ const IcTicket = (p: { className?: string }) => (
   </svg>
 )
 
-// Order for the desktop sidebar's module list (most-used first).
-const MODULE_ORDER: ModuleKey[] = [
-  'expenses', 'loans', 'cards', 'insurance', 'investments',
-  'reminders', 'todo', 'habits', 'notes', 'gallery', 'vault', 'documents',
-]
+// The desktop sidebar's groups, most-used first within each.
+const MONEY: ModuleKey[] = ['expenses', 'loans', 'cards', 'insurance', 'investments']
+const DAILY: ModuleKey[] = ['reminders', 'todo', 'habits', 'notes', 'vault']
 
 /** The desktop web-app sidebar. Hidden on phones by CSS (the bottom tab bar wins
  *  there); shown at >=1024px. Reuses the same nav store and permission checks as
@@ -116,6 +114,12 @@ function Sidebar() {
   // Photos and Files lead (they are what SafeNest is for); the rest follow.
   const LEAD: string[] = ['gallery', 'documents']
   const leadLabel: Record<string, string> = { gallery: 'Media', documents: 'Files' }
+  const group = (label: string, items: React.ReactNode[]) => items.length === 0 ? null : (
+    <div key={label} className="sb-sec">
+      <div className="sb-label">{label}</div>
+      <div className="sb-group">{items}</div>
+    </div>
+  )
 
   return (
     <aside className="sidebar">
@@ -130,33 +134,25 @@ function Sidebar() {
         </button>
       )}
       <nav className="sb-nav">
-        <div className="sb-group">
-          {Item('home', 'Home', IcHome, '#4F46E5')}
-          {LEAD.filter((k) => can(k as ModuleKey)).map((k) =>
-            Item(k, leadLabel[k], MODULES[k as ModuleKey].Icon, MODULES[k as ModuleKey].color))}
-          {Object.entries(TOOLS).filter(([, t]) => can(t.gate)).map(([k, t]) =>
-            Item(k, t.label, t.Icon, t.color))}
-          {Item('search', 'Search', IcSearch, '#0284C7')}
-        </div>
-        {user?.can_admin && (
-          <>
-            <div className="sb-label">Administration</div>
-            <div className="sb-group">
-              {Item('analytics', 'Analytics', IcTrend)}
-              {Item('admin', 'Users & Admin', IcShield)}
-              {Item('licences', 'Licences', IcLock)}
-              {Item('tickets', 'Support', IcTicket)}
-              {Item('masters', 'Masters', IcDoc)}
-              {Item('mail', 'Email / SMTP', IcMail)}
-              {Item('activity', 'Activity', IcCheck)}
-            </div>
-          </>
-        )}
-        <div className="sb-label">Also in {brand.app_name}</div>
-        <div className="sb-group">
-          {MODULE_ORDER.filter((k) => can(k) && !LEAD.includes(k)).map((k) =>
-            Item(k, MODULES[k].label, MODULES[k].Icon, MODULES[k].color))}
-        </div>
+        {/* Grouped the way people think about their things, each group under a
+            small heading with a rule — POSO's layout. Admin sits last. */}
+        {group('Keep', [
+          Item('home', 'Home', IcHome, '#2549E0'),
+          ...LEAD.filter((k) => can(k as ModuleKey)).map((k) =>
+            Item(k, leadLabel[k], MODULES[k as ModuleKey].Icon, MODULES[k as ModuleKey].color)),
+          ...Object.entries(TOOLS).filter(([, t]) => can(t.gate)).map(([k, t]) => Item(k, t.label, t.Icon, t.color)),
+        ])}
+        {group('Money', MONEY.filter((k) => can(k)).map((k) => Item(k, MODULES[k].label, MODULES[k].Icon, MODULES[k].color)))}
+        {group('Day to day', DAILY.filter((k) => can(k)).map((k) => Item(k, MODULES[k].label, MODULES[k].Icon, MODULES[k].color)))}
+        {user?.can_admin && group('Administration', [
+          Item('analytics', 'Analytics', IcTrend, '#2563EB'),
+          Item('admin', 'Users & Admin', IcShield, '#7C3AED'),
+          Item('licences', 'Licences', IcLock, '#0D9488'),
+          Item('tickets', 'Support', IcTicket, '#DB2777'),
+          Item('masters', 'Masters', IcDoc, '#CA8A04'),
+          Item('mail', 'Email / SMTP', IcMail, '#0284C7'),
+          Item('activity', 'Activity', IcCheck, '#16A34A'),
+        ])}
       </nav>
       <div className="sb-foot">
         {Item('notifications', 'Notifications', IcBell, '#DB2777')}

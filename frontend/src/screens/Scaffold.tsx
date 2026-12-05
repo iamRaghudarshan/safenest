@@ -95,8 +95,21 @@ export function ModuleScreen({ mod, sub, loading, empty, error, onRetry, childre
   return (
     // --mod carries the module's colour to its title chip and + button.
     <div className="screen mod-screen" style={{ '--mod': m.color } as React.CSSProperties}>
-      <TopBar title={m.label} sub={sub} onBack={canBack ? back : undefined} right={headerRight}
-        icon={<m.Icon />} />
+      <TopBar title={m.label} sub={sub} onBack={canBack ? back : undefined}
+        icon={<m.Icon />}
+        right={(headerRight || (onAdd && canCreate)) ? (
+          <>
+            {headerRight}
+            {/* On a computer the add action is a labelled button in the header;
+                the round + in the corner stays for phones (CSS swaps them). */}
+            {onAdd && canCreate && (
+              <button className="btn sm mod-add-btn" onClick={onAdd}>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                {m.addLabel}
+              </button>
+            )}
+          </>
+        ) : undefined} />
       {/* FAB stays outside PullToRefresh so its transform doesn't move the fixed button */}
       {onRefresh ? <PullToRefresh onRefresh={onRefresh}>{body}</PullToRefresh> : body}
       {onAdd && canCreate && <button className="fab" onClick={onAdd} aria-label={m.addLabel}>+</button>}
