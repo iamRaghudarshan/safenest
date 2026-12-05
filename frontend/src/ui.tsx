@@ -1,5 +1,5 @@
 // Reusable UI primitives: TopBar, Sheet (bottom modal), form fields, toast, confirm.
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useOverlayBack } from './nav'
 
@@ -138,3 +138,32 @@ export function Empty({ icon, title, hint, action }: {
 }
 
 export function Spinner() { return <div className="spinner" /> }
+
+/** A compact menu button: shows its current value, opens a small panel.
+ *  Used where a row of options would take a whole line of the page. Closes on
+ *  an outside click, on Escape, and when an option calls `close`. */
+export function Dropdown({ label, icon, tone = '#2549e0', active, align = 'right', children }: {
+  label: ReactNode; icon?: ReactNode; tone?: string; active?: boolean
+  align?: 'left' | 'right'; children: (close: () => void) => ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const out = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', out)
+    document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('mousedown', out); document.removeEventListener('keydown', esc) }
+  }, [open])
+  return (
+    <div className="dd" ref={ref} style={{ '--dc': tone } as React.CSSProperties}>
+      <button type="button" className={`dd-btn${open ? ' open' : ''}${active ? ' active' : ''}`}
+        aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {icon}<span className="dd-label">{label}</span>
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+      </button>
+      {open && <div className={`dd-pop ${align}`}>{children(() => setOpen(false))}</div>}
+    </div>
+  )
+}

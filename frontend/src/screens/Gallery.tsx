@@ -5,7 +5,7 @@ import { useNav, useOverlayBack } from '../nav'
 import { useAuth } from '../auth'
 import { useToast } from '../toast'
 import { useUpload } from '../upload'
-import { TopBar, Spinner, Empty, Sheet, Field } from '../ui'
+import { TopBar, Spinner, Empty, Sheet, Field, Dropdown } from '../ui'
 import { PullToRefresh } from '../PullToRefresh'
 import { Zoomable } from '../Zoomable'
 import { PhotoIndexCard } from '../PhotoIndex'
@@ -354,6 +354,8 @@ export default function Gallery() {
   const shown = photos // server already filters favourites when the ★ tab is active
   const headerRight = (
     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+      {/* Reading photos for search: a slim status pill beside Upload. */}
+      {(tab === 'all' || tab === 'fav' || tab === 'archive') && <span className="ph-idx"><PhotoIndexCard onStatus={setIndex} /></span>}
       {canEdit && (
         <label className="btn sm ph-upload" htmlFor={FILE_INPUT_ID} role="button" tabIndex={0}
           onClick={() => { backupIntent.current = false }}
@@ -537,13 +539,11 @@ export default function Gallery() {
       {/* One toolbar, as in Google Photos: what you are looking at on the left;
           search, the search mode and the layout on the right. */}
       <div className="ph-bar">
-        <div className="seg4 seven">
-          {(['all', 'fav', 'albums', 'people', 'places', 'memories', 'archive'] as Tab[]).map((t) => (
-            <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
-              {t === 'all' ? 'All' : t === 'fav' ? 'Favourites' : t === 'albums' ? 'Albums'
-                : t === 'people' ? 'People' : t === 'places' ? 'Places'
-                : t === 'memories' ? 'Memories' : 'Archive'}
-            </button>
+        <div className="ph-tabs" role="tablist">
+          {PH_TABS.map((t) => (
+            <button key={t.k} role="tab" aria-selected={tab === t.k}
+              className={`ph-tab${tab === t.k ? ' on' : ''}`} style={{ '--tc': t.c } as React.CSSProperties}
+              onClick={() => setTab(t.k)}>{t.label}</button>
           ))}
         </div>
         {searchable && (
@@ -562,16 +562,34 @@ export default function Gallery() {
             {/* Only offered once the models are installed — a mode that silently
                 returns nothing is worse than not showing it. */}
             {index?.models.clip && (
-              <div className="smart-row">
-                <button className={`chip${smart ? '' : ' on'}`} onClick={() => setSmart(false)}>
-                  Names &amp; tags
-                </button>
-                <button className={`chip${smart ? ' on' : ''}`} onClick={() => setSmart(true)}>
-                  ✨ What&rsquo;s in it
-                </button>
-              </div>
+              <Dropdown tone="#7c3aed" label={smart ? 'What’s in it' : 'Names & tags'}>
+                {(close) => <>
+                  <button className={`dd-item${smart ? '' : ' on'}`} onClick={() => { setSmart(false); close() }}>
+                    Names &amp; tags<small>People, albums, places and years</small>
+                  </button>
+                  <button className={`dd-item${smart ? ' on' : ''}`} onClick={() => { setSmart(true); close() }}>
+                    ✨ What&rsquo;s in it<small>Describe the photo: beach, cake, my dog</small>
+                  </button>
+                </>}
+              </Dropdown>
             )}
-            {shown.length > 0 && <ViewSwitcher />}
+            {cats.length > 0 && (
+              <Dropdown tone="#ea580c" active={!!cat} label={cat ? cat.replace(/\b\w/g, (c) => c.toUpperCase()) : 'Labels'}
+                icon={<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 12l-8 8-9-9V3h8zM7.5 7.5h.01" /></svg>}>
+                {(close) => (
+                  <div className="dd-chips">
+                    <button className={`chip${cat === '' ? ' on' : ''}`} onClick={() => { setCat(''); close() }}>All</button>
+                    {cats.map((c) => (
+                      <button key={c.label} className={`chip${cat === c.label ? ' on' : ''}`}
+                        onClick={() => { setCat(cat === c.label ? '' : c.label); close() }}>
+                        {c.label} <span className="chip-n">{c.count}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </Dropdown>
+            )}
+            {shown.length > 0 && <SizeMenu />}
           </div>
         )}
       </div>
@@ -580,8 +598,6 @@ export default function Gallery() {
           one opens that person rather than filtering the grid, because "photos of
           Amma" is a place you go, not a filter you sit in. */}
       {searchable && !smart && !!query && <PeopleSuggestions query={query} onOpen={setPerson} />}
-
-      {searchable && <PhotoIndexCard onStatus={setIndex} />}
 
       {tab === 'albums' ? <><Suggestions onMade={() => { refresh(); setAlbumsRev(n => n + 1) }} /><SmartAlbums onCreated={() => setAlbumsRev(n => n + 1)} /><AlbumsGrid key={albumsRev} onOpen={setAlbum} canEdit={canEdit} /></>
         : tab === 'people' ? <PeopleGrid onOpen={setPerson} />
@@ -612,19 +628,6 @@ export default function Gallery() {
                     )
               )
               : <>
-                  {cats.length > 0 && (
-                    <div className="cat-row">
-                      <button className={`chip${cat === '' ? ' on' : ''}`}
-                        onClick={() => setCat('')}>All</button>
-                      {cats.map((c) => (
-                        <button key={c.label}
-                          className={`chip${cat === c.label ? ' on' : ''}`}
-                          onClick={() => setCat(cat === c.label ? '' : c.label)}>
-                          {c.label} <span className="chip-n">{c.count}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
                   <PhotoGrid photos={shown} onOpen={setView}
                     selected={sel} onToggle={toggleSel} onSelectDay={selectDay} />
                   <InfiniteSentinel onHit={() => load(false)} done={doneRef.current} loading={more}
@@ -755,7 +758,30 @@ function useGView(): [GView, (m: GView) => void] {
   return [m, (v: GView) => { localStorage.setItem('gallery.view', v); window.dispatchEvent(new Event('gview')) }]
 }
 
-/** List / small / medium / large density toggle for the gallery header. */
+/** Media's sections, each in its own colour. */
+const PH_TABS: { k: Tab; label: string; c: string }[] = [
+  { k: 'all', label: 'All', c: '#2563eb' }, { k: 'fav', label: 'Favourites', c: '#d97706' },
+  { k: 'albums', label: 'Albums', c: '#7c3aed' }, { k: 'people', label: 'People', c: '#db2777' },
+  { k: 'places', label: 'Places', c: '#0d9488' }, { k: 'memories', label: 'Memories', c: '#ea580c' },
+  { k: 'archive', label: 'Archive', c: '#475569' },
+]
+
+/** Photo size as a compact menu rather than a row of icon buttons. */
+function SizeMenu() {
+  const [mode, set] = useGView()
+  const opts: { k: GView; label: string }[] = [{ k: 'small', label: 'Small' }, { k: 'grid', label: 'Medium' }, { k: 'large', label: 'Large' }]
+  const now = opts.find((o) => o.k === mode)?.label || 'Medium'
+  return (
+    <Dropdown tone="#0d9488" label={now}
+      icon={<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z" /></svg>}>
+      {(close) => <>{opts.map((o) => (
+        <button key={o.k} className={`dd-item${mode === o.k ? ' on' : ''}`} onClick={() => { set(o.k); close() }}>{o.label}</button>
+      ))}</>}
+    </Dropdown>
+  )
+}
+
+/** Small / medium / large density toggle (kept for the album and person views). */
 export function ViewSwitcher() {
   const [mode, set] = useGView()
   const opts: { k: GView; ic: React.ReactNode; label: string }[] = [

@@ -795,6 +795,63 @@ body { font-size: 15px; }
 .mcard-ic svg { width: 20px; height: 20px; }
 .mcard-title { font-size: 16px; }
 
+
+/* ================================================= Media: colour + menus */
+.ph-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.ph-tab { height: 32px; padding: 0 14px; border: 0; border-radius: 999px; cursor: pointer;
+          font: inherit; font-size: 14px; font-weight: 700;
+          color: color-mix(in srgb, var(--tc) 85%, #000); background: color-mix(in srgb, var(--tc) 11%, #fff);
+          box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tc) 25%, #fff); transition: background .12s, color .12s; }
+.ph-tab:hover { background: color-mix(in srgb, var(--tc) 18%, #fff); }
+.ph-tab.on { color: #fff; background: var(--tc); box-shadow: 0 3px 8px color-mix(in srgb, var(--tc) 35%, transparent); }
+.ph-bar { gap: 10px 12px; }
+.ph-tools { gap: 8px; }
+.ph-search { width: 230px; height: 36px; border-radius: 12px; border-color: color-mix(in srgb, #2563eb 25%, var(--line)); }
+
+/* Dropdown: a tinted button in its own colour, a small panel below. */
+.dd { position: relative; }
+.dd-btn { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 12px; border: 0; border-radius: 12px; cursor: pointer;
+          font: inherit; font-size: 14px; font-weight: 700; color: color-mix(in srgb, var(--dc) 85%, #000);
+          background: color-mix(in srgb, var(--dc) 11%, #fff); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dc) 28%, #fff); white-space: nowrap; }
+.dd-btn:hover, .dd-btn.open { background: color-mix(in srgb, var(--dc) 18%, #fff); }
+.dd-btn.active { color: #fff; background: var(--dc); box-shadow: none; }
+.dd-label { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.dd-pop { position: absolute; top: calc(100% + 6px); z-index: 60; min-width: 220px; max-width: min(460px, 92vw); max-height: 360px; overflow-y: auto;
+          padding: 6px; border-radius: 14px; background: var(--card); box-shadow: 0 16px 40px rgba(15, 23, 42, .18), inset 0 0 0 1px var(--line);
+          border-top: 3px solid var(--dc); animation: ddIn .14s ease; }
+.dd-pop.right { right: 0; } .dd-pop.left { left: 0; }
+@keyframes ddIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.dd-item { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; padding: 8px 10px; border: 0; border-radius: 9px;
+           background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--ink); text-align: left; cursor: pointer; }
+.dd-item small { font-size: 12px; font-weight: 400; color: var(--ink-faint); }
+.dd-item:hover { background: color-mix(in srgb, var(--dc) 9%, var(--card)); }
+.dd-item.on { background: color-mix(in srgb, var(--dc) 14%, var(--card)); color: color-mix(in srgb, var(--dc) 85%, #000); }
+.dd-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px; width: 420px; max-width: 86vw; }
+.dd-chips .chip { text-transform: capitalize; }
+.dd-chips .chip.on { background: var(--dc); color: #fff; border-color: transparent; }
+
+/* "Photos not read yet": a slim pill in the toolbar. */
+.ph-idx .card.pidx { margin: 0; padding: 0 6px 0 10px; height: 36px; display: flex; align-items: center; border-radius: 12px;
+                       background: color-mix(in srgb, #d97706 10%, #fff); box-shadow: inset 0 0 0 1px color-mix(in srgb, #d97706 28%, #fff); }
+.ph-idx .pidx-top { display: flex; align-items: center; gap: 8px; }
+.ph-idx .pidx-title { font-size: 13px; font-weight: 700; color: #92400e; white-space: nowrap; }
+.ph-idx .pidx-sub { display: none; }
+.ph-idx .pidx-ic { font-size: 14px; }
+.ph-idx .pidx .btn { min-height: 26px; height: 26px; padding: 0 10px; font-size: 12.5px; border-radius: 8px; }
+.ph-idx .pidx-bar { width: 60px; margin-left: 6px; }
+.ph-idx .pidx-foot { display: none; }
+
+/* Day headings in the photo timeline carry a little colour. */
+.ptl-head-label { display: inline-flex; align-items: center; gap: 8px; }
+.ptl-head-label::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #2563eb; }
+.ptl-head-count { color: #2563eb; font-weight: 700; background: #eff6ff; padding: 1px 8px; border-radius: 999px; }
+@media (max-width: 1023px) {
+  .ph-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+  .ph-tab { flex: none; }
+  .ph-search { flex: 1 1 200px; width: auto; }
+  .dd-chips { width: 300px; }
+}
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the
