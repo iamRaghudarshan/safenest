@@ -230,10 +230,13 @@ export default function Notes() {
           <input placeholder="Search notes and checklists" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search notes" />
           {q && <button className="fb-clear" onClick={() => setQ('')} aria-label="Clear search">✕</button>}
         </label>
-        <button className="fb-new" onClick={() => setEditing('new')}>
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-          New note
-        </button>
+        <NewChooser onPick={(k) => setEditing(k === 'list' ? 'new-list' : 'new')} trigger={(open, toggle) => (
+          <button className="fb-new" onClick={toggle} aria-expanded={open}>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            New
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+          </button>
+        )} />
       </section>
 
       {/* Notes / Reminders / Archive / Bin and the labels, as one chip row. */}
@@ -270,11 +273,16 @@ export default function Notes() {
 
       {/* The "Take a note…" bar, the way Keep opens. */}
       {bucket === 'active' && (
-        <div className="nt-take">
-          <span className="nt-take-ic"><IcNote /></span>
-          <button className="nt-take-t" onClick={() => setEditing('new')}>Take a note…</button>
-          <button className="nt-take-k" onClick={() => setEditing('new-list')}>{Ico.checklist} New list</button>
-        </div>
+        <NewChooser align="left" onPick={(k) => setEditing(k === 'list' ? 'new-list' : 'new')} trigger={(open, toggle) => (
+          <button className="nt-take" onClick={toggle} aria-expanded={open}>
+            <span className="nt-take-ic"><IcNote /></span>
+            <span className="nt-take-t">Take a note…</span>
+            <span className="nt-take-k">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+              New
+            </span>
+          </button>
+        )} />
       )}
       {bucket === 'trashed' && notes.length > 0 && (
         <div className="bin-note">{ActIc.info} Notes in the bin can be restored, or deleted for good from each note’s menu.</div>
@@ -345,6 +353,29 @@ export default function Notes() {
 }
 
 // ------------------------------------------------------------------ pieces
+
+/** One "New" that asks what to make: a note or a list. */
+function NewChooser({ onPick, trigger, align = 'right' }: {
+  onPick: (k: 'note' | 'list') => void
+  trigger: (open: boolean, toggle: () => void) => ReactNode
+  align?: 'left' | 'right'
+}) {
+  return (
+    <Dropdown tone="#ca8a04" align={align} className="nt-newdd" trigger={trigger}>
+      {(close) => <>
+        <div className="nt-new-h">What would you like to make?</div>
+        <button className="dd-item nt-new-opt" onClick={() => { close(); onPick('note') }}>
+          <span className="nt-new-ic note"><IcNote /></span>
+          <span><b>Note</b><small>Free text: ideas, details, anything</small></span>
+        </button>
+        <button className="dd-item nt-new-opt" onClick={() => { close(); onPick('list') }}>
+          <span className="nt-new-ic list">{Ico.checklist}</span>
+          <span><b>List</b><small>A checklist you tick off</small></span>
+        </button>
+      </>}
+    </Dropdown>
+  )
+}
 
 function Palette({ value, onPick }: { value: string; onPick: (c: string) => void }) {
   return (

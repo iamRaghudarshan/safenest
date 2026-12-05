@@ -2196,6 +2196,24 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
 .ne-item:focus-within { background: rgba(31, 41, 55, .04); border-radius: 6px; }
 .dd-item:disabled:hover { background: none; }
 
+
+/* ================================================= Notes: one New that asks Note or List */
+.nt-newdd { display: block; }
+.nt-newdd:has(.nt-take) { margin: 0 0 14px; }
+button.nt-take { cursor: pointer; margin: 0; }
+.nt-take .nt-take-t { cursor: pointer; }
+.nt-take .nt-take-k { display: inline-flex; align-items: center; gap: 5px; flex: none; }
+.fb-new { gap: 6px; }
+.nt-newdd .dd-pop { min-width: 270px; padding: 6px; color: #0f172a; }
+.nt-new-h { font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #64748b; padding: 6px 8px 4px; }
+.nt-new-opt { flex-direction: row !important; align-items: center !important; gap: 12px !important; padding: 8px !important; border-radius: 10px; text-align: left; }
+.nt-new-opt b { display: block; font-size: 14px; }
+.nt-new-opt small { display: block; font-size: 12px; color: #64748b; font-weight: 500; margin-top: 1px; }
+.nt-new-ic { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; }
+.nt-new-ic svg { width: 18px; height: 18px; }
+.nt-new-ic.note { background: #fef3c7; color: #b45309; }
+.nt-new-ic.list { background: #dcfce7; color: #15803d; }
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the
