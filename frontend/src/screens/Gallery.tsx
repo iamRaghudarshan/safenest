@@ -5,13 +5,13 @@ import { useNav, useOverlayBack } from '../nav'
 import { useAuth } from '../auth'
 import { useToast } from '../toast'
 import { useUpload } from '../upload'
-import { TopBar, Spinner, Empty, Sheet, Field, Dropdown, MoreMenu, ActIc, NameDialog, NameIc } from '../ui'
+import { TopBar, Spinner, Empty, Sheet, Field, Dropdown, MoreMenu, ActIc, NameDialog, NameIc, SelAct } from '../ui'
 import { PullToRefresh } from '../PullToRefresh'
 import { Zoomable } from '../Zoomable'
 import { PhotoIndexCard } from '../PhotoIndex'
 import { PhotoTimeline, type TimelineGroup } from './PhotoTimeline'
 import { BinView } from './BinView'
-import { IcTrash, IcImage } from '../icons'
+import { IcImage } from '../icons'
 import { fmtDate, fmtDateTime } from '../format'
 import { formatBytes } from '../maintenance'
 import { shareFile, shareFiles, safeFilename, MAX_SHARE_FILES } from '../share'
@@ -419,21 +419,14 @@ export default function Gallery() {
           normal header controls are not what anybody is reaching for. */}
       {sel.size > 0 && (
         <div className="selbar">
-          <button className="selbar-x" onClick={clearSel} aria-label="Clear selection">✕</button>
+          <button className="selbar-x" onClick={clearSel} aria-label="Clear selection" title="Clear selection">{ActIc.close}</button>
           <span className="selbar-n">{sel.size} selected</span>
-          <button className="selbar-act" onClick={() => bulk('favourite')} title="Favourite">★</button>
-          <button className="selbar-act"
-            onClick={() => archiveSelected(!isArchive)}
-            title={isArchive ? 'Put back in the timeline' : 'Archive'}>
-            {isArchive ? '↩' : '⤓'}
-          </button>
-          <button className="selbar-act" onClick={shareSelected} title="Share">↗</button>
-          <button className="selbar-act" onClick={() => setAlbumPick([...sel])} title="Add to album">＋</button>
-          {canEdit && (
-            <button className="selbar-act danger" onClick={() => bulk('trash')} title="Move to trash">
-              <IcTrash />
-            </button>
-          )}
+          <span className="selbar-sep" />
+          <SelAct icon={ActIc.share} label="Share" onClick={shareSelected} />
+          <SelAct icon={ActIc.albumAdd} label="Add to album" onClick={() => setAlbumPick([...sel])} />
+          <SelAct icon={ActIc.star} label="Favourite" onClick={() => bulk('favourite')} />
+          <SelAct icon={isArchive ? ActIc.restore : ActIc.archive} label={isArchive ? 'Unarchive' : 'Archive'} onClick={() => archiveSelected(!isArchive)} />
+          {canEdit && <SelAct icon={ActIc.trash} label="Delete" danger onClick={() => bulk('trash')} />}
         </div>
       )}
       {/* ONE primary action. There were three here — add, back up, import a

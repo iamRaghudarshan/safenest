@@ -5,7 +5,7 @@ import { api, apiBlob, errorMessage, tokenStore } from '../api'
 import { useNav, useOverlayBack } from '../nav'
 import { useAuth } from '../auth'
 import { useToast } from '../toast'
-import { Spinner, Empty, Sheet, Field, Dropdown, MoreMenu, ActIc, NameDialog, NameIc } from '../ui'
+import { Spinner, Empty, Sheet, Field, Dropdown, MoreMenu, ActIc, NameDialog, NameIc, SelAct } from '../ui'
 import { PullToRefresh } from '../PullToRefresh'
 import { formatBytes } from '../maintenance'
 import { shareFile, safeFilename, canShareFiles } from '../share'
@@ -535,16 +535,15 @@ export default function Documents() {
 
       {sel.size > 0 && (
         <div className="selbar">
-          <button className="selbar-x" onClick={clearSel} aria-label="Clear selection">✕</button>
+          <button className="selbar-x" onClick={clearSel} aria-label="Clear selection" title="Clear selection">{ActIc.close}</button>
           <span className="selbar-n">{sel.size} selected</span>
-          <button className="selbar-act" onClick={() => bulk('star', 'starred')} title="Star">★</button>
-          <button className="selbar-act" onClick={() => bulk('unstar', 'unstarred')} title="Remove star">☆</button>
-          <button className="selbar-act" onClick={exportSelected} title="Download as a zip">⤓</button>
-          {canEdit && <button className="selbar-act" onClick={() => setBulkMove(true)} title="Move to a folder">⤴</button>}
-          {canEdit && (
-            <button className="selbar-act danger" onClick={() => bulk('trash', 'moved to the recycle bin')}
-              title="Move to recycle bin">🗑</button>
-          )}
+          {sel.size < items.length && <button className="selbar-all" onClick={() => setSel(new Set(items.map((x) => x.id)))}>Select all {items.length}</button>}
+          <span className="selbar-sep" />
+          <SelAct icon={ActIc.download} label="Download" onClick={exportSelected} />
+          {canEdit && <SelAct icon={ActIc.move} label="Move" onClick={() => setBulkMove(true)} />}
+          <SelAct icon={ActIc.star} label="Star" onClick={() => bulk('star', 'starred')} />
+          <SelAct icon={ActIc.unstar} label="Unstar" onClick={() => bulk('unstar', 'unstarred')} />
+          {canEdit && <SelAct icon={ActIc.trash} label="Delete" danger onClick={() => bulk('trash', 'moved to the recycle bin')} />}
         </div>
       )}
 

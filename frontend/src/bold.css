@@ -1927,6 +1927,46 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
 .bin-warn { margin: 0 0 4px; font-size: 13.5px; color: #475569; }
 .sheet .nf-acts .btn.danger { background: #dc2626; color: #fff; border: 0; }
 
+
+/* ================================================= Smooth selecting (Files and Media) */
+/* The selection bar floats over the page instead of being inserted into it:
+   appearing and disappearing no longer pushes every photo and file down and
+   back up, which was the jump on the first and last click. */
+.selbar { position: fixed; z-index: 140; left: 50%; bottom: 22px; top: auto; transform: translateX(-50%);
+  width: max-content; max-width: calc(100vw - 32px); margin: 0; padding: 6px 8px 6px 10px; gap: 4px;
+  border: 0; border-radius: 16px; background: #0f172a; color: #fff;
+  box-shadow: 0 18px 40px -12px rgba(15, 23, 42, .55); animation: selIn .16s ease; }
+@keyframes selIn { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+.selbar .selbar-n { flex: none; padding: 0 10px 0 4px; font-size: 14px; color: #fff; }
+.selbar .selbar-x, .selbar .selbar-act { color: #e2e8f0; width: 36px; height: 36px; border-radius: 10px; }
+.selbar .selbar-x:hover, .selbar .selbar-act:hover { background: rgba(255, 255, 255, .12); color: #fff; }
+.selbar .selbar-act.danger { color: #fca5a5; }
+.selbar .selbar-act.danger:hover { background: rgba(239, 68, 68, .22); color: #fff; }
+@media (max-width: 1023px) { .selbar { bottom: calc(76px + var(--safe-bottom, 0px)); } }
+
+/* No press-shrink on list rows: a row that jumps on every click reads as a glitch. */
+.as-list .doc-card:active, .doc-card:active { transform: none; }
+/* Shift-click selects a range of files, not a range of text. */
+.doc-grid, .folder-grid, .ptl, .bin-list, .bin-grid { -webkit-user-select: none; user-select: none; }
+/* A picked row changes colour smoothly rather than flashing. */
+.doc-card, .bin-row { transition: background-color .12s ease, box-shadow .12s ease; }
+.doc-pick { transition: opacity .12s ease, background-color .12s ease, border-color .12s ease; }
+
+
+/* Labelled actions in the floating selection bar. */
+.selbar .selbar-act.lab { width: auto; height: 38px; padding: 0 12px; gap: 7px; border-radius: 10px; font: inherit; font-size: 13.5px; font-weight: 700; }
+.selbar .selbar-act.lab svg { width: 17px; height: 17px; flex: none; }
+.selbar .selbar-x svg { width: 18px; height: 18px; }
+.selbar-sep { width: 1px; height: 22px; margin: 0 4px; background: rgba(255, 255, 255, .18); }
+.selbar-all { height: 30px; padding: 0 10px; border: 0; border-radius: 8px; background: rgba(255, 255, 255, .12); color: #fff; font: inherit;
+  font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.selbar-all:hover { background: rgba(255, 255, 255, .22); }
+@media (max-width: 760px) {
+  .selbar .selbar-act.lab span { display: none; }
+  .selbar .selbar-act.lab { width: 38px; padding: 0; justify-content: center; }
+  .selbar-all { display: none; }
+}
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the
