@@ -52,7 +52,11 @@ function useVisualViewport(ref: React.RefObject<HTMLDivElement | null>) {
   }, [ref])
 }
 
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Sheet({ title, onClose, children, size }: {
+  title: string; onClose: () => void; children: ReactNode
+  /** 'sm' for a short form (a name, a yes/no): a compact dialog, not a wide one. */
+  size?: 'sm'
+}) {
   useOverlayBack(onClose) // back gesture / button dismisses the sheet
   const scrim = useRef<HTMLDivElement>(null)
   useVisualViewport(scrim)
@@ -77,7 +81,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
   // or overflow can clip/mis-position the fixed sheet or break its scroll.
   return createPortal(
     <div className="scrim" ref={scrim} onClick={onClose}>
-      <div className={`sheet${tone ? ' toned' : ''}`} style={tone ? { '--sh': tone } as CSSProperties : undefined}
+      <div className={`sheet${tone ? ' toned' : ''}${size === 'sm' ? ' sm' : ''}`} style={tone ? { '--sh': tone } as CSSProperties : undefined}
         role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="grab" />
         {/* An explicit close button: the drag handle and tap-outside are not

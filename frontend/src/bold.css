@@ -1843,6 +1843,29 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
 .doc-listhead .lh-sort:hover { text-decoration: underline; }
 .doc-listhead .lh-sort.on { opacity: 1; }
 
+
+/* ================================================= Small dialogs (New folder, Rename) */
+@media (min-width: 1024px) {
+  .sheet.sm, .sheet.toned.sm { max-width: 440px; padding-bottom: 18px; }
+}
+.sheet.sm .sheet-head { margin-bottom: 16px; }
+/* Any plain .inp left in a dialog looks like the app's inputs, not the browser's. */
+.sheet .inp { width: 100%; height: 42px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card);
+  font: inherit; font-size: 15px; color: var(--ink); box-sizing: border-box; }
+.nf-form { display: flex; flex-direction: column; gap: 12px; }
+.nf-row { display: flex; align-items: flex-end; gap: 12px; }
+.nf-ic { flex: none; width: 46px; height: 46px; border-radius: 13px; display: grid; place-items: center; }
+.nf-ic.folder { color: #f59e0b; background: #fef3c7; }
+.nf-ic.file { color: #16a34a; background: #dcfce7; }
+.nf-field { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.nf-field > span { font-size: 12.5px; font-weight: 700; color: color-mix(in srgb, var(--sh, #16a34a) 70%, #334155); }
+.nf-field .input { height: 46px; font-size: 15px; }
+.nf-where { margin: -2px 0 0 58px; font-size: 12.5px; color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nf-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--line); }
+.nf-acts .btn { min-width: 96px; height: 40px; }
+.sheet.toned .nf-acts .btn:not(.ghost) { background: var(--sh); color: #fff; border: 0; }
+.nf-acts .btn:disabled { opacity: .45; }
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the

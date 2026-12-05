@@ -728,7 +728,8 @@ export default function Documents() {
       </PullToRefresh>
 
       {newFolder && (
-        <NameFolderSheet onClose={() => setNewFolder(false)} onSave={createFolder} />
+        <NameFolderSheet onClose={() => setNewFolder(false)} onSave={createFolder}
+          where={`In ${['My files', ...(data?.path || []).map((c) => c.name)].join(' › ')}`} />
       )}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
       {details && (
@@ -748,7 +749,7 @@ export default function Documents() {
         </div>
       )}
       {renamingDoc && (
-        <NameFolderSheet title="Rename file" initial={renamingDoc.title} action="Rename"
+        <NameFolderSheet title="Rename file" kind="file" initial={renamingDoc.title} action="Rename"
           onClose={() => setRenamingDoc(null)} onSave={(name) => renameDoc(renamingDoc, name)} />
       )}
       {movingFolder && (
@@ -966,21 +967,39 @@ function DocCard({ d, onOpen, onMove, onTrash, selected, selecting, onToggle, dr
 
 
 function NameFolderSheet({ onClose, onSave, title = 'New folder', initial = '',
-                          action = 'Create' }: {
+                          action = 'Create', where, kind = 'folder' }: {
   onClose: () => void; onSave: (name: string) => void
   title?: string; initial?: string; action?: string
+  /** Where it will be made, shown under the box: "In My files › Tax". */
+  where?: string
+  kind?: 'folder' | 'file'
 }) {
   const [name, setName] = useState(initial)
+  const ok = !!name.trim() && name.trim() !== initial.trim()
+  const submit = () => { if (ok) onSave(name.trim()) }
   return (
-    <Sheet title={title} onClose={onClose}>
-      <Field label="Name">
-        <input className="inp" autoFocus value={name} maxLength={160}
-          placeholder="Bank statements"
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && name.trim()) onSave(name.trim()) }} />
-      </Field>
-      <button className="btn primary block" disabled={!name.trim()}
-        onClick={() => onSave(name.trim())}>{action}</button>
+    <Sheet title={title} onClose={onClose} size="sm">
+      <form className="nf-form" onSubmit={(e) => { e.preventDefault(); submit() }}>
+        <div className="nf-row">
+          <span className={`nf-ic ${kind}`} aria-hidden="true">
+            {kind === 'folder'
+              ? <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4l2 2.5h7A2.5 2.5 0 0 1 21 9v8.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z" /></svg>
+              : <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z M14 3v5h5" /></svg>}
+          </span>
+          <label className="nf-field">
+            <span>{kind === 'folder' ? 'Folder name' : 'File name'}</span>
+            <input className="input" autoFocus value={name} maxLength={160}
+              placeholder={kind === 'folder' ? 'e.g. Bank statements' : 'Name'}
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) => setName(e.target.value)} />
+          </label>
+        </div>
+        {where && <p className="nf-where">{where}</p>}
+        <div className="nf-acts">
+          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn" disabled={!ok}>{action}</button>
+        </div>
+      </form>
     </Sheet>
   )
 }
