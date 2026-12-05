@@ -1032,6 +1032,22 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
 .topnav .dd-btn { height: 36px; }
 .dd-item.tn-dd { flex-direction: row; align-items: center; gap: 10px; }
 
+/* ====================== Logo strip = the top bar, continued to the left
+   Same height, background and bottom rule as the top bar, so the two read
+   as one band across the whole window. */
+@media (min-width: 1024px) {
+  .sidebar { padding-top: 0 !important; }
+  .sidebar .sb-brand { height: 52px; flex: none; box-sizing: border-box; margin: 0 -8px 10px; padding: 0 16px;
+    display: flex; align-items: center; gap: 10px; background: var(--card); border-bottom: 1px solid var(--line); color: var(--ink); }
+  html[data-topbar='colour'] .sidebar .sb-brand { background: var(--poso-800); border-bottom-color: transparent; color: #fff;
+    box-shadow: 0 4px 12px color-mix(in srgb, var(--poso-800) 25%, transparent); }
+  html[data-topbar='colour'] .sidebar .sb-brand img { background: #fff; border-radius: 8px; padding: 2px; }
+  html[data-topbar='white'][data-sidebar='colour'] .sidebar .sb-brand img { background: none; padding: 0; }
+  html[data-sbcollapsed='1'] .sidebar .sb-brand { justify-content: center; padding: 0; }
+  /* The top bar no longer needs its own left edge against the logo strip. */
+  .appbar { height: 52px; box-sizing: border-box; }
+}
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the
