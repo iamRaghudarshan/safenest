@@ -98,6 +98,62 @@ export function Sheet({ title, onClose, children, size }: {
   )
 }
 
+/** The one small "give it a name" dialog: New folder, Rename, New album, New
+ *  spreadsheet… A compact box with an icon, one field, a line saying where it
+ *  goes, and Cancel / action side by side. Enter submits, Esc cancels. */
+export function NameDialog({ title, label, initial = '', placeholder, cta, icon, iconBg = '#fef3c7', iconFg = '#d97706',
+                             where, hint, maxLength = 160, allowSame = false, onSave, onClose }: {
+  title: string; label: string; initial?: string; placeholder?: string; cta: string
+  icon?: ReactNode; iconBg?: string; iconFg?: string
+  /** "In My files › Tax" — where the thing will be made. */
+  where?: string
+  /** One extra sentence under the field, when it helps. */
+  hint?: string
+  maxLength?: number
+  /** Allow saving the unchanged initial value (e.g. a prefilled default name). */
+  allowSame?: boolean
+  onSave: (v: string) => void | Promise<void>; onClose: () => void
+}) {
+  const [v, setV] = useState(initial)
+  const [busy, setBusy] = useState(false)
+  const name = v.trim()
+  const ok = !!name && (allowSame || name !== initial.trim()) && !busy
+  async function submit() {
+    if (!ok) return
+    setBusy(true)
+    try { await onSave(name) } finally { setBusy(false) }
+  }
+  return (
+    <Sheet title={title} onClose={onClose} size="sm">
+      <form className="nf-form" onSubmit={(e) => { e.preventDefault(); submit() }}>
+        <div className="nf-row">
+          {icon && <span className="nf-ic" style={{ background: iconBg, color: iconFg }} aria-hidden="true">{icon}</span>}
+          <label className="nf-field">
+            <span>{label}</span>
+            <input className="input" autoFocus value={v} maxLength={maxLength} placeholder={placeholder}
+              onFocus={(e) => e.currentTarget.select()} onChange={(e) => setV(e.target.value)} />
+          </label>
+        </div>
+        {(where || hint) && <p className={`nf-where${icon ? '' : ' flush'}`}>{where}{where && hint ? ' · ' : ''}{hint}</p>}
+        <div className="nf-acts">
+          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn" disabled={!ok}>{busy ? 'Saving…' : cta}</button>
+        </div>
+      </form>
+    </Sheet>
+  )
+}
+
+/** Icons for NameDialog, one per kind of thing being named. */
+export const NameIc = {
+  folder: <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4l2 2.5h7A2.5 2.5 0 0 1 21 9v8.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z" /></svg>,
+  file: <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z M14 3v5h5" /></svg>,
+  album: <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 15l5-5 5 5 3-3 5 5" /></svg>,
+  person: <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c1-4 4-6 8-6s7 2 8 6" /></svg>,
+  text: <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M5 6h14M12 6v13M9 19h6" /></svg>,
+  sheet: <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M3 15h18M9 4v16" /></svg>,
+}
+
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return <div className="field"><label>{label}</label>{children}</div>
 }

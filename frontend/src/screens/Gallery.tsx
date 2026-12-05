@@ -5,7 +5,7 @@ import { useNav, useOverlayBack } from '../nav'
 import { useAuth } from '../auth'
 import { useToast } from '../toast'
 import { useUpload } from '../upload'
-import { TopBar, Spinner, Empty, Sheet, Field, Dropdown, MoreMenu, ActIc } from '../ui'
+import { TopBar, Spinner, Empty, Sheet, Field, Dropdown, MoreMenu, ActIc, NameDialog, NameIc } from '../ui'
 import { PullToRefresh } from '../PullToRefresh'
 import { Zoomable } from '../Zoomable'
 import { PhotoIndexCard } from '../PhotoIndex'
@@ -1276,18 +1276,9 @@ function MarkShape({ m }: { m: PhotoMark }) {
 function TextMarkSheet({ onClose, onAdd }: {
   onClose: () => void; onAdd: (text: string) => void
 }) {
-  const [v, setV] = useState('')
   return (
-    <Sheet title="Add text" onClose={onClose}>
-      <Field label="Text">
-        <input className="inp" autoFocus value={v} maxLength={120}
-          placeholder="Rent receipt"
-          onChange={(e) => setV(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && v.trim()) onAdd(v.trim()) }} />
-      </Field>
-      <button className="btn primary block" disabled={!v.trim()}
-        onClick={() => onAdd(v.trim())}>Add</button>
-    </Sheet>
+    <NameDialog title="Add text" label="Text on the photo" cta="Add" placeholder="Rent receipt" maxLength={120}
+      icon={NameIc.text} iconBg="#ede9fe" iconFg="#7c3aed" onSave={onAdd} onClose={onClose} />
   )
 }
 
@@ -2309,12 +2300,9 @@ function FacesSheet({ personId, name, onClose, onChanged }: {
 
 
 function RenameSheet({ initial, onClose, onSave }: { initial: string; onClose: () => void; onSave: (v: string) => void }) {
-  const [v, setV] = useState(initial)
   return (
-    <Sheet title="Rename person" onClose={onClose}>
-      <Field label="Name"><input className="input" value={v} onChange={(e) => setV(e.target.value)} autoFocus /></Field>
-      <button className="btn block" disabled={!v.trim()} onClick={() => onSave(v.trim())}>Save</button>
-    </Sheet>
+    <NameDialog title="Rename person" label="Name" cta="Save" initial={initial} maxLength={120}
+      icon={NameIc.person} iconBg="#fce7f3" iconFg="#db2777" onSave={onSave} onClose={onClose} />
   )
 }
 
@@ -2616,27 +2604,9 @@ function NameSheet({ title, label, cta, initial = '', placeholder, onClose, onSa
   title: string; label: string; cta: string; initial?: string; placeholder?: string
   onClose: () => void; onSave: (v: string) => void | Promise<void>
 }) {
-  const [v, setV] = useState(initial)
-  const [busy, setBusy] = useState(false)
-  const name = v.trim()
-  const problem = !name ? 'Enter a name' : name.length > 120 ? 'Keep it under 120 characters' : ''
-  async function submit() {
-    if (problem || busy) return
-    setBusy(true)
-    try { await onSave(name) } finally { setBusy(false) }
-  }
   return (
-    <Sheet title={title} onClose={onClose}>
-      <Field label={label}>
-        <input className="input" value={v} maxLength={120} autoFocus placeholder={placeholder}
-          onChange={(e) => setV(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') submit() }} />
-      </Field>
-      {!!v && !!problem && <p className="form-hint err">{problem}</p>}
-      <button className="btn block" disabled={!!problem || busy} onClick={submit}>
-        {busy ? 'Saving…' : cta}
-      </button>
-    </Sheet>
+    <NameDialog title={title} label={label} cta={cta} initial={initial} placeholder={placeholder || 'e.g. Goa trip 2026'}
+      maxLength={120} icon={NameIc.album} iconBg="#dbeafe" iconFg="#2563eb" onSave={onSave} onClose={onClose} />
   )
 }
 

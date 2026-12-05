@@ -171,7 +171,7 @@ function ListForm({ existing, onClose, onSaved }: {
   }
 
   return (
-    <Sheet title={existing ? 'Rename this list' : 'Add a list'} onClose={onClose}>
+    <Sheet title={existing ? 'Rename this list' : 'Add a list'} onClose={onClose} size="sm">
       <p className="muted" style={{ fontSize: 12.5, marginTop: -4 }}>
         {existing
           ? 'Only the name changes. Everything in the list stays where it is.'

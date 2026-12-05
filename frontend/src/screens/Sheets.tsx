@@ -12,7 +12,7 @@ import { api, errorMessage } from '../api'
 import { useNav } from '../nav'
 import { useAuth } from '../auth'
 import { useToast } from '../toast'
-import { Sheet, Field, MoreMenu, ActIc } from '../ui'
+import { MoreMenu, ActIc, NameDialog, NameIc } from '../ui'
 import { formatBytes } from '../maintenance'
 import type { DocumentItem } from '../types'
 
@@ -49,7 +49,6 @@ export default function Sheets() {
   const [q, setQ] = useState('')
   const [creating, setCreating] = useState(false)
   const [title, setTitle] = useState('')
-  const [busy, setBusy] = useState(false)
   const canCreate = can('documents')
 
   const load = useCallback(async () => {
@@ -68,15 +67,13 @@ export default function Sheets() {
   }, [])
   useEffect(() => { load() }, [load])
 
-  async function create() {
-    setBusy(true)
+  async function create(name?: string) {
     try {
       const r = await api<{ item: DocumentItem }>('/api/sheets', {
-        method: 'POST', body: { title: title.trim() || 'Untitled spreadsheet' } })
+        method: 'POST', body: { title: (name ?? title).trim() || 'Untitled spreadsheet' } })
       setCreating(false); setTitle('')
       go(`sheet:${r.item.id}`)
     } catch (e) { toast(errorMessage(e)) }
-    finally { setBusy(false) }
   }
 
   // A spreadsheet is a file, so removing one sends it to the Files recycle bin,
@@ -173,17 +170,10 @@ export default function Sheets() {
       )}
 
       {creating && (
-        <Sheet title="New spreadsheet" onClose={() => setCreating(false)}>
-          <Field label="Name">
-            <input className="input" autoFocus value={title} placeholder="Household budget"
-              onChange={(e) => setTitle(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter' && !busy) create() }} />
-          </Field>
-          <p className="form-hint">It is filed in Documents as an .xlsx, so you can download it and open it in Excel any time.</p>
-          <button className="btn" disabled={busy} onClick={create} style={{ width: '100%' }}>
-            {busy ? 'Creating…' : 'Create and open'}
-          </button>
-        </Sheet>
+        <NameDialog title="New spreadsheet" label="Spreadsheet name" cta="Create and open" placeholder="Household budget"
+          initial={title} allowSame icon={NameIc.sheet} iconBg="#ccfbf1" iconFg="#0d9488"
+          hint="Saved in Files as an .xlsx you can open in Excel"
+          onSave={async (v) => { setTitle(v); await create(v) }} onClose={() => setCreating(false)} />
       )}
     </div>
   )

@@ -5,7 +5,7 @@ import { api, apiBlob, errorMessage, tokenStore } from '../api'
 import { useNav, useOverlayBack } from '../nav'
 import { useAuth } from '../auth'
 import { useToast } from '../toast'
-import { TopBar, Spinner, Empty, Sheet, Field, Dropdown, MoreMenu, ActIc } from '../ui'
+import { TopBar, Spinner, Empty, Sheet, Field, Dropdown, MoreMenu, ActIc, NameDialog, NameIc } from '../ui'
 import { PullToRefresh } from '../PullToRefresh'
 import { formatBytes } from '../maintenance'
 import { shareFile, safeFilename, canShareFiles } from '../share'
@@ -969,38 +969,16 @@ function DocCard({ d, onOpen, onMove, onTrash, selected, selecting, onToggle, dr
 function NameFolderSheet({ onClose, onSave, title = 'New folder', initial = '',
                           action = 'Create', where, kind = 'folder' }: {
   onClose: () => void; onSave: (name: string) => void
-  title?: string; initial?: string; action?: string
-  /** Where it will be made, shown under the box: "In My files › Tax". */
-  where?: string
+  title?: string; initial?: string; action?: string; where?: string
   kind?: 'folder' | 'file'
 }) {
-  const [name, setName] = useState(initial)
-  const ok = !!name.trim() && name.trim() !== initial.trim()
-  const submit = () => { if (ok) onSave(name.trim()) }
   return (
-    <Sheet title={title} onClose={onClose} size="sm">
-      <form className="nf-form" onSubmit={(e) => { e.preventDefault(); submit() }}>
-        <div className="nf-row">
-          <span className={`nf-ic ${kind}`} aria-hidden="true">
-            {kind === 'folder'
-              ? <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4l2 2.5h7A2.5 2.5 0 0 1 21 9v8.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z" /></svg>
-              : <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z M14 3v5h5" /></svg>}
-          </span>
-          <label className="nf-field">
-            <span>{kind === 'folder' ? 'Folder name' : 'File name'}</span>
-            <input className="input" autoFocus value={name} maxLength={160}
-              placeholder={kind === 'folder' ? 'e.g. Bank statements' : 'Name'}
-              onFocus={(e) => e.currentTarget.select()}
-              onChange={(e) => setName(e.target.value)} />
-          </label>
-        </div>
-        {where && <p className="nf-where">{where}</p>}
-        <div className="nf-acts">
-          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn" disabled={!ok}>{action}</button>
-        </div>
-      </form>
-    </Sheet>
+    <NameDialog title={title} cta={action} initial={initial} where={where}
+      label={kind === 'folder' ? 'Folder name' : 'File name'}
+      placeholder={kind === 'folder' ? 'e.g. Bank statements' : 'Name'}
+      icon={kind === 'folder' ? NameIc.folder : NameIc.file}
+      iconBg={kind === 'folder' ? '#fef3c7' : '#dcfce7'} iconFg={kind === 'folder' ? '#d97706' : '#16a34a'}
+      onSave={onSave} onClose={onClose} />
   )
 }
 
