@@ -22,6 +22,8 @@ export interface Note {
   archived: boolean
   is_trashed: number
   items: NoteItem[]
+  /** "2026-12-06T09:00" when the note should remind you; null when it should not. */
+  reminder_at?: string | null
   created_at?: string
   updated_at?: string
 }

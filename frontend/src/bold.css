@@ -2035,6 +2035,130 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
 .nt-prog span { margin-left: 64px; }
 .nt-label { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(31, 41, 55, .08); }
 .nt-card .note-acts { margin-top: 6px; }
+/* A grid, not CSS columns: inside columns an open pop-up stretched the column and pushed the next section down. */
+.nt-grid { columns: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; align-items: start; }
+.nt-grid .nt-card { margin: 0; }
+
+
+/* ================================================= Notes: Keep features */
+.nt-editlabels { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border: 1px dashed #c4b5fd; border-radius: 999px;
+  background: none; font: inherit; font-size: 12.5px; font-weight: 700; color: #6d28d9; cursor: pointer; flex: none; }
+.nt-editlabels svg { width: 13px; height: 13px; }
+.nt-editlabels:hover { background: #f5f3ff; }
+.nt-take { cursor: default; }
+.nt-take-t { flex: 1; border: 0; background: none; font: inherit; font-size: 15px; color: #78716c; text-align: left; cursor: text; padding: 6px 0; }
+.nt-take-k { border: 0; cursor: pointer; font: inherit; }
+.nt-take-k:hover { background: #fef08a; }
+
+/* Cards */
+.nt-card { padding: 12px 14px 4px; }
+.nt-card.picked { box-shadow: 0 0 0 2px #1f2937; }
+.nt-list { display: flex; flex-direction: column; gap: 10px; max-width: 640px; margin: 0 auto 14px; }
+.nt-list .nt-card { margin: 0; }
+.nt-selc { position: absolute; left: -9px; top: -9px; width: 22px; height: 22px; border-radius: 50%; border: 0; display: grid; place-items: center;
+  background: #1f2937; color: #fff; cursor: pointer; opacity: 0; transition: opacity .12s; z-index: 2; }
+.nt-selc:not(.on) svg { opacity: .9; }
+.nt-card:hover .nt-selc, .nt-selc.on, .nt-selc:focus-visible { opacity: 1; }
+.nt-pinb { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; border: 0; border-radius: 50%; display: grid; place-items: center;
+  background: transparent; color: rgba(31, 41, 55, .55); cursor: pointer; opacity: 0; transition: opacity .12s, background .12s; }
+.nt-pinb svg { width: 16px; height: 16px; }
+.nt-pinb:hover { background: rgba(31, 41, 55, .08); color: #1f2937; }
+.nt-pinb.on { opacity: 1; color: #1f2937; }
+.nt-pinb.on svg { fill: currentColor; }
+.nt-card:hover .nt-pinb, .nt-pinb:focus-visible { opacity: 1; }
+.nt-pinb.static { position: static; opacity: 1; flex: none; }
+.nt-items { display: flex; flex-direction: column; gap: 2px; }
+.nt-item .nt-box { cursor: pointer; background: transparent; padding: 0; }
+.nt-item .nt-box:hover { border-color: #1f2937; }
+.nt-box.on { background: rgba(31, 41, 55, .7); border-color: transparent; color: #fff; }
+.nt-more { font-size: 12px; color: rgba(31, 41, 55, .65); margin-top: 3px; }
+.nt-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.nt-rem { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+  background: rgba(31, 41, 55, .08); color: #1f2937; }
+.nt-rem svg { width: 12px; height: 12px; }
+.nt-rem.past { text-decoration: line-through; opacity: .7; }
+.nt-tags button { border: 0; background: none; padding: 0; margin-left: 2px; cursor: pointer; color: inherit; display: inline-grid; place-items: center; }
+.nt-tags button svg { width: 11px; height: 11px; }
+.nt-label { display: inline-flex; align-items: center; }
+
+/* Keep's hover toolbar */
+.nt-bar { display: flex; align-items: center; gap: 2px; margin: 6px -6px 0; min-height: 34px; opacity: 0; transition: opacity .12s; }
+.nt-card:hover .nt-bar, .nt-card:focus-within .nt-bar, .nt-bar:has(.dd-pop) { opacity: 1; }
+@media (hover: none) { .nt-bar { opacity: 1; } .nt-pinb { opacity: 1; } }
+.nt-tbtn { width: 32px; height: 32px; border: 0; border-radius: 50%; display: grid; place-items: center; background: transparent; color: rgba(31, 41, 55, .75); cursor: pointer; }
+.nt-tbtn svg { width: 17px; height: 17px; }
+.nt-tbtn:hover, .nt-tbtn.open { background: rgba(31, 41, 55, .1); color: #1f2937; }
+.nt-tbtn.danger:hover { background: #fee2e2; color: #dc2626; }
+.nt-tool .dd-pop, .nt-seldd .dd-pop, .nt-sub .dd-pop { min-width: 0; color: #0f172a; }
+.nt-card:has(.dd-pop) { z-index: 40; }
+.nt-grid .nt-card:has(.dd-pop) { overflow: visible; }
+
+/* Colour palette */
+.nt-palette { display: grid; grid-template-columns: repeat(6, 30px); gap: 6px; padding: 4px; }
+.nt-swatch { width: 30px; height: 30px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; display: grid; place-items: center; color: #1f2937;
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, .12); }
+.nt-swatch:hover { border-color: #64748b; }
+.nt-swatch.on { border-color: #7c3aed; }
+.nt-swatch.none { background: #fff linear-gradient(135deg, transparent 45%, #ef4444 45%, #ef4444 55%, transparent 55%) !important; }
+
+/* Label picker */
+.nt-labelpick { width: 240px; padding: 4px; display: flex; flex-direction: column; gap: 6px; }
+.nt-labelpick .input { height: 34px; font-size: 13.5px; }
+.nt-labelopts { max-height: 220px; overflow-y: auto; }
+.nt-lopt { flex-direction: row !important; align-items: center !important; gap: 8px !important; }
+.nt-lopt .nt-box { width: 16px; height: 16px; margin: 0; }
+.nt-lopt.create { color: #6d28d9; }
+.nt-lempty { margin: 6px 4px; font-size: 12.5px; color: #94a3b8; }
+
+/* Reminder picker */
+.nt-remind { width: 270px; padding: 4px; display: flex; flex-direction: column; gap: 2px; }
+.nt-remind-h { font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #64748b; padding: 4px 8px; }
+.nt-ropt { flex-direction: row !important; justify-content: space-between; align-items: center !important; }
+.nt-remind-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 6px 4px 2px; border-top: 1px solid var(--line); margin-top: 4px; }
+.nt-remind-acts { display: flex; justify-content: flex-end; align-items: center; gap: 6px; padding: 6px 4px 2px; }
+.nt-remind-acts .dd-item { width: auto; color: #dc2626; }
+
+/* Undo bar */
+.nt-undo { position: fixed; z-index: 140; left: 24px; bottom: 22px; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; border-radius: 12px;
+  background: #1f2937; color: #fff; font-size: 14px; box-shadow: 0 14px 34px -12px rgba(15, 23, 42, .6); animation: selIn .16s ease; }
+.nt-undo button { border: 0; background: none; color: #fbbf24; font: inherit; font-weight: 800; cursor: pointer; padding: 6px 8px; border-radius: 8px; }
+.nt-undo button:hover { background: rgba(255, 255, 255, .1); }
+.nt-undo .x { color: #cbd5e1; display: grid; place-items: center; }
+.nt-undo .x svg { width: 15px; height: 15px; }
+@media (max-width: 1023px) { .nt-undo { left: 16px; right: 16px; bottom: calc(76px + var(--safe-bottom, 0px)); } }
+
+/* Edit labels */
+.nt-ledit { display: flex; flex-direction: column; }
+.nt-lrow { display: flex; align-items: center; gap: 10px; padding: 6px 2px; border-bottom: 1px solid #f1f5f9; }
+.nt-lic { color: #7c3aed; display: grid; place-items: center; }
+.nt-lic svg { width: 16px; height: 16px; }
+.nt-lname { flex: 1; font-weight: 600; }
+
+/* The editor: the note itself */
+.sheet:has(.ne) .field { margin: 0; }
+.ne { margin: -4px -6px 0; padding: 10px 12px 6px; border-radius: 14px; background: #fff; box-shadow: inset 0 0 0 1px var(--line); color: #1f2937; }
+.ne-top { display: flex; align-items: center; gap: 6px; }
+.ne-title { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font: inherit; font-size: 19px; font-weight: 700; color: #1f2937; padding: 4px 0; }
+.ne-body { width: 100%; min-height: 140px; border: 0; outline: none; resize: vertical; background: transparent; font: inherit; font-size: 15px; line-height: 1.55;
+  color: #1f2937; padding: 4px 0; box-sizing: border-box; }
+.ne-items { display: flex; flex-direction: column; gap: 2px; padding: 4px 0; }
+.ne-item { display: flex; align-items: center; gap: 8px; padding: 2px 0; border-top: 1px solid transparent; border-bottom: 1px solid transparent; }
+.ne-item:focus-within { border-color: rgba(31, 41, 55, .12); }
+.ne-item .nt-box { width: 17px; height: 17px; margin: 0; cursor: pointer; padding: 0; background: transparent; }
+.ne-item .nt-box.on { background: rgba(31, 41, 55, .7); }
+.ne-item input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font: inherit; font-size: 15px; color: #1f2937; padding: 5px 0; }
+.ne-item.done input { text-decoration: line-through; opacity: .6; }
+.ne-x { width: 26px; height: 26px; border: 0; border-radius: 50%; background: none; color: rgba(31, 41, 55, .5); cursor: pointer; display: grid; place-items: center; opacity: 0; }
+.ne-x svg { width: 14px; height: 14px; }
+.ne-item:hover .ne-x, .ne-item:focus-within .ne-x { opacity: 1; }
+.ne-add, .ne-ticked { align-self: flex-start; border: 0; background: none; font: inherit; font-size: 14px; color: rgba(31, 41, 55, .65); cursor: pointer; padding: 6px 2px; }
+.ne-add:hover, .ne-ticked:hover { color: #1f2937; }
+.ne-ticked { margin-top: 6px; border-top: 1px solid rgba(31, 41, 55, .12); width: 100%; text-align: left; }
+.ne-ticked span { display: inline-block; transition: transform .12s; }
+.ne-ticked span.up { transform: rotate(180deg); }
+.ne-edited { text-align: right; font-size: 11.5px; color: rgba(31, 41, 55, .55); margin-top: 6px; }
+.ne-bar { display: flex; align-items: center; gap: 2px; margin: 6px -4px 0; padding-top: 6px; border-top: 1px solid rgba(31, 41, 55, .08); }
+.ne-close { font-weight: 700; }
 
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
