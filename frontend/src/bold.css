@@ -1992,6 +1992,50 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
 .viewer-btn.sheet-edit svg { width: 16px; height: 16px; margin-right: 4px; vertical-align: -3px; }
 .se-btn svg { width: 17px; height: 17px; vertical-align: -3px; }
 
+
+/* ================================================= Notes, like the other modules */
+.screen .notes-band { --fb1: #a16207; --fb2: #ca8a04; --fb3: #facc15; --fbt: #a16207; }
+.notes-band .fb-new:hover { background: #fefce8; }
+.nt-sep { width: 1px; height: 20px; margin: 4px 2px; background: var(--line); flex: none; }
+.fb-chip svg { width: 13px; height: 13px; }
+
+.nt-take { display: flex; align-items: center; gap: 12px; width: 100%; margin: 0 0 14px; padding: 10px 12px; border-radius: 14px; cursor: text; text-align: left;
+  font: inherit; border: 1px solid color-mix(in srgb, #ca8a04 25%, var(--line)); background: color-mix(in srgb, #facc15 7%, #fff);
+  box-shadow: 0 6px 16px -12px rgba(161, 98, 7, .5); transition: box-shadow .12s, border-color .12s; }
+.nt-take:hover { border-color: #eab308; box-shadow: 0 10px 22px -12px rgba(161, 98, 7, .6); }
+.nt-take-ic { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, #facc15, #ca8a04); }
+.nt-take-ic svg { width: 17px; height: 17px; }
+.nt-take-t { flex: 1; font-size: 15px; color: #78716c; }
+.nt-take-k { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 9px; font-size: 13px; font-weight: 700;
+  color: #a16207; background: #fef9c3; }
+.nt-take-k svg { width: 15px; height: 15px; }
+@media (max-width: 640px) { .nt-take-k { display: none; } }
+
+.nt-sec { display: flex; align-items: center; gap: 6px; margin: 4px 2px 8px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #78716c; }
+.nt-sec svg { width: 13px; height: 13px; }
+.nt-grid { columns: 240px; column-gap: 12px; margin-bottom: 14px; }
+.nt-card { position: relative; break-inside: avoid; margin-bottom: 12px; padding: 12px 14px 8px; border-radius: 14px; cursor: pointer; color: #1f2937;
+  background: var(--card); border: 1px solid var(--line); transition: box-shadow .12s, transform .12s; }
+.nt-card.tinted { border-color: transparent; }
+.nt-card:hover { box-shadow: 0 12px 26px -16px rgba(15, 23, 42, .45); transform: translateY(-1px); }
+.nt-pin { position: absolute; top: 10px; right: 10px; color: rgba(31, 41, 55, .55); }
+.nt-pin svg { width: 15px; height: 15px; }
+.nt-title { font-weight: 700; font-size: 15px; margin: 0 22px 6px 0; }
+.nt-body { font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; max-height: 220px; overflow: hidden; }
+.nt-item { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; line-height: 1.45; padding: 1px 0; }
+.nt-item.done { opacity: .6; }
+.nt-item.done span:last-child { text-decoration: line-through; }
+.nt-box { flex: none; width: 15px; height: 15px; margin-top: 2px; border-radius: 4px; border: 1.6px solid rgba(31, 41, 55, .5); display: grid; place-items: center;
+  color: #fff; }
+.nt-item.done .nt-box { background: rgba(31, 41, 55, .65); border-color: transparent; }
+.nt-prog { position: relative; display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 11.5px; color: rgba(31, 41, 55, .7); }
+.nt-prog i { display: block; height: 5px; border-radius: 999px; background: rgba(31, 41, 55, .55); }
+.nt-prog::before { content: ''; position: absolute; left: 0; top: 50%; margin-top: -2.5px; height: 5px; width: 60px; border-radius: 999px; background: rgba(31, 41, 55, .12); z-index: 0; }
+.nt-prog i { position: relative; z-index: 1; max-width: 60px; }
+.nt-prog span { margin-left: 64px; }
+.nt-label { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(31, 41, 55, .08); }
+.nt-card .note-acts { margin-top: 6px; }
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the

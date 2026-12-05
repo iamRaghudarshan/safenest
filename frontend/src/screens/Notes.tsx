@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useToast } from '../toast'
-import { TopBar, Sheet, Field, Dropdown, ActionIcon, ActIc } from '../ui'
+import { Sheet, Field, Dropdown, ActionIcon, ActIc } from '../ui'
 import { IcNote } from '../icons'
 import type { Note, NoteItem } from '../types'
 
@@ -71,66 +71,80 @@ export default function Notes() {
   const others = notes.filter((n) => !n.pinned)
 
   return (
-    <div className="screen notes-screen">
-      {/* Same header as every other page: title left, the one "add" button right. */}
-      <TopBar title="Notes" icon={<IcNote />}
-        sub={loading ? undefined : `${notes.length} note${notes.length === 1 ? '' : 's'}`}
-        right={bucket === 'active' ? <button className="btn sm mod-add-btn" onClick={() => setEditing('new')}>＋ New note</button> : undefined} />
+    <div className="screen mod-screen notes-screen" style={{ '--mod': '#ca8a04' } as React.CSSProperties}>
+      {/* The banner every module has: name and count, one search, and New. */}
+      <section className="files-band notes-band">
+        <div className="fb-title">
+          <span className="fb-ic"><IcNote /></span>
+          <div><h1>Notes</h1><span>{loading ? 'Loading…' : `${notes.length} ${bucket === 'active' ? 'note' : bucket === 'archived' ? 'archived note' : 'in the bin'}${notes.length === 1 || bucket === 'trashed' ? '' : 's'}`}</span></div>
+        </div>
+        <label className="fb-search">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+          <input placeholder="Search notes and checklists" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search notes" />
+          {q && <button className="fb-clear" onClick={() => setQ('')} aria-label="Clear search">✕</button>}
+        </label>
+        <button className="fb-new" onClick={() => { setBucket('active'); setEditing('new') }}>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          New note
+        </button>
+      </section>
+
+      {/* Notes / Archive / Bin and the labels, as one chip row. */}
+      <div className="fb-chips">
+        <div className="fb-chip-row" role="tablist" aria-label="Notes">
+          {(['active', 'archived', 'trashed'] as Bucket[]).map((b) => (
+            <button key={b} role="tab" aria-selected={bucket === b}
+              className={`fb-chip${bucket === b ? ' on' : ''}`}
+              style={{ '--cc': b === 'active' ? '#ca8a04' : b === 'archived' ? '#0d9488' : '#e11d48' } as React.CSSProperties}
+              onClick={() => { setBucket(b); setLabel('') }}>
+              {b === 'active' ? 'Notes' : b === 'archived' ? 'Archive' : 'Bin'}
+              {bucket === b && !loading && <em>{notes.length}</em>}
+            </button>
+          ))}
+          {labels.length > 0 && <span className="nt-sep" />}
+          {labels.slice(0, 8).map((l) => (
+            <button key={l} className={`fb-chip${label === l ? ' on' : ''}`} style={{ '--cc': '#7c3aed' } as React.CSSProperties}
+              onClick={() => setLabel(label === l ? '' : l)}>{ActIc.tag}{l}</button>
+          ))}
+          {labels.length > 8 && (
+            <Dropdown tone="#7c3aed" active={!!label && labels.indexOf(label) >= 8} label="More labels">
+              {(close) => <>{labels.slice(8).map((l) => (
+                <button key={l} className={`dd-item${label === l ? ' on' : ''}`} onClick={() => { setLabel(l); close() }}>{l}</button>
+              ))}</>}
+            </Dropdown>
+          )}
+        </div>
+      </div>
 
       {/* The "Take a note…" bar, the way Google Keep opens. */}
       {bucket === 'active' && (
-        <div onClick={() => setEditing('new')} style={{
-          display: 'flex', alignItems: 'center', gap: 10, cursor: 'text',
-          background: 'var(--card)', border: '1px solid var(--line)',
-          borderRadius: 10, padding: '12px 16px', marginBottom: 12, maxWidth: 620,
-        }}>
-          <span style={{ flex: 1, color: 'var(--ink-soft)' }}>Take a note…</span>
-          <span style={{ fontSize: 18, color: 'var(--ink-faint)' }}>☑</span>
-        </div>
+        <button className="nt-take" onClick={() => setEditing('new')}>
+          <span className="nt-take-ic"><IcNote /></span>
+          <span className="nt-take-t">Take a note…</span>
+          <span className="nt-take-k">{ActIc.edit} Note</span>
+          <span className="nt-take-k">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M8 12l3 3 5-6" /></svg>
+            Checklist
+          </span>
+        </button>
       )}
-
-      {/* Buckets — Notes / Archive / Bin */}
-      <div className="pg-bar">
-        <div className="ph-tabs" role="tablist">
-          {(['active', 'archived', 'trashed'] as Bucket[]).map((b) => (
-            <button key={b} role="tab" aria-selected={bucket === b}
-              className={`ph-tab${bucket === b ? ' on' : ''}`}
-              style={{ '--tc': b === 'active' ? '#ca8a04' : b === 'archived' ? '#0d9488' : '#e11d48' } as React.CSSProperties}
-              onClick={() => { setBucket(b); setLabel('') }}>
-              {b === 'active' ? 'Notes' : b === 'archived' ? 'Archive' : 'Bin'}
-            </button>
-          ))}
-        </div>
-        {labels.length > 0 && (
-          <Dropdown tone="#7c3aed" active={!!label} label={label || 'Labels'}>
-            {(close) => <>
-              <button className={`dd-item${label === '' ? ' on' : ''}`} onClick={() => { setLabel(''); close() }}>All notes</button>
-              {labels.map((l) => (
-                <button key={l} className={`dd-item${label === l ? ' on' : ''}`} onClick={() => { setLabel(l); close() }}>🏷 {l}</button>
-              ))}
-            </>}
-          </Dropdown>
-        )}
-        <input className="input ph-search" placeholder="Search notes…" value={q}
-          onChange={(e) => setQ(e.target.value)} style={{ marginLeft: 'auto' }} />
-      </div>
 
       {loading ? (
         <div className="muted" style={{ padding: 24 }}>Loading…</div>
       ) : notes.length === 0 ? (
-        <div className="empty" style={{ padding: 40, textAlign: 'center', color: 'var(--ink-soft)' }}>
-          <div style={{ fontSize: 34 }}>💡</div>
-          {bucket === 'active' ? 'No notes yet — tap New to jot one down or start a checklist.'
-            : bucket === 'archived' ? 'Nothing archived.' : 'The bin is empty.'}
+        <div className="bin-emptystate">
+          <span><IcNote /></span>
+          <strong>{q ? 'No notes match that' : bucket === 'active' ? 'No notes yet' : bucket === 'archived' ? 'Nothing archived' : 'The bin is empty'}</strong>
+          <small>{bucket === 'active' && !q ? 'Jot something down or start a checklist with “Take a note…”.' : bucket === 'trashed' ? 'Notes you delete wait here.' : ''}</small>
         </div>
       ) : (
         bucket === 'active' && pinned.length > 0 ? (
           <>
-            <div className="section-title">Pinned</div>
+            <div className="nt-sec">{ActIc.pin} Pinned</div>
             <Masonry notes={pinned} onOpen={setEditing} onAct={act} onDel={del} bucket={bucket} />
             {others.length > 0 && (
               <>
-                <div className="section-title">Others</div>
+                <div className="nt-sec">Others</div>
                 <Masonry notes={others} onOpen={setEditing} onAct={act} onDel={del} bucket={bucket} />
               </>
             )}
@@ -155,7 +169,7 @@ function Masonry({ notes, onOpen, onAct, onDel, bucket }: {
 }) {
   if (notes.length === 0) return null
   return (
-    <div style={{ columns: '230px', columnGap: 12, marginTop: 6 }}>
+    <div className="nt-grid">
       {notes.map((n) => (
         <NoteCard key={n.id} n={n} onOpen={() => onOpen(n)} onAct={onAct} onDel={onDel} bucket={bucket} />
       ))}
@@ -170,29 +184,29 @@ function NoteCard({ n, onOpen, onAct, onDel, bucket }: {
   const bg = bgOf(n.color)
   const done = n.items.filter((i) => i.checked).length
   return (
-    <div style={{
-      breakInside: 'avoid', marginBottom: 12, borderRadius: 12, padding: '12px 14px',
-      background: bg || 'var(--card)', color: bg ? '#202124' : 'inherit',
-      border: `1px solid ${bg ? 'transparent' : 'var(--line)'}`, cursor: 'pointer',
-    }} onClick={onOpen}>
-      {n.title && <div style={{ fontWeight: 700, marginBottom: 6 }}>{n.title}</div>}
+    <div className={`nt-card${bg ? ' tinted' : ''}`} style={bg ? { background: bg } : undefined} onClick={onOpen}
+      role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') onOpen() }}>
+      {!!n.pinned && <span className="nt-pin" title="Pinned">{ActIc.pin}</span>}
+      {n.title && <div className="nt-title">{n.title}</div>}
       {n.kind === 'checklist' ? (
         <div>
           {n.items.slice(0, 8).map((it, i) => (
-            <div key={i} style={{ display: 'flex', gap: 7, alignItems: 'flex-start', fontSize: 13.5, opacity: it.checked ? 0.6 : 1 }}>
-              <span>{it.checked ? '☑' : '☐'}</span>
-              <span style={{ textDecoration: it.checked ? 'line-through' : 'none' }}>{it.text}</span>
+            <div key={i} className={`nt-item${it.checked ? ' done' : ''}`}>
+              <span className="nt-box" aria-hidden="true">{it.checked && <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>}</span>
+              <span>{it.text}</span>
             </div>
           ))}
           {n.items.length > 8 && <div style={{ fontSize: 12, opacity: 0.7 }}>+{n.items.length - 8} more</div>}
-          {n.items.length > 0 && <div style={{ fontSize: 11.5, opacity: 0.7, marginTop: 4 }}>{done}/{n.items.length} done</div>}
+          {n.items.length > 0 && (
+            <div className="nt-prog"><i style={{ width: `${Math.round((done / n.items.length) * 100)}%` }} /><span>{done}/{n.items.length} done</span></div>
+          )}
         </div>
       ) : (
-        n.body && <div style={{ fontSize: 13.5, whiteSpace: 'pre-wrap', maxHeight: 220, overflow: 'hidden' }}>{n.body}</div>
+        n.body && <div className="nt-body">{n.body}</div>
       )}
       {n.labels.length > 0 && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 8 }}>
-          {n.labels.map((l) => <span key={l} className="pill" style={{ fontSize: 11 }}>{l}</span>)}
+          {n.labels.map((l) => <span key={l} className="nt-label">{l}</span>)}
         </div>
       )}
       <div className="row-acts note-acts" onClick={(e) => e.stopPropagation()}>
