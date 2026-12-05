@@ -8,7 +8,7 @@
   --brand-2: #6366F1;
   --bold-deep: #312E81;
   --bold-sun: #FCD34D;
-  --bold-ground: #EEF0FA;
+  --bold-ground: #FFFFFF;   /* the owner asked for a fully white page */
 
   /* Bold+ module colours — the phone's kModuleColoursBold, deepened a touch
      where white text has to sit on them. */
@@ -466,13 +466,13 @@ button.hs-card:hover { filter: brightness(1.06); }
 .hsnap .tabnum { font-size: 16px; font-weight: 700; }
 
 /* Expenses: where the money went. */
-.cat-card { display: flex; flex-direction: column; gap: 8px; }
-.cat-h { font-size: 13.5px; font-weight: 600; }
-.cat-row { display: grid; grid-template-columns: minmax(0, 150px) minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: 13px; }
-.cat-n { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cat-bar { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--line) 70%, transparent); overflow: hidden; }
-.cat-bar i { display: block; height: 100%; border-radius: inherit; }
-.cat-a { font-weight: 600; color: var(--ink-soft); }
+.ecat-card { display: flex; flex-direction: column; gap: 8px; }
+.ecat-h { font-size: 13.5px; font-weight: 600; }
+.ecat-row { display: grid; grid-template-columns: minmax(0, 150px) minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: 13px; }
+.ecat-n { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ecat-bar { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--line) 70%, transparent); overflow: hidden; }
+.ecat-bar i { display: block; height: 100%; border-radius: inherit; }
+.ecat-a { font-weight: 600; color: var(--ink-soft); }
 
 
 /* ============================================== Photos like Google Photos
@@ -657,9 +657,9 @@ button.hs-card:hover { filter: brightness(1.06); }
 .ptile .hs-pill { background: color-mix(in srgb, var(--kc) 15%, #fff); color: color-mix(in srgb, var(--kc) 85%, #000); }
 
 /* A card with a title gets POSO's blue gradient header strip. */
-.cat-card { padding: 0 0 10px; overflow: hidden; gap: 8px; }
-.cat-card .cat-h { background: var(--poso-bar); color: #fff; padding: 11px 14px; font-size: 13.5px; }
-.cat-card .cat-row { padding: 0 14px; }
+.ecat-card { padding: 0 0 10px; overflow: hidden; gap: 8px; }
+.ecat-card .ecat-h { background: var(--poso-bar); color: #fff; padding: 11px 14px; font-size: 13.5px; }
+.ecat-card .ecat-row { padding: 0 14px; }
 
 /* Tables and lists: blue header band, zebra rows, blue hover. */
 .screen:not(.bold-home):not(.media-screen) .txn-date-head {
@@ -703,12 +703,36 @@ button.hs-card:hover { filter: brightness(1.06); }
 .sheet-head h2 { color: #fff; margin: 0; }
 .sheet-x { color: #fff; }
 
+/* White page: cards keep their hairline ring so they still read as panels. */
+.screen:not(.bold-home) .hc, .ptl-tile { background-color: var(--card); }
+/* Media's label chips: one compact scrolling line. */
+.cat-row { gap: 6px; padding: 2px 0 10px; }
+.cat-row .chip { padding: 4px 10px; font-size: 12.5px; border-radius: 999px; }
+.cat-row .chip.on { background: var(--c-gallery); color: #fff; border-color: transparent; }
+
+/* A plain white page inside the app: the decorative landscape behind every
+   screen showed through as a grey tint. The sign-in page keeps its own ground. */
+html:not(.on-auth) :is(.nature-backdrop, .plain-backdrop) { display: none; }
+html:not(.on-auth) { background: var(--card); }
+
+/* "Photos not read yet": one slim bar, not a big card. */
+.card.pidx { padding: 8px 12px; margin-bottom: 10px; border-radius: 12px; }
+.pidx-top { gap: 10px; align-items: center; }
+.pidx-ic { font-size: 16px; }
+.pidx-title { font-size: 13.5px; }
+.pidx-sub { font-size: 12px; }
+.pidx-foot { display: none; }
+
+/* White in the light theme too: index.css re-sets the grey on
+   :root[data-theme='light'], which outranks a bare :root. */
+:root[data-theme='light'] { --bg: #FFFFFF; }
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the
    panel shrinks to a header and the card follows it. */
 .ln {
-  --ln-bg: var(--bold-ground); --ln-card: #fff; --ln-ink: #0F172A; --ln-soft: #475569;
+  --ln-bg: #EEF0FA; --ln-card: #fff; --ln-ink: #0F172A; --ln-soft: #475569;
   --ln-field: #F8FAFC; --ln-edge: #CBD5E1;
   --ln-dot: rgba(49, 46, 129, .11);
   min-height: 100dvh; width: 100%; color: var(--ln-ink);
@@ -728,7 +752,7 @@ button.hs-card:hover { filter: brightness(1.06); }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .ln { --ln-bg: #0d0e16; --ln-card: #171826; --ln-ink: #F2F3FB; --ln-soft: #A7ABC7; --ln-field: #10111c; --ln-edge: #33354a; --ln-dot: rgba(255, 255, 255, .07); }
 }
-html.on-auth { background: var(--bold-ground); }
+html.on-auth { background: #EEF0FA; }
 :root[data-theme='dark'].on-auth { background: #0d0e16; }
 
 .ln-panel, .ln-inner { width: 100%; max-width: 460px; margin: 0 auto; }

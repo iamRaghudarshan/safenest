@@ -745,9 +745,10 @@ function InfiniteSentinel({ onHit, done, loading, shown, total }: {
 // grid on the screen (a change in the header re-lays the album and person views too).
 type GView = 'list' | 'small' | 'grid' | 'large'
 function useGView(): [GView, (m: GView) => void] {
-  const [m, setM] = useState<GView>(() => (localStorage.getItem('gallery.view') as GView) || 'grid')
+  const read = (): GView => { const v = localStorage.getItem('gallery.view') as GView | null; return v && v !== 'list' ? v : 'grid' }
+  const [m, setM] = useState<GView>(read)
   useEffect(() => {
-    const h = () => setM((localStorage.getItem('gallery.view') as GView) || 'grid')
+    const h = () => setM(read())
     window.addEventListener('gview', h)
     return () => window.removeEventListener('gview', h)
   }, [])
@@ -758,7 +759,6 @@ function useGView(): [GView, (m: GView) => void] {
 export function ViewSwitcher() {
   const [mode, set] = useGView()
   const opts: { k: GView; ic: React.ReactNode; label: string }[] = [
-    { k: 'list', label: 'List', ic: <svg viewBox="0 0 24 24" className="ic"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" stroke="currentColor" strokeWidth="2" strokeLinecap="round" fill="none" /></svg> },
     { k: 'small', label: 'Small', ic: <svg viewBox="0 0 24 24" className="ic"><path d="M3 3h6v6H3zM10 3h6v6h-6zM17 3h4v6h-4zM3 10h6v6H3zM10 10h6v6h-6zM17 10h4v6h-4zM3 17h6v4H3zM10 17h6v4h-6z" fill="currentColor" /></svg> },
     { k: 'grid', label: 'Medium', ic: <svg viewBox="0 0 24 24" className="ic"><path d="M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z" fill="currentColor" /></svg> },
     { k: 'large', label: 'Large', ic: <svg viewBox="0 0 24 24" className="ic"><path d="M3 3h18v18H3z" fill="none" stroke="currentColor" strokeWidth="2.4" /></svg> },

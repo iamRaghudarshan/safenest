@@ -83,13 +83,13 @@ export default function Expenses() {
 
       {/* Where the money went, biggest first. */}
       {byCat.length > 0 && (
-        <div className="card cat-card">
-          <div className="cat-h">By category</div>
+        <div className="card ecat-card">
+          <div className="ecat-h">By category</div>
           {byCat.slice(0, 6).map((c) => (
-            <div key={c.cat} className="cat-row">
-              <span className="cat-n">{catMeta(c.cat).e} {c.cat}</span>
-              <span className="cat-bar"><i style={{ width: `${c.pct}%`, background: catMeta(c.cat).c }} /></span>
-              <span className="cat-a tabnum">{money(c.amt)}</span>
+            <div key={c.cat} className="ecat-row">
+              <span className="ecat-n">{catMeta(c.cat).e} {c.cat}</span>
+              <span className="ecat-bar"><i style={{ width: `${c.pct}%`, background: catMeta(c.cat).c }} /></span>
+              <span className="ecat-a tabnum">{money(c.amt)}</span>
             </div>
           ))}
         </div>
