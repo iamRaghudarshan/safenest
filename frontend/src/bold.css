@@ -1541,6 +1541,34 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hc) 22%, #fff); transition: background .12s; }
 .hc .hc-link:hover { background: color-mix(in srgb, var(--hc) 18%, #fff); }
 
+
+/* ================================================= Home cards, bolder */
+/* The heading band is solid colour with white text, like the module banners,
+   so each card reads as its own coloured block. */
+.hc .hc-h { border-bottom: 0; color: #fff; position: relative; overflow: hidden; isolation: isolate;
+  background: linear-gradient(115deg, color-mix(in srgb, var(--hc) 82%, #000) 0%, var(--hc) 55%, color-mix(in srgb, var(--hc) 65%, #fff) 100%); }
+.hc .hc-h::after { content: ''; position: absolute; right: 90px; top: -40px; width: 110px; height: 110px; border-radius: 50%; background: rgba(255,255,255,.1); z-index: -1; }
+.hc .hc-ic { background: rgba(255,255,255,.2); box-shadow: none; }
+.hc .hc-h h2 { color: #fff; }
+.hc .hc-tt > span { color: rgba(255,255,255,.88); }
+.hc .hc-tt h2 em { background: #fff; color: var(--hc); }
+.hc .hc-link { color: color-mix(in srgb, var(--hc) 85%, #000); background: #fff; box-shadow: 0 4px 10px -4px rgba(0,0,0,.25); }
+.hc .hc-link:hover { background: color-mix(in srgb, var(--hc) 8%, #fff); }
+.hc { box-shadow: 0 10px 24px -18px color-mix(in srgb, var(--hc) 70%, transparent); }
+
+/* The Portfolio / You owe / Income strip: three tinted tiles. */
+.card.hsnap { gap: 12px; padding: 0; background: none; border: 0; box-shadow: none; }
+.hsnap button { --sc: #2563eb; border: 0 !important; border-radius: 14px; padding: 12px 16px; position: relative; overflow: hidden;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--sc) 12%, #fff), #fff 80%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sc) 22%, #fff); transition: transform .12s, box-shadow .12s; }
+.hsnap button::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--sc); }
+.hsnap button:hover { transform: translateY(-2px); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sc) 35%, #fff), 0 10px 20px -14px var(--sc); }
+.hsnap button:nth-child(1) { --sc: #059669; }
+.hsnap button:nth-child(2) { --sc: #4f46e5; }
+.hsnap button:nth-child(3) { --sc: #16a34a; }
+.hsnap .mcard-label { color: color-mix(in srgb, var(--sc) 80%, #000); font-weight: 700; }
+.hsnap .tabnum { font-size: 19px; color: #0f172a; }
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the
