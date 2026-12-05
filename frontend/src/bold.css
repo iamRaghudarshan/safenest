@@ -599,10 +599,10 @@ button.hs-card:hover { filter: brightness(1.06); }
    The owner's own POSO app (D:\AI POSO\poc\frontend) is the model for the
    sidebar and every working screen. Home and Media keep the approved compact
    colourful design, so the screen rules below skip .bold-home and
-   .media-screen. Values are POSO's: brand #2549e0/#3b66f5, title bar
-   #1e359a -> #2549e0 -> #3b66f5, table header #5c78ff, zebra #f3f7ff. */
-:root { --poso-600: #2549e0; --poso-500: #3b66f5; --poso-800: #1e359a; --poso-50: #eef4ff; --poso-200: #bfd3ff; --poso-th: #5c78ff; --poso-zebra: #f3f7ff;
-        --poso-bar: linear-gradient(100deg, #1e359a, #2549e0 60%, #3b66f5); --poso-pill: linear-gradient(90deg, #2549e0, #3b66f5); }
+   .media-screen. Values are POSO's: brand var(--poso-600)/#3b66f5, title bar
+   #1e359a -> var(--poso-600) -> #3b66f5, table header var(--poso-th), zebra #f3f7ff. */
+:root { --poso-600: #2549e0; --poso-500: #3b66f5; --poso-800: #1e359a; --poso-50: color-mix(in srgb, var(--poso-500) 9%, #fff); --poso-200: color-mix(in srgb, var(--poso-500) 32%, #fff); --poso-th: color-mix(in srgb, var(--poso-500) 82%, #fff); --poso-zebra: color-mix(in srgb, var(--poso-500) 6%, #fff);
+        --poso-bar: linear-gradient(100deg, var(--poso-800), var(--poso-600) 60%, var(--poso-500)); --poso-pill: linear-gradient(90deg, var(--poso-600), var(--poso-500)); }
 
 /* ---- Sidebar: rows with a hairline under each, coloured icons, blue pill ---- */
 @media (min-width: 1024px) {
@@ -613,13 +613,13 @@ button.hs-card:hover { filter: brightness(1.06); }
 .snav { height: 36px; padding: 0 10px; border-radius: 10px; gap: 11px; font-size: 13.5px; font-weight: 600; color: #475569; }
 .snav-ic { width: 20px; height: 20px; border-radius: 0; background: none !important; color: var(--nc, var(--poso-600)); }
 .snav-ic svg { width: 18px; height: 18px; }
-.snav:hover { background: var(--poso-50); color: #1d3bbf; }
-.snav.on, .snav.on:hover { background: var(--poso-pill); color: #fff; box-shadow: 0 2px 6px rgba(37, 73, 224, .3); }
+.snav:hover { background: var(--poso-50); color: var(--poso-800); }
+.snav.on, .snav.on:hover { background: var(--poso-pill); color: #fff; box-shadow: 0 2px 6px color-mix(in srgb, var(--poso-600) 30%, transparent); }
 .snav.on .snav-ic { color: #fff; }
 .sb-label { display: flex; align-items: center; gap: 8px; font-size: 10px; font-weight: 700; letter-spacing: .08em; color: #94a3b8; padding: 12px 10px 4px; }
 .sb-label::after { content: ''; flex: 1; height: 1px; background: #e2e8f0; }
 .sb-foot { border-top: 1px solid #e2e8f0; }
-.sb-upload { background: var(--poso-pill); box-shadow: 0 4px 10px rgba(37, 73, 224, .25); border-radius: 10px; }
+.sb-upload { background: var(--poso-pill); box-shadow: 0 4px 10px color-mix(in srgb, var(--poso-600) 25%, transparent); border-radius: 10px; }
 .sb-upload:hover { background: var(--poso-pill); filter: brightness(1.06); }
 
 /* ---- Working screens (everything except Home and Media) ---- */
@@ -639,11 +639,11 @@ button.hs-card:hover { filter: brightness(1.06); }
 
 /* Buttons: blue gradient with a soft coloured shadow; secondary is tinted. */
 .screen:not(.bold-home):not(.media-screen) .btn:not(.ghost):not(.danger) {
-  background: var(--poso-pill); box-shadow: 0 4px 10px rgba(37, 73, 224, .25); border-radius: 12px;
+  background: var(--poso-pill); box-shadow: 0 4px 10px color-mix(in srgb, var(--poso-600) 25%, transparent); border-radius: 12px;
 }
-.screen:not(.bold-home):not(.media-screen) .btn.ghost { background: rgba(238, 244, 255, .7); color: #1d3bbf; border: 0; box-shadow: inset 0 0 0 1px var(--poso-200); border-radius: 12px; }
+.screen:not(.bold-home):not(.media-screen) .btn.ghost { background: rgba(238, 244, 255, .7); color: var(--poso-800); border: 0; box-shadow: inset 0 0 0 1px var(--poso-200); border-radius: 12px; }
 .screen:not(.bold-home):not(.media-screen) .btn.danger { background: linear-gradient(90deg, #e11d48, #ef4444); box-shadow: 0 4px 10px rgba(225, 29, 72, .25); border-radius: 12px; }
-.screen:not(.bold-home):not(.media-screen) .fab { background: var(--poso-pill); box-shadow: 0 8px 20px rgba(37, 73, 224, .35); }
+.screen:not(.bold-home):not(.media-screen) .fab { background: var(--poso-pill); box-shadow: 0 8px 20px color-mix(in srgb, var(--poso-600) 35%, transparent); }
 .screen:not(.bold-home):not(.media-screen) :is(.segment, .seg4) button.on,
 .screen:not(.bold-home):not(.media-screen) .chip.on { background: var(--poso-pill); color: #fff; border-color: transparent; }
 .screen:not(.bold-home):not(.media-screen) .icon-btn { border-radius: 12px; box-shadow: inset 0 0 0 1px #e2e8f0; border: 0; }
@@ -669,14 +669,14 @@ button.hs-card:hover { filter: brightness(1.06); }
 .screen:not(.bold-home):not(.media-screen) .list:has(.txn) > :first-child .txn { border-radius: 0; }
 .screen:not(.bold-home):not(.media-screen) .list:has(.txn) > :only-child .txn { border-radius: 0 0 12px 12px; }
 .screen:not(.bold-home):not(.media-screen) .list:has(.txn) > :nth-child(even) .txn { background: var(--poso-zebra); }
-.screen:not(.bold-home):not(.media-screen) .txn:hover { background: color-mix(in oklab, #5c78ff 14%, #fff) !important; }
+.screen:not(.bold-home):not(.media-screen) .txn:hover { background: color-mix(in oklab, var(--poso-th) 14%, #fff) !important; }
 
 .screen:not(.bold-home):not(.media-screen) .doc-listhead {
   padding: 8px 76px 8px 12px; border-radius: 12px 12px 0 0; background: var(--poso-th); color: #fff; font-size: 11px; font-weight: 700;
 }
 .screen:not(.bold-home):not(.media-screen) .doc-grid.as-list { border-radius: 0 0 12px 12px; }
 .screen:not(.bold-home):not(.media-screen) .as-list .doc-card:nth-child(even) { background: var(--poso-zebra); }
-.screen:not(.bold-home):not(.media-screen) .as-list .doc-card:hover { background: color-mix(in oklab, #5c78ff 14%, #fff); }
+.screen:not(.bold-home):not(.media-screen) .as-list .doc-card:hover { background: color-mix(in oklab, var(--poso-th) 14%, #fff); }
 .screen:not(.bold-home):not(.media-screen) .doc-viewsw button.on,
 .screen:not(.bold-home):not(.media-screen) .doc-tool.on { background: var(--poso-pill); color: #fff; }
 .screen:not(.bold-home):not(.media-screen) .doc-find { border-radius: 12px; }
@@ -771,12 +771,12 @@ body { font-size: 15px; }
 .topbar-actions { gap: 10px; }
 .topbar h1 { font-size: 21px !important; font-weight: 700; }
 .topbar .sub { font-size: 13.5px; }
-.tb-chip { width: 40px !important; height: 40px !important; border-radius: 12px; box-shadow: 0 4px 10px color-mix(in srgb, var(--mod, #2549e0) 30%, transparent); }
+.tb-chip { width: 40px !important; height: 40px !important; border-radius: 12px; box-shadow: 0 4px 10px color-mix(in srgb, var(--mod, var(--poso-600)) 30%, transparent); }
 .tb-chip svg { width: 20px !important; height: 20px !important; }
 /* Icon buttons carry the page's colour, tinted, with a ring — easy to find. */
-.icon-btn { width: 38px; height: 38px; border-radius: 12px; color: var(--mod, #2549e0);
-            background: color-mix(in srgb, var(--mod, #2549e0) 10%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mod, #2549e0) 28%, transparent); }
-.icon-btn:hover { background: color-mix(in srgb, var(--mod, #2549e0) 18%, var(--card)); }
+.icon-btn { width: 38px; height: 38px; border-radius: 12px; color: var(--mod, var(--poso-600));
+            background: color-mix(in srgb, var(--mod, var(--poso-600)) 10%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mod, var(--poso-600)) 28%, transparent); }
+.icon-btn:hover { background: color-mix(in srgb, var(--mod, var(--poso-600)) 18%, var(--card)); }
 .icon-btn svg, .icon-btn .ic { width: 19px; height: 19px; }
 /* The page's add button: labelled in the header on a computer, round + on a phone. */
 .mod-add-btn { display: none; }
@@ -904,7 +904,7 @@ body { font-size: 15px; }
 .um-head span { font-size: 12.5px; color: var(--ink-faint); word-break: break-all; }
 .um-item { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 0; border-radius: 9px; background: none;
            font: inherit; font-size: 14px; font-weight: 600; color: var(--ink); text-align: left; cursor: pointer; }
-.um-item svg { width: 18px; height: 18px; color: #2549e0; }
+.um-item svg { width: 18px; height: 18px; color: var(--poso-600); }
 .um-item:hover { background: var(--poso-50, #eef4ff); }
 .um-item.out, .um-item.out svg { color: #e11d48; }
 .um-item.out:hover { background: #fff1f2; }
@@ -920,7 +920,6 @@ body { font-size: 15px; }
 .bold-home .hs-card::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
   background:
     linear-gradient(155deg, rgba(255, 255, 255, .34) 0%, rgba(255, 255, 255, .10) 34%, rgba(255, 255, 255, 0) 35%),
-    radial-gradient(circle at 1px 1px, rgba(255, 255, 255, .22) 1px, transparent 1.6px) 0 0 / 14px 14px,
     linear-gradient(180deg, rgba(255, 255, 255, 0) 55%, rgba(0, 0, 0, .14)); }
 .bold-home .hs-card::after { content: ''; position: absolute; z-index: -1; pointer-events: none;
   width: 120px; height: 120px; right: -48px; top: -58px; border-radius: 50%;
@@ -936,6 +935,43 @@ body { font-size: 15px; }
 .bold-home .hs-card:hover .hs-wm { transform: rotate(-4deg) scale(1.06); transition: transform .25s ease; }
 .bold-home .hs-card .hs-l, .bold-home .hs-card .hs-v, .bold-home .hs-card .hs-n, .bold-home .hs-card .hs-bar { position: relative; }
 .bold-home .hs-card .hs-v { text-shadow: 0 1px 2px rgba(0, 0, 0, .18); }
+
+/* ====================================== Coloured top bar / side menu
+   Settings -> Appearance -> Top bar / Side menu: Colour fills them with the
+   theme colour (POSO's title bar); White keeps them plain. */
+html[data-topbar='colour'] .appbar { background: var(--poso-bar); border-bottom: 0; box-shadow: 0 4px 12px color-mix(in srgb, var(--poso-800) 25%, transparent); backdrop-filter: none; }
+html[data-topbar='colour'] .ab-search { background: rgba(255, 255, 255, .16); border-color: rgba(255, 255, 255, .28); color: rgba(255, 255, 255, .85); }
+html[data-topbar='colour'] .ab-search:hover { background: rgba(255, 255, 255, .24); }
+html[data-topbar='colour'] .appbar .bell, html[data-topbar='colour'] .ab-user {
+  background: rgba(255, 255, 255, .14); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .28); color: #fff; }
+html[data-topbar='colour'] .ab-user svg { color: rgba(255, 255, 255, .85); }
+html[data-topbar='colour'] .appbar .bell:hover, html[data-topbar='colour'] .appbar .bell.open,
+html[data-topbar='colour'] .ab-user:hover, html[data-topbar='colour'] .ab-user.open { background: rgba(255, 255, 255, .24); color: #fff; }
+html[data-topbar='colour'] .ab-av { background: #fff; color: var(--poso-600); }
+html[data-topbar='colour'] .bell-badge { box-shadow: 0 0 0 2px var(--poso-600); }
+
+html[data-sidebar='colour'] .sidebar { background: linear-gradient(180deg, var(--poso-800), color-mix(in srgb, var(--poso-800) 70%, var(--poso-600))); box-shadow: none; }
+html[data-sidebar='colour'] .sb-brand { color: #fff; }
+html[data-sidebar='colour'] .sb-brand img { background: #fff; border-radius: 9px; padding: 2px; }
+html[data-sidebar='colour'] .sb-label { color: rgba(255, 255, 255, .55); }
+html[data-sidebar='colour'] .sb-label::after { background: rgba(255, 255, 255, .16); }
+html[data-sidebar='colour'] .snav-row { border-bottom-color: rgba(255, 255, 255, .10); }
+html[data-sidebar='colour'] .snav { color: rgba(255, 255, 255, .88); }
+html[data-sidebar='colour'] .snav-ic { color: color-mix(in srgb, var(--nc) 45%, #fff); }
+html[data-sidebar='colour'] .snav:hover { background: rgba(255, 255, 255, .10); color: #fff; }
+html[data-sidebar='colour'] .snav.on, html[data-sidebar='colour'] .snav.on:hover { background: #fff; color: var(--poso-800); box-shadow: 0 4px 12px rgba(0, 0, 0, .2); }
+html[data-sidebar='colour'] .snav.on .snav-ic { color: var(--poso-600); }
+
+/* Settings: theme colour swatches. */
+.acc-title { font-size: 14px; font-weight: 700; margin-bottom: 10px; }
+.acc-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+.acc-sw { position: relative; height: 54px; border: 0; border-radius: 12px; cursor: pointer; display: flex; align-items: flex-end; padding: 6px 8px;
+          box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35); }
+.acc-sw span { color: #fff; font-size: 12.5px; font-weight: 700; text-shadow: 0 1px 2px rgba(0, 0, 0, .3); }
+.acc-sw.on { box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--poso-600); }
+.acc-sw.on::after { content: '✓'; position: absolute; top: 5px; right: 8px; color: #fff; font-weight: 800; }
+.acc-rows { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.acc-row { display: flex; align-items: center; justify-content: space-between; font-size: 14px; font-weight: 600; }
 
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,

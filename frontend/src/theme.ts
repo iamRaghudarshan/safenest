@@ -22,3 +22,47 @@ export function applyTheme(t: Theme) {
   if (t === 'system') root.removeAttribute('data-theme')
   else root.setAttribute('data-theme', t)
 }
+
+// ---- Colour theme: one accent drives the top bar, page and card headers,
+// table headers, the open menu item and the buttons, so they always match.
+export type Accent = 'blue' | 'indigo' | 'teal' | 'green' | 'orange' | 'pink' | 'purple' | 'slate'
+export type BarStyle = 'white' | 'colour'
+
+/** [deep, main, light] for each accent — the three shades every header uses. */
+export const ACCENTS: Record<Accent, { label: string; shades: [string, string, string] }> = {
+  blue: { label: 'Blue', shades: ['#1e359a', '#2549e0', '#3b66f5'] },
+  indigo: { label: 'Indigo', shades: ['#312e81', '#4f46e5', '#6366f1'] },
+  teal: { label: 'Teal', shades: ['#134e4a', '#0d9488', '#14b8a6'] },
+  green: { label: 'Green', shades: ['#14532d', '#16a34a', '#22c55e'] },
+  orange: { label: 'Orange', shades: ['#9a3412', '#ea580c', '#f97316'] },
+  pink: { label: 'Pink', shades: ['#831843', '#db2777', '#ec4899'] },
+  purple: { label: 'Purple', shades: ['#4c1d95', '#7c3aed', '#8b5cf6'] },
+  slate: { label: 'Slate', shades: ['#0f172a', '#334155', '#64748b'] },
+}
+const ACCENT_KEY = 'finmate.accent'
+const TOPBAR_KEY = 'finmate.topbar'
+const SIDEBAR_KEY = 'finmate.sidebar'
+
+export function getAccent(): Accent {
+  const a = localStorage.getItem(ACCENT_KEY) as Accent | null
+  return a && a in ACCENTS ? a : 'blue'
+}
+export function applyAccent(a: Accent) {
+  localStorage.setItem(ACCENT_KEY, a)
+  const [deep, main, light] = ACCENTS[a].shades
+  const s = document.documentElement.style
+  s.setProperty('--poso-800', deep)
+  s.setProperty('--poso-600', main)
+  s.setProperty('--poso-500', light)
+  s.setProperty('--brand', main)
+  s.setProperty('--brand-2', light)
+}
+
+export function getTopBar(): BarStyle { return localStorage.getItem(TOPBAR_KEY) === 'colour' ? 'colour' : 'white' }
+export function getSideBar(): BarStyle { return localStorage.getItem(SIDEBAR_KEY) === 'colour' ? 'colour' : 'white' }
+export function applyBars(top: BarStyle, side: BarStyle) {
+  localStorage.setItem(TOPBAR_KEY, top)
+  localStorage.setItem(SIDEBAR_KEY, side)
+  document.documentElement.setAttribute('data-topbar', top)
+  document.documentElement.setAttribute('data-sidebar', side)
+}

@@ -6,7 +6,7 @@ import { useNav } from '../nav'
 import { useToast } from '../toast'
 import { TopBar, Segment, Sheet, Field } from '../ui'
 import { IcLogout, IcLock } from '../icons'
-import { getTheme, applyTheme, type Theme } from '../theme'
+import { getTheme, applyTheme, type Theme, ACCENTS, getAccent, applyAccent, getTopBar, getSideBar, applyBars, type Accent, type BarStyle } from '../theme'
 import { fmtDateTime, fmtTime } from '../format'
 import { SettingsGroup, SettingsRow, SettingsBlock, SettingsDisclosure } from '../settings'
 import { appName, brand as brandStore, useBranding, type Branding } from '../branding'
@@ -35,6 +35,11 @@ export default function Profile() {
   const brand = useBranding()
 
   function changeTheme(t: Theme) { setTheme(t); applyTheme(t) }
+  const [accent, setAccent] = useState<Accent>(getAccent())
+  const [topBar, setTopBar] = useState<BarStyle>(getTopBar())
+  const [sideBar, setSideBar] = useState<BarStyle>(getSideBar())
+  function pickAccent(a: Accent) { setAccent(a); applyAccent(a) }
+  function pickBars(top: BarStyle, side: BarStyle) { setTopBar(top); setSideBar(side); applyBars(top, side) }
 
   return (
     <div className="screen">
@@ -89,6 +94,35 @@ export default function Profile() {
         <SettingsBlock>
           <Segment value={theme} onChange={changeTheme}
             options={[{ value: 'light', label: '☀️ Light' }, { value: 'dark', label: '🌙 Dark' }, { value: 'system', label: '⚙️ Auto' }]} />
+        </SettingsBlock>
+        {/* One colour drives the top bar, page and card headers, table headers,
+            the open menu item and the buttons, so they always match. Saved on
+            this device. */}
+        <SettingsBlock>
+          <div className="acc-title">Theme colour</div>
+          <div className="acc-swatches" role="radiogroup" aria-label="Theme colour">
+            {(Object.keys(ACCENTS) as Accent[]).map((k) => (
+              <button key={k} role="radio" aria-checked={accent === k} title={ACCENTS[k].label}
+                className={`acc-sw${accent === k ? ' on' : ''}`} onClick={() => pickAccent(k)}
+                style={{ background: `linear-gradient(135deg, ${ACCENTS[k].shades[0]}, ${ACCENTS[k].shades[2]})` }}>
+                <span>{ACCENTS[k].label}</span>
+              </button>
+            ))}
+          </div>
+          <div className="acc-rows">
+            <div className="acc-row"><span>Top bar</span>
+              <div className="seg2">
+                <button className={topBar === 'white' ? 'on' : ''} onClick={() => pickBars('white', sideBar)}>White</button>
+                <button className={topBar === 'colour' ? 'on' : ''} onClick={() => pickBars('colour', sideBar)}>Colour</button>
+              </div>
+            </div>
+            <div className="acc-row"><span>Side menu</span>
+              <div className="seg2">
+                <button className={sideBar === 'white' ? 'on' : ''} onClick={() => pickBars(topBar, 'white')}>White</button>
+                <button className={sideBar === 'colour' ? 'on' : ''} onClick={() => pickBars(topBar, 'colour')}>Colour</button>
+              </div>
+            </div>
+          </div>
         </SettingsBlock>
         {/* Was a group of its own called "Customization", holding one row. A
             heading over a single item is noise; both of these are "how the app
