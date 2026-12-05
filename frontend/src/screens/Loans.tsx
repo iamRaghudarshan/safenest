@@ -28,7 +28,12 @@ export default function Loans() {
   async function pay(id: number) { await api(`/api/loans/${id}/pay`, { method: 'POST', body: {} }); reload(); toast('EMI marked paid ✓') }
 
   return (
-    <ModuleScreen mod="loans" sub="Unpaid EMIs first" loading={loading} empty={items.length === 0} onAdd={() => setEdit('new')} error={error} onRetry={reload} onRefresh={refresh}>
+    <ModuleScreen mod="loans" sub="Unpaid EMIs first" grid
+      stats={[
+        { label: 'Outstanding', value: money(items.filter((l) => l.status !== 'closed').reduce((a, l) => a + Number(l.outstanding || 0), 0), true) },
+        { label: 'EMI a month', value: money(items.filter((l) => l.status !== 'closed').reduce((a, l) => a + Number(l.emi || 0), 0), true) },
+        { label: 'Unpaid', value: `${items.filter((l) => l.status !== 'closed' && !l.paid_this_month).length} this month`, tone: items.some((l) => l.status !== 'closed' && !l.paid_this_month) ? 'warn' : 'good' },
+      ]} loading={loading} empty={items.length === 0} onAdd={() => setEdit('new')} error={error} onRetry={reload} onRefresh={refresh}>
       {items.map((l) => {
         const dl = dueLabel(l.days_until ?? null)
         const pct = l.principal ? Math.max(0, Math.min(100, Math.round((l.principal - l.outstanding) / l.principal * 100))) : 0

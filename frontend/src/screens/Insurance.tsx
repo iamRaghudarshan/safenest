@@ -24,7 +24,15 @@ export default function Insurance() {
   async function del(id: number) { await remove(id); toast('Policy removed'); setEdit(null) }
 
   return (
-    <ModuleScreen mod="insurance" sub={`${items.length} policies`} loading={loading} empty={items.length === 0} onAdd={() => setEdit('new')} error={error} onRetry={reload} onRefresh={refresh}>
+    <ModuleScreen mod="insurance" sub={`${items.length} policies`} grid
+      stats={[
+        { label: 'Policies', value: String(items.length) },
+        { label: 'Premium a year', value: money(items.reduce((a, p) => {
+          const f = (p.frequency || '').toLowerCase()
+          return a + Number(p.premium || 0) * (f.startsWith('month') ? 12 : f.startsWith('quarter') ? 4 : f.startsWith('half') ? 2 : 1)
+        }, 0), true) },
+        { label: 'Total cover', value: money(items.reduce((a, p) => a + Number(p.sum_assured || 0), 0), true) },
+      ]} loading={loading} empty={items.length === 0} onAdd={() => setEdit('new')} error={error} onRetry={reload} onRefresh={refresh}>
       {items.map((p) => {
         const days = p.renewal_date ? Math.ceil((+new Date(p.renewal_date) - +new Date()) / 864e5) : null
         const dl = dueLabel(days)

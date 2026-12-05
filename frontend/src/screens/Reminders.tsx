@@ -43,7 +43,12 @@ export default function Reminders() {
   pending.forEach((r) => { const k = r.module_ref || 'general'; (groups[k] ||= []).push(r) })
 
   return (
-    <ModuleScreen mod="reminders" sub={`${pending.length} pending`} loading={loading} empty={items.length === 0} onAdd={() => setOpen(true)} error={error} onRetry={reload} onRefresh={refresh}>
+    <ModuleScreen mod="reminders" sub="Due soonest first"
+      stats={[
+        { label: 'Pending', value: String(pending.length) },
+        { label: 'Overdue', value: String(pending.filter((r) => r.days != null && r.days < 0).length), tone: pending.some((r) => r.days != null && r.days < 0) ? 'warn' : 'good' },
+        { label: 'Done', value: String(items.length - pending.length) },
+      ]} loading={loading} empty={items.length === 0} onAdd={() => setOpen(true)} error={error} onRetry={reload} onRefresh={refresh}>
       {pending.length > 0 && (
         <div className="card" style={{ display: 'flex', alignItems: 'center', padding: 16 }}>
           <div style={{ flex: 1 }}>

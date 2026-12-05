@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react'
 import { useNav } from '../nav'
 import { useAuth } from '../auth'
 import { MODULES } from '../modules'
-import { TopBar, Empty, ActionIcon, ActIc } from '../ui'
+import { Empty, ActionIcon, ActIc } from '../ui'
 import { PullToRefresh } from '../PullToRefresh'
 import { IcEdit, IcTrash } from '../icons'
 import type { ModuleKey } from '../types'
@@ -64,10 +64,17 @@ function LoadError({ message, onRetry }: { message: string; onRetry?: () => void
   )
 }
 
-export function ModuleScreen({ mod, sub, loading, empty, error, onRetry, children, onAdd, onRefresh, headerRight }: {
+/** A figure shown in a module's banner: "Outstanding ₹12.5L". */
+export type BandStat = { label: string; value: ReactNode; hint?: string; tone?: 'good' | 'warn' }
+
+export function ModuleScreen({ mod, sub, loading, empty, error, onRetry, children, onAdd, onRefresh, headerRight, stats, grid }: {
   mod: ModuleKey; sub?: string; loading?: boolean; empty?: boolean
   error?: string; onRetry?: () => void
   children: ReactNode; onAdd?: () => void; onRefresh?: () => Promise<unknown> | void; headerRight?: ReactNode
+  /** Up to three figures in the banner. */
+  stats?: BandStat[]
+  /** Lay the items out as a grid of cards on a computer (loans, cards, policies). */
+  grid?: boolean
 }) {
   const { back, canBack } = useNav()
   const { can } = useAuth()
@@ -82,7 +89,7 @@ export function ModuleScreen({ mod, sub, loading, empty, error, onRetry, childre
     ? <Skeleton />
     : (
       <>
-        <div className="list">{children}</div>
+        <div className={`list${grid ? ' mod-grid' : ''}`}>{children}</div>
         {/* After the list, so a screen's own header content (e.g. the Expenses
             month summary) still sits above the "nothing here yet" message.
             A load failure takes priority over "empty" — see LoadError. */}
@@ -94,22 +101,30 @@ export function ModuleScreen({ mod, sub, loading, empty, error, onRetry, childre
 
   return (
     // --mod carries the module's colour to its title chip and + button.
-    <div className="screen mod-screen" style={{ '--mod': m.color } as React.CSSProperties}>
-      <TopBar title={m.label} sub={sub} onBack={canBack ? back : undefined}
-        icon={<m.Icon />}
-        right={(headerRight || (onAdd && canCreate)) ? (
-          <>
-            {headerRight}
-            {/* On a computer the add action is a labelled button in the header;
-                the round + in the corner stays for phones (CSS swaps them). */}
-            {onAdd && canCreate && (
-              <button className="btn sm mod-add-btn" onClick={onAdd}>
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-                {m.addLabel}
-              </button>
-            )}
-          </>
-        ) : undefined} />
+    <div className="screen mod-screen mod-banded" style={{ '--mod': m.color } as React.CSSProperties}>
+      {/* The module banner, as on Files, Media and Expenses: name, the figures
+          that matter for this module, and the add button. */}
+      <section className="files-band mod-band">
+        {canBack && <button className="fb-back" onClick={back} aria-label="Back">‹</button>}
+        <div className="fb-title">
+          <span className="fb-ic"><m.Icon /></span>
+          <div><h1>{m.label}</h1>{sub && <span>{sub}</span>}</div>
+        </div>
+        <div className="exp-stats mod-stats">
+          {(stats || []).filter(Boolean).slice(0, 3).map((st) => (
+            <div key={st.label} className={st.tone ? `t-${st.tone}` : undefined} title={st.hint}>
+              <span>{st.label}</span><b>{st.value}</b>
+            </div>
+          ))}
+        </div>
+        {headerRight}
+        {onAdd && canCreate && (
+          <button className="fb-new" onClick={onAdd}>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            {m.addLabel}
+          </button>
+        )}
+      </section>
       {/* FAB stays outside PullToRefresh so its transform doesn't move the fixed button */}
       {onRefresh ? <PullToRefresh onRefresh={onRefresh}>{body}</PullToRefresh> : body}
       {onAdd && canCreate && <button className="fab" onClick={onAdd} aria-label={m.addLabel}>+</button>}

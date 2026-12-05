@@ -48,7 +48,11 @@ export default function Habits() {
   const activeToday = items.filter((h) => h.active_today).length
 
   return (
-    <ModuleScreen mod="habits" sub={`${doneToday}/${activeToday} done today`} loading={loading}
+    <ModuleScreen mod="habits" sub="Keep the streak going"
+      stats={[
+        { label: 'Today', value: `${doneToday}/${activeToday} done`, tone: activeToday > 0 && doneToday === activeToday ? 'good' : undefined },
+        { label: 'Habits', value: String(items.length) },
+      ]} loading={loading}
       empty={items.length === 0} onAdd={() => { setEditing(null); setOpen(true) }}
       error={error} onRetry={reload} onRefresh={refresh}>
       {items.length > 0 && (

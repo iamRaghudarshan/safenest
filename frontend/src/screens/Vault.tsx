@@ -36,7 +36,11 @@ export default function Vault() {
   async function del(id: number) { await remove(id); toast('Deleted'); setEdit(null) }
 
   return (
-    <ModuleScreen mod="vault" sub={`${items.length} items · AES-256 encrypted`} loading={loading} empty={items.length === 0} onAdd={() => setEdit('new')} error={error} onRetry={reload} onRefresh={refresh}>
+    <ModuleScreen mod="vault" sub="AES-256 encrypted" grid
+      stats={[
+        { label: 'Items', value: String(items.length) },
+        { label: 'With password', value: String(items.filter((v) => v.has_password).length) },
+      ]} loading={loading} empty={items.length === 0} onAdd={() => setEdit('new')} error={error} onRetry={reload} onRefresh={refresh}>
       {items.map((v) => {
         const col = colorFor(v.category)
         const letter = (v.title || '?').trim().charAt(0).toUpperCase()

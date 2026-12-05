@@ -96,7 +96,13 @@ export default function Cards() {
   async function pay(id: number) { await api(`/api/cards/${id}/pay`, { method: 'POST', body: {} }); reload(); toast('Marked paid ✓') }
 
   return (
-    <ModuleScreen mod="cards" sub="Unpaid bills first" loading={loading} empty={items.length === 0} onAdd={() => setEdit('new')} error={error} onRetry={reload} onRefresh={refresh}>
+    <ModuleScreen mod="cards" sub="Unpaid bills first" grid
+      stats={[
+        { label: 'Cards', value: String(items.length) },
+        { label: 'Total limit', value: money(items.reduce((a, c) => a + Number(c.credit_limit || 0), 0), true) },
+        { label: 'Due in 7 days', value: String(items.filter((c) => !c.paid_this_month && c.days_until != null && c.days_until <= 7).length),
+          tone: items.some((c) => !c.paid_this_month && c.days_until != null && c.days_until <= 7) ? 'warn' : 'good' },
+      ]} loading={loading} empty={items.length === 0} onAdd={() => setEdit('new')} error={error} onRetry={reload} onRefresh={refresh}>
       {items.map((c) => (
         <CardFace key={c.id} card={c} onEdit={() => setEdit(c)} onPay={() => pay(c.id)} />
       ))}

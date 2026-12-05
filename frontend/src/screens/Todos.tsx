@@ -35,7 +35,12 @@ export default function Todos() {
   const pendingSorted = [...pending].sort((a, b) => (rank[a.priority] ?? 1) - (rank[b.priority] ?? 1))
 
   return (
-    <ModuleScreen mod="todo" sub={`${pending.length} to do`} loading={loading} empty={items.length === 0} onAdd={() => setOpen(true)} error={error} onRetry={reload} onRefresh={refresh}>
+    <ModuleScreen mod="todo" sub="High priority first"
+      stats={[
+        { label: 'To do', value: String(pending.length) },
+        { label: 'High priority', value: String(pending.filter((t) => t.priority === 'high').length), tone: pending.some((t) => t.priority === 'high') ? 'warn' : undefined },
+        { label: 'Done', value: String(items.length - pending.length) },
+      ]} loading={loading} empty={items.length === 0} onAdd={() => setOpen(true)} error={error} onRetry={reload} onRefresh={refresh}>
       {items.length > 0 && (
         <div className="card" style={{ display: 'flex', alignItems: 'center', padding: 16 }}>
           <div style={{ flex: 1 }}>

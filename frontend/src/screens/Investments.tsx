@@ -26,7 +26,13 @@ export default function Investments() {
   async function del(id: number) { await remove(id); toast('Investment removed'); setEdit(null) }
 
   return (
-    <ModuleScreen mod="investments" sub={`Portfolio ${money(totalVal, true)}`} loading={loading} empty={items.length === 0} onAdd={() => setEdit('new')} error={error} onRetry={reload} onRefresh={refresh}>
+    <ModuleScreen mod="investments" sub={`${items.length} holdings`} grid
+      stats={[
+        { label: 'Invested', value: money(totalCost, true) },
+        { label: 'Value now', value: money(totalVal, true) },
+        { label: 'Gain', value: `${totalVal >= totalCost ? '+' : '−'}${money(Math.abs(totalVal - totalCost), true)}${totalCost ? ` · ${((totalVal - totalCost) / totalCost * 100).toFixed(1)}%` : ''}`,
+          tone: totalVal >= totalCost ? 'good' : 'warn' },
+      ]} loading={loading} empty={items.length === 0} onAdd={() => setEdit('new')} error={error} onRetry={reload} onRefresh={refresh}>
       {items.length > 0 && (
         <div className="card" style={{ background: 'linear-gradient(135deg,#059669,#10b981)', color: '#fff', marginBottom: 4 }}>
           <div style={{ fontSize: 13, opacity: 0.9 }}>Current value</div>

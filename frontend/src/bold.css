@@ -1398,6 +1398,42 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
   .exp-pop-date { grid-template-columns: minmax(0, 1fr); }
 }
 
+
+/* ================================================= Module pages: banner + card grid */
+/* Loans, Cards, Insurance, Investments, Vault, Reminders, To-Do and Habits all
+   open with a banner in their own colour, carrying their key figures, the way
+   Expenses, Files and Media do. Money items sit in a grid of cards on a computer. */
+.screen .mod-band { --fb1: color-mix(in srgb, var(--mod) 78%, #000); --fb2: var(--mod); --fb3: color-mix(in srgb, var(--mod) 62%, #fff);
+  --fbt: color-mix(in srgb, var(--mod) 85%, #000); }
+.mod-band .fb-new:hover { background: color-mix(in srgb, var(--mod) 8%, #fff); }
+.mod-band .fb-title { flex: 0 1 auto; }
+.mod-stats:empty { display: block; }
+.mod-stats div.t-warn em, .mod-stats div.t-good em { display: none; }
+.mod-stats div.t-warn { background: rgba(255, 237, 213, .22); box-shadow: inset 0 0 0 1px rgba(254, 215, 170, .7); }
+.mod-stats div.t-warn b::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: #fde047; vertical-align: 2px; }
+.mod-stats div.t-good b::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: #86efac; vertical-align: 2px; }
+@media (min-width: 1024px) {
+  .mod-banded .fab { display: none; }
+  .mod-grid { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px !important; align-items: start; }
+  .mod-grid > * { margin: 0 !important; }
+}
+
+/* Money cards: a soft wash of the module colour across the top, a lift on hover. */
+.mod-banded .mcard { position: relative; overflow: hidden; border-radius: 16px; border: 1px solid color-mix(in srgb, var(--mod) 16%, #e5e9f2);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--mod) 9%, #fff) 0, #fff 92px); transition: transform .12s, box-shadow .12s; }
+.mod-banded .mcard:hover { transform: translateY(-2px); box-shadow: 0 14px 30px -18px color-mix(in srgb, var(--mod) 70%, transparent); }
+.mod-banded .mcard::after { content: ''; position: absolute; right: -36px; top: -46px; width: 120px; height: 120px; border-radius: 50%;
+  background: color-mix(in srgb, var(--mod) 10%, transparent); pointer-events: none; }
+.mod-banded .mcard-ic { box-shadow: 0 6px 14px -6px color-mix(in srgb, var(--mod) 80%, transparent); }
+.mod-banded .mcard-big { color: color-mix(in srgb, var(--mod) 70%, #0f172a); }
+.mod-banded .progress { height: 8px; border-radius: 999px; background: color-mix(in srgb, var(--mod) 12%, #f1f5f9); }
+.mod-banded .progress i { border-radius: 999px; background: linear-gradient(90deg, color-mix(in srgb, var(--mod) 70%, #fff), var(--mod)) !important; }
+.mod-banded .mod-empty-btn, .mod-banded .empty .btn:not(.ghost) { background: var(--mod); box-shadow: 0 8px 18px -8px color-mix(in srgb, var(--mod) 70%, transparent); }
+.mod-banded .paybtn { background: var(--mod); color: #fff; border: 0; border-radius: 10px; }
+.mod-banded .vcard, .mod-banded .task { border-radius: 14px; }
+.mod-banded .task { border: 1px solid color-mix(in srgb, var(--mod) 14%, #eef2f7); }
+.mod-banded .task:hover { border-color: color-mix(in srgb, var(--mod) 35%, #e5e9f2); }
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the
