@@ -1715,6 +1715,40 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
 .ptl-head.g-month .ptl-head-count { color: #6d28d9; background: #f5f3ff; }
 .ptl-head.g-year .ptl-head-count { color: #c2410c; background: #fff7ed; }
 
+
+/* ================================================= Media: one-line toolbar, coloured date bars */
+@media (min-width: 1024px) {
+  .media-screen .fb-chips { flex-wrap: nowrap; }
+  .media-screen .fb-chip-row { flex: 1 1 auto; }
+  .media-screen .fb-chips .ph-tools { flex: none; flex-wrap: nowrap; margin-left: auto; }
+}
+/* The "Photos not read yet" pill, sitting in the blue banner. */
+.files-band .band-idx .card.pidx { margin: 0; height: 36px; padding: 0 5px 0 10px; display: flex; align-items: center; border-radius: 10px;
+  background: rgba(255, 255, 255, .16); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .4); }
+.files-band .band-idx .pidx-top { display: flex; align-items: center; gap: 8px; }
+.files-band .band-idx .pidx-title { font-size: 13px; font-weight: 700; color: #fff; white-space: nowrap; }
+.files-band .band-idx .pidx-sub, .files-band .band-idx .pidx-foot { display: none; }
+.files-band .band-idx .pidx .btn { height: 26px; min-height: 26px; padding: 0 10px; font-size: 12.5px; border-radius: 8px; background: #fff; color: #4338ca; }
+.files-band .band-idx .pidx-bar { width: 60px; margin-left: 6px; }
+@media (max-width: 1023px) { .files-band .band-idx { display: none; } }
+
+/* Every day / month / year heading is a coloured bar. */
+.ptl-head { --gc: #2563eb; padding: 0 8px 0 10px; border-radius: 12px; gap: 10px; color: #fff;
+  background: linear-gradient(100deg, color-mix(in srgb, var(--gc) 85%, #000) 0%, var(--gc) 50%, color-mix(in srgb, var(--gc) 55%, #fff) 100%);
+  box-shadow: 0 6px 14px -10px var(--gc); }
+.ptl-head.g-month { --gc: #7c3aed; }
+.ptl-head.g-year { --gc: #ea580c; }
+.ptl-head .ptl-head-label, .ptl-head.g-month .ptl-head-label, .ptl-head.g-year .ptl-head-label { color: #fff; }
+.ptl-head .ptl-head-label::before { display: none; }
+.ptl-head-label small { color: rgba(255, 255, 255, .88); display: inline; margin-left: 10px; }
+.ptl-head .ptl-head-count, .ptl-head.g-month .ptl-head-count, .ptl-head.g-year .ptl-head-count {
+  color: color-mix(in srgb, var(--gc) 85%, #000); background: #fff; font-weight: 800; }
+.ptl-head .ptl-check.head { border-color: rgba(255, 255, 255, .85); background: rgba(255, 255, 255, .15); color: #fff; }
+.ptl-head .ptl-check.head.on { background: #fff; border-color: #fff; color: var(--gc); }
+.ptl-head .ptl-selall { opacity: 1; color: color-mix(in srgb, var(--gc) 85%, #000); background: #fff; box-shadow: none; }
+.ptl-head .ptl-selall:hover { background: color-mix(in srgb, var(--gc) 8%, #fff); }
+.ptl-head .ptl-selall.on { color: #fff; background: rgba(255, 255, 255, .22); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .7); }
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the

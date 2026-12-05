@@ -354,6 +354,8 @@ export default function Gallery() {
   const shown = photos // server already filters favourites when the ★ tab is active
   const headerRight = (
     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+      {/* "Photos not read yet" lives up here, so the toolbar below stays one line. */}
+      {(tab === 'all' || tab === 'fav' || tab === 'archive') && <span className="ph-idx band-idx"><PhotoIndexCard onStatus={setIndex} /></span>}
       {/* Order, as on Files: bin, ⋯, then the main action last. */}
       <button className="fb-btn" onClick={() => setTrashOpen(true)}>{ActIc.bin} Bin</button>
       {canEdit && <MoreMenu label="More photo tools" items={[
@@ -567,7 +569,6 @@ export default function Gallery() {
         </div>
         {searchable && (
           <div className="doc-tools ph-tools">
-            <span className="ph-idx"><PhotoIndexCard onStatus={setIndex} /></span>
             {index?.models.clip && (
               <Dropdown tone="#7c3aed" label={smart ? 'What’s in it' : 'Names & tags'}>
                 {(close) => <>

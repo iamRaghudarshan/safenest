@@ -122,13 +122,13 @@ function layout(photos: Photo[], width: number, target: number, group: TimelineG
   let y = 0
   for (const g of groups) {
     // Month and year headings are a size up: they head far more photos.
-    const headH = group === 'day' ? 44 : 56
+    const headH = group === 'day' ? 42 : 54
     out.push({
       kind: 'head', label: groupLabel(g.day, group), day: g.day,
       ids: g.items.map((p) => p.id), y, h: headH, key: `h:${g.day}`,
       sub: group === 'day' ? undefined : mixLabel(g.items),
     })
-    y += headH
+    y += headH + 8   // the heading is a coloured bar; leave a gap under it
 
     let cur: { p: Photo; aspect: number }[] = []
     let sum = 0
@@ -253,8 +253,12 @@ export function PhotoTimeline({ photos, onOpen, selected, onToggle, onSelectDay,
               const dur = durationLabel(p.duration_ms)
               const on = !!selected?.has(p.id)
               return (
+                // Width as a share of the row, not a pixel count: if the page
+                // width moved after the last measure (a scrollbar appearing,
+                // the toolbar re-wrapping), a full row still ends exactly at
+                // the edge, in line with the coloured date bar above it.
                 <div className={`ptl-tile${on ? ' sel' : ''}`} key={p.id}
-                  style={{ width: t.w, height: b.h }}>
+                  style={{ width: `calc((100% - ${GAP * (b.items.length - 1)}px) * ${t.w / Math.max(1, width - GAP * (b.items.length - 1))})`, height: b.h }}>
                   <button className="ptl-hit"
                     onClick={() => (selecting && onToggle ? onToggle(p) : onOpen(p))}
                     aria-label={p.caption || (isVideo ? 'Video' : 'Photo')}>
