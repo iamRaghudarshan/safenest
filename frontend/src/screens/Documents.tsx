@@ -88,8 +88,23 @@ function useAuthedBlob(url?: string | null) {
 }
 
 function AuthImg({ src, className }: { src?: string | null; className?: string }) {
-  const obj = useAuthedBlob(src)
-  if (!obj) return <div className={`${className || ''} doc-imgload`}><span className="spinner sm" /></div>
+  // Fetched only once the tile is near the screen. These are JS fetches, not
+  // <img loading="lazy">, so a folder of 500 documents used to fire 500 thumbnail
+  // requests (and hold 500 blobs) the moment it opened.
+  const box = useRef<HTMLDivElement>(null)
+  const [near, setNear] = useState(false)
+  useEffect(() => {
+    if (near) return
+    const el = box.current
+    if (!el || typeof IntersectionObserver === 'undefined') { setNear(true); return }
+    const io = new IntersectionObserver((es) => {
+      if (es.some((e) => e.isIntersecting)) { setNear(true); io.disconnect() }
+    }, { rootMargin: '400px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [near])
+  const obj = useAuthedBlob(near ? src : null)
+  if (!obj) return <div ref={box} className={`${className || ''} doc-imgload`}><span className="spinner sm" /></div>
   return <img src={obj} className={className} />
 }
 
@@ -170,8 +185,14 @@ export default function Documents() {
       .catch(() => {})
   }, [])
 
+  // Only the newest request may write: opening folders quickly or typing a
+  // search otherwise let a slower earlier reply land last and show the wrong
+  // folder's contents under the new folder's name.
+  const loadSeq = useRef(0)
   const load = useCallback(async (silent = false) => {
-    if (!silent) setData(null)
+    const mine = ++loadSeq.current
+    const put = (v: DocumentsData | null) => { if (mine === loadSeq.current) setData(v) }
+    if (!silent) put(null)
     try {
       const params = new URLSearchParams()
       if (cat) params.set('category', cat)
@@ -196,14 +217,14 @@ export default function Documents() {
         const seen = new Set<number>()
         const items = [...(r.changed || []), ...(r.added || [])]
           .filter((x) => (seen.has(x.id) ? false : (seen.add(x.id), true)))
-        setData({ items, folders: [], path: [], total: items.length,
-                  counts: {}, trashed: 0 })
+        put({ items, folders: [], path: [], total: items.length,
+              counts: {}, trashed: 0 })
         return
       }
       if (!searching) params.set('folder', String(folderId))
       const d = await api<DocumentsData>(`/api/documents?${params}`)
-      setData(d)
-    } catch { setData({ items: [], total: 0, counts: {}, trashed: 0 }) }
+      put(d)
+    } catch { put({ items: [], total: 0, counts: {}, trashed: 0 }) }
   }, [cat, q, folderId, recent, starred, ftype, since, until, sort])
   useEffect(() => { load() }, [load])
 
@@ -1145,14 +1166,22 @@ function DocViewer({ d, canEdit, onClose, onFav, onDelete, onEdit, onChanged }: 
     try {
       const r = await fetch(d.file_url, { headers: { Authorization: `Bearer ${tokenStore.get()}` } })
       if (!r.ok) throw new Error()
-      const url = URL.createObjectURL(await r.blob())
+      const raw = await r.blob()
+      // A blob: URL opened in a tab runs as THIS origin. The server only serves
+      // images and PDFs inline today, but the tab must not depend on that: any
+      // type outside the inert list is re-labelled so an uploaded .html/.svg
+      // can never execute here with the signed-in user's token in reach.
+      const inert = /^(image\/(jpeg|png|webp|gif|bmp|heic|heif)|application\/pdf|text\/plain|audio\/|video\/)/i
+      const blob = download || inert.test(raw.type) ? raw
+        : new Blob([raw], { type: 'application/octet-stream' })
+      const url = URL.createObjectURL(blob)
       if (download) {
         const a = document.createElement('a')
         a.href = url; a.download = `${d.title}.${d.ext}`
         document.body.appendChild(a); a.click(); a.remove()
         toast('Saved to your device')
       } else {
-        window.open(url, '_blank')
+        window.open(url, '_blank', 'noopener')
       }
       setTimeout(() => URL.revokeObjectURL(url), 60000)
     } catch { toast('Could not open file') }

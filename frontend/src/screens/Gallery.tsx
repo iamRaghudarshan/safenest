@@ -132,9 +132,14 @@ export default function Gallery() {
 
   // Paginated fetch. reset=true starts a fresh page 0 (used on mount, tab switch,
   // pull-to-refresh); reset=false appends the next page for infinite scroll.
+  // A reset must never be skipped and a superseded reply must never land. It
+  // used to be `if (busy) return` for both, so changing the tab or the search
+  // while a page was still loading dropped the new request entirely, and the
+  // old reply then filled the grid with photos for the PREVIOUS filter.
+  const genRef = useRef(0)
   const load = useCallback(async (reset: boolean, silent = false) => {
-    if (busyRef.current) return
-    if (!reset && doneRef.current) return
+    if (!reset && (busyRef.current || doneRef.current)) return
+    const gen = reset ? ++genRef.current : genRef.current
     busyRef.current = true
     const off = reset ? 0 : offsetRef.current
     if (reset && !silent) setLoading(true)
@@ -151,12 +156,15 @@ export default function Gallery() {
       if (query) p.set('q', query)
       if (query && smart) p.set('smart', '1')
       const d = await api<{ items: Photo[]; total: number }>(`/api/gallery?${p}`)
+      if (gen !== genRef.current) return
       setTotal(d.total)
       setPhotos((prev) => (reset ? d.items : [...prev, ...d.items]))
       offsetRef.current = off + d.items.length
       doneRef.current = d.items.length < PAGE
     } catch { /* ignore */ }
-    finally { setLoading(false); setMore(false); busyRef.current = false }
+    finally {
+      if (gen === genRef.current) { setLoading(false); setMore(false); busyRef.current = false }
+    }
   }, [isFav, isArchive, cat, query, smart])
 
   // (re)load page 0 whenever the tab (all ↔ fav) or the search term changes
@@ -173,8 +181,12 @@ export default function Gallery() {
     offsetRef.current = 0; doneRef.current = false; await load(true, true)
   }, [load])
 
-  // refresh the grid as each upload batch completes
-  useEffect(() => u.onBatchDone(() => refresh()), []) // eslint-disable-line react-hooks/exhaustive-deps
+  // refresh the grid as each upload batch completes. Through a ref: the
+  // subscription is made once, and calling the FIRST render's `refresh` meant
+  // an upload finishing while on Favourites or a search reloaded the grid with
+  // the original filter (all photos) under the wrong tab.
+  const refreshRef = useRef(refresh); refreshRef.current = refresh
+  useEffect(() => u.onBatchDone(() => refreshRef.current()), []) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function pick(files: FileList | File[] | null, backup = false) {
     const all = files ? Array.from(files) : []
@@ -680,9 +692,12 @@ function usePagedPhotos(path: string) {
   const doneRef = useRef(false)
   const busyRef = useRef(false)
 
+  // Same rule as the main grid: a reload is never skipped because a page is in
+  // flight, and a superseded reply is discarded rather than appended.
+  const genRef = useRef(0)
   const load = useCallback(async (reset: boolean) => {
-    if (busyRef.current) return
-    if (!reset && doneRef.current) return
+    if (!reset && (busyRef.current || doneRef.current)) return
+    const gen = reset ? ++genRef.current : genRef.current
     busyRef.current = true
     const off = reset ? 0 : offsetRef.current
     if (!reset) setMore(true)
@@ -692,14 +707,18 @@ function usePagedPhotos(path: string) {
       const sep = path.includes('?') ? '&' : '?'
       const d = await api<{ items: Photo[]; total?: number }>(
         `${path}${sep}offset=${off}&limit=${COLLECTION_PAGE}`)
+      if (gen !== genRef.current) return
       setTotal(typeof d.total === 'number' ? d.total : (off + d.items.length))
       setItems((prev) => (reset || !prev ? d.items : [...prev, ...d.items]))
       offsetRef.current = off + d.items.length
       doneRef.current = d.items.length < COLLECTION_PAGE
     } catch {
+      if (gen !== genRef.current) return
       if (reset) setItems([])
       doneRef.current = true
-    } finally { setMore(false); busyRef.current = false }
+    } finally {
+      if (gen === genRef.current) { setMore(false); busyRef.current = false }
+    }
   }, [path])
 
   const reload = useCallback(() => {
@@ -2901,7 +2920,7 @@ function AlbumPickSheet({ photoIds, inAlbums, onClose, onDone }: {
                 {albums.map((a) => (
                   <button key={a.id} className="card album-row" disabled={busy === a.id} onClick={() => toggle(a)}>
                     <div className="album-row-cover">
-                      {a.cover_url ? <img src={a.cover_url} alt="" /> : <span>🗂️</span>}
+                      {a.cover_url ? <img src={a.cover_url} alt="" loading="lazy" /> : <span>🗂️</span>}
                     </div>
                     <div style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
                       <div style={{ fontWeight: 700 }}>{a.name}</div>

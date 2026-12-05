@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api } from '../api'
+import { api, errorMessage } from '../api'
 import { useResource } from '../useResource'
 import { useToast } from '../toast'
 import { Sheet, Field } from '../ui'
@@ -25,15 +25,28 @@ export default function Vault() {
     try {
       const { password } = await api<{ password: string }>(`/api/vault/${id}/reveal`, { method: 'POST' })
       setRevealed((r) => ({ ...r, [id]: password }))
-    } catch (e) { toast(e instanceof Error ? e.message : 'Cannot reveal') }
+      // A revealed password does not stay on screen (and in memory) for as long
+      // as the tab is open; it hides itself after a minute.
+      window.setTimeout(() => setRevealed((r) => {
+        if (r[id] !== password) return r
+        const n = { ...r }; delete n[id]; return n
+      }), 60_000)
+    } catch (e) { toast(errorMessage(e, 'Cannot reveal')) }
   }
 
+  // Failures used to be unhandled rejections: nothing was said and the sheet
+  // just sat there, so a refused save looked like a button that did nothing.
   async function save(body: Partial<VaultItem> & { password?: string }) {
-    if (edit === 'new') { await create(body); toast('Saved to vault') }
-    else if (edit) { await update(edit.id, body); toast('Updated') }
-    setEdit(null)
+    try {
+      if (edit === 'new') { await create(body); toast('Saved to vault') }
+      else if (edit) { await update(edit.id, body); toast('Updated') }
+      setEdit(null)
+    } catch (e) { toast(errorMessage(e, 'Could not save')) }
   }
-  async function del(id: number) { await remove(id); toast('Deleted'); setEdit(null) }
+  async function del(id: number) {
+    try { await remove(id); toast('Deleted'); setEdit(null) }
+    catch (e) { toast(errorMessage(e, 'Could not delete')) }
+  }
 
   return (
     <ModuleScreen mod="vault" sub="AES-256 encrypted" grid

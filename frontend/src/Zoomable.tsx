@@ -129,11 +129,25 @@ export function Zoomable({ src, alt, onZoomChange, onSingleTap, fill }: {
     if (e.touches.length === 0) st.mode = ''
   }
 
-  function onWheel(e: React.WheelEvent) {
-    e.preventDefault()
-    const cur = tRef.current
-    zoomAt(cur.s * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX, e.clientY, cur)
-  }
+  // Wheel zoom. Attached natively, not as onWheel: React registers wheel as a
+  // PASSIVE listener, so preventDefault() there is ignored (with a console
+  // warning) and the page behind the viewer scrolled along with the zoom.
+  useEffect(() => {
+    const el = wrap.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const cur = tRef.current
+      zoomAt(cur.s * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX, e.clientY, cur)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [zoomAt])
+
+  // A drag still in progress when the viewer closes must not leave its window
+  // listeners behind, calling setT on an unmounted component.
+  const dragEnd = useRef<(() => void) | null>(null)
+  useEffect(() => () => dragEnd.current?.(), [])
 
   // Desktop drag-to-pan.
   function onMouseDown(e: React.MouseEvent) {
@@ -142,7 +156,12 @@ export function Zoomable({ src, alt, onZoomChange, onSingleTap, fill }: {
     const sx = e.clientX, sy = e.clientY
     const { x: bx, y: by, s } = tRef.current
     const move = (m: MouseEvent) => setT(clamp({ s, x: bx + (m.clientX - sx), y: by + (m.clientY - sy) }))
-    const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up) }
+    const up = () => {
+      window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up)
+      dragEnd.current = null
+    }
+    dragEnd.current?.()
+    dragEnd.current = up
     window.addEventListener('mousemove', move)
     window.addEventListener('mouseup', up)
   }
@@ -156,7 +175,6 @@ export function Zoomable({ src, alt, onZoomChange, onSingleTap, fill }: {
       onTouchStart={onTouchStart}
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
-      onWheel={onWheel}
       onMouseDown={onMouseDown}
       onClick={(e) => { if (e.detail === 1) registerTap(e.clientX, e.clientY) }}
       onDoubleClick={(e) => toggleZoom(e.clientX, e.clientY)}

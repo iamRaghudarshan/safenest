@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useAuth } from './auth'
 import { useNav } from './nav'
@@ -12,42 +12,47 @@ import RecordsUnavailable from './screens/RecordsUnavailable'
 import { StorageBanner } from './StorageBanner'
 import Dashboard from './screens/Dashboard'
 import Modules from './screens/Modules'
-import Loans from './screens/Loans'
-import Cards from './screens/Cards'
-import Insurance from './screens/Insurance'
-import Investments from './screens/Investments'
-import Expenses from './screens/Expenses'
-import Reminders from './screens/Reminders'
-import Todos from './screens/Todos'
-import Habits from './screens/Habits'
-import Vault from './screens/Vault'
-import Gallery from './screens/Gallery'
 import { UploadBar } from './screens/UploadBar'
-import Documents from './screens/Documents'
-import Notes from './screens/Notes'
-import Masters from './screens/Masters'
-import Profile from './screens/Profile'
-import Activity from './screens/Activity'
-import Notifications from './screens/Notifications'
-import Admin from './screens/Admin'
-import AdminDashboard from './screens/AdminDashboard'
-import MailSettings from './screens/MailSettings'
-import Tickets from './screens/Tickets'
-import Licences from './screens/Licences'
-import Search from './screens/Search'
-import Sheets from './screens/Sheets'
+import { lazyScreen, prefetchScreens } from './lazyScreen'
 import { IcHome, IcModules, IcBell, IcUser, IcWallet, IcImage, IcShield, IcLock, IcDoc, IcTrend, IcCheck, IcLogout } from './icons'
 import { MODULES, TOOLS } from './modules'
 
 // Lazy: the spreadsheet engine is megabytes, and only this screen needs it.
-const SheetEditor = lazy(() => import('./screens/SheetEditor'))
+// Not prefetched (warm: false) — it stays a download only for whoever opens one.
+const SheetEditor = lazyScreen(() => import('./screens/SheetEditor'), { warm: false })
 import { Dropdown } from './ui'
 import { ACCENTS, getAccent, applyAccent, getTopBar, getSideBar, applyBars, getTheme, applyTheme, getMenuLayout, getCollapsed, applyMenu, type Accent, type BarStyle, type Theme, type MenuLayout } from './theme'
 import { useBranding } from './branding'
 import safenestLogo from './assets/brand/safenest-logo.png'
 import type { ModuleKey, InboxItem } from './types'
 
-const SCREENS: Record<string, () => React.ReactElement> = {
+// Home and Modules stay in the entry chunk (they are the first paint after
+// sign-in); every other screen is its own chunk — see lazyScreen.tsx.
+const Loans = lazyScreen(() => import('./screens/Loans'))
+const Cards = lazyScreen(() => import('./screens/Cards'))
+const Insurance = lazyScreen(() => import('./screens/Insurance'))
+const Investments = lazyScreen(() => import('./screens/Investments'))
+const Expenses = lazyScreen(() => import('./screens/Expenses'))
+const Reminders = lazyScreen(() => import('./screens/Reminders'))
+const Todos = lazyScreen(() => import('./screens/Todos'))
+const Habits = lazyScreen(() => import('./screens/Habits'))
+const Vault = lazyScreen(() => import('./screens/Vault'))
+const Gallery = lazyScreen(() => import('./screens/Gallery'))
+const Documents = lazyScreen(() => import('./screens/Documents'))
+const Notes = lazyScreen(() => import('./screens/Notes'))
+const Masters = lazyScreen(() => import('./screens/Masters'))
+const Profile = lazyScreen(() => import('./screens/Profile'))
+const Activity = lazyScreen(() => import('./screens/Activity'))
+const Notifications = lazyScreen(() => import('./screens/Notifications'))
+const Admin = lazyScreen(() => import('./screens/Admin'))
+const AdminDashboard = lazyScreen(() => import('./screens/AdminDashboard'))
+const MailSettings = lazyScreen(() => import('./screens/MailSettings'))
+const Tickets = lazyScreen(() => import('./screens/Tickets'))
+const Licences = lazyScreen(() => import('./screens/Licences'))
+const Search = lazyScreen(() => import('./screens/Search'))
+const Sheets = lazyScreen(() => import('./screens/Sheets'))
+
+const SCREENS: Record<string, React.ComponentType> = {
   home: Dashboard, modules: Modules, reminders: Reminders, profile: Profile,
   loans: Loans, cards: Cards, insurance: Insurance, investments: Investments,
   expenses: Expenses, todo: Todos, habits: Habits, vault: Vault, gallery: Gallery, documents: Documents, notes: Notes,
@@ -507,6 +512,10 @@ export default function App() {
     return () => { cancelled = true; window.clearTimeout(t) }
   }, [user])
 
+  // Once signed in, warm the other screens' chunks in the background so they
+  // open instantly and are cached for offline use (lazyScreen.tsx).
+  useEffect(() => { if (user) prefetchScreens() }, [user])
+
   // Check for a newer version on open. Silent on the publisher (it updates from
   // source → available:false) and offline; only surfaces the banner on a customer
   // copy that has an update they have not already dismissed.
@@ -590,7 +599,9 @@ export default function App() {
           on, which reads as the upload having stopped. It renders nothing when
           there is nothing to upload. */}
       <UploadBar />
-      <Screen />
+      <Suspense fallback={<div className="screen"><div className="spinner" /></div>}>
+        <Screen />
+      </Suspense>
       </div>
       {/* Portalled to <body>. As a child of .app it was clipped by that element's
           overflow:hidden and height — WebKit clips position:fixed descendants in

@@ -633,7 +633,8 @@ function LicenceDetail({ licence, onClose, onChanged }: {
         {licence.note && <LicRow k="Note" v={licence.note} />}
         {licence.hostname && (
           <LicRow k="Address" v={licence.hosted
-            ? <a href={licence.url ?? undefined} target="_blank" rel="noreferrer">{licence.hostname}</a>
+            ? <a href={licence.url && /^https?:\/\//i.test(licence.url) ? licence.url : undefined}
+                 target="_blank" rel="noreferrer noopener">{licence.hostname}</a>
             : <>{licence.hostname} <span className="muted">(switched off)</span></>} />
         )}
       </LicSection>

@@ -1,5 +1,5 @@
 // Generic list-resource hook: load once, plus create/update/remove that refetch.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errorMessage } from './api'
 
 export function useResource<T>(path: string) {
@@ -10,23 +10,33 @@ export function useResource<T>(path: string) {
 
   // silent=true keeps the current list on screen (used by pull-to-refresh) instead
   // of flashing the full-screen spinner.
+  // Only the newest request may write. When `path` changes (a filter, a month)
+  // faster than the server answers, an older, slower reply used to land last
+  // and overwrite the list with data for the previous selection.
+  const seq = useRef(0)
   const load = useCallback(async (silent = false) => {
+    const mine = ++seq.current
     if (!silent) setLoading(true)
     setError('')
     try {
       const data = await api<{ items: T[] } & Record<string, unknown>>(path)
+      if (mine !== seq.current) return
       setItems(data.items || [])
       const { items: _drop, ...rest } = data
       void _drop
       setExtra(rest)
     } catch (e) {
+      if (mine !== seq.current) return
       setError(errorMessage(e, 'Could not load this list'))
     } finally {
-      if (!silent) setLoading(false)
+      // Not gated on `silent`: a silent refresh that superseded a full load must
+      // still end that load's spinner.
+      if (mine === seq.current) setLoading(false)
     }
   }, [path])
 
-  useEffect(() => { load() }, [load])
+  // Bumping seq on unmount means a reply arriving after the screen closed is dropped.
+  useEffect(() => { load(); return () => { seq.current++ } }, [load])
 
   const refresh = useCallback(() => load(true), [load])
 
