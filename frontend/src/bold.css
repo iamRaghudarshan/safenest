@@ -1867,6 +1867,66 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
 .sheet.toned .nf-acts .btn:not(.ghost) { background: var(--sh); color: #fff; border: 0; }
 .nf-acts .btn:disabled { opacity: .45; }
 
+
+/* ================================================= Recycle bin (Files and Media) */
+.screen .bin-band { --fb1: #334155; --fb2: #475569; --fb3: #94a3b8; --fbt: #b91c1c; }
+.bin-band .fb-ic svg { width: 20px; height: 20px; color: #fff; }
+.bin-band .fb-btn svg, .bin-band .fb-new svg { width: 16px; height: 16px; }
+.bin-band .bin-empty { color: #b91c1c; }
+.bin-band .bin-empty:hover { background: #fef2f2; }
+.bin-band button:disabled { opacity: .6; }
+.bin-note { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 8px 12px; border-radius: 10px;
+  font-size: 13px; color: #475569; background: #f1f5f9; }
+.bin-note svg { flex: none; color: #64748b; }
+
+.bin-list { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--card); }
+.bin-lh, .bin-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 140px 90px 190px; align-items: center; gap: 12px; padding: 0 14px; }
+.bin-lh { height: 36px; font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #64748b; background: #f8fafc;
+  border-bottom: 1px solid var(--line); }
+.bin-row { min-height: 56px; border-bottom: 1px solid #f1f5f9; }
+.bin-row:last-child { border-bottom: 0; }
+.bin-row:hover { background: #f8fafc; }
+.bin-thumb { width: 38px; height: 38px; border-radius: 9px; overflow: hidden; display: grid; place-items: center; background: #f1f5f9; }
+.bin-thumb.lg { width: 52px; height: 52px; border-radius: 12px; }
+.bin-thumb img, .bin-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bin-fileic { font-size: 20px; }
+.bin-name { min-width: 0; display: flex; flex-direction: column; }
+.bin-name b { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bin-name small { font-size: 12px; color: #64748b; }
+.bin-col { font-size: 13px; color: #475569; }
+.bin-acts { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.bin-restore { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 0; border-radius: 9px; cursor: pointer;
+  font: inherit; font-size: 13px; font-weight: 700; color: #1d4ed8; background: #eff6ff; box-shadow: inset 0 0 0 1px #bfdbfe; }
+.bin-restore:hover { background: #dbeafe; }
+.bin-restore svg { width: 15px; height: 15px; }
+@media (max-width: 760px) {
+  .bin-lh { display: none; }
+  .bin-row { grid-template-columns: 44px minmax(0, 1fr) auto; padding: 8px 12px; }
+  .bin-row .bin-col { display: none; }
+}
+
+.bin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+.bin-tile { position: relative; border-radius: 12px; overflow: hidden; background: #f1f5f9; aspect-ratio: 1; }
+.bin-tile-img, .bin-tile-img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.bin-tile-img img { filter: saturate(.75); }
+.bin-tile-cap { position: absolute; left: 8px; top: 8px; max-width: calc(100% - 16px); padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;
+  color: #fff; background: rgba(15, 23, 42, .55); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bin-tile-acts { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 8px;
+  background: linear-gradient(transparent, rgba(15, 23, 42, .65)); }
+.bin-tile-acts .act-ic { background: #fff; }
+@media (hover: hover) { .bin-tile-acts { opacity: 0; transition: opacity .12s; } .bin-tile:hover .bin-tile-acts, .bin-tile:focus-within .bin-tile-acts { opacity: 1; } }
+
+.bin-emptystate { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 50px 16px; text-align: center; color: #64748b; }
+.bin-emptystate span { width: 60px; height: 60px; border-radius: 18px; display: grid; place-items: center; background: #f1f5f9; color: #475569; }
+.bin-emptystate span svg { width: 28px; height: 28px; }
+.bin-emptystate strong { font-size: 16px; color: #0f172a; }
+.bin-confirm { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.bin-confirm div { display: flex; flex-direction: column; min-width: 0; }
+.bin-confirm b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bin-confirm small { font-size: 12px; color: #64748b; }
+.bin-warn { margin: 0 0 4px; font-size: 13.5px; color: #475569; }
+.sheet .nf-acts .btn.danger { background: #dc2626; color: #fff; border: 0; }
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the

@@ -5,7 +5,7 @@ import { api, apiBlob, errorMessage, tokenStore } from '../api'
 import { useNav, useOverlayBack } from '../nav'
 import { useAuth } from '../auth'
 import { useToast } from '../toast'
-import { TopBar, Spinner, Empty, Sheet, Field, Dropdown, MoreMenu, ActIc, NameDialog, NameIc } from '../ui'
+import { Spinner, Empty, Sheet, Field, Dropdown, MoreMenu, ActIc, NameDialog, NameIc } from '../ui'
 import { PullToRefresh } from '../PullToRefresh'
 import { formatBytes } from '../maintenance'
 import { shareFile, safeFilename, canShareFiles } from '../share'
@@ -14,6 +14,7 @@ import { Zoomable } from '../Zoomable'
 import { ScanFlow } from './Scan'
 import type { DocFolder, DocumentItem, DocumentsData, MasterItem } from '../types'
 import { DateField } from '../DatePicker'
+import { BinView } from './BinView'
 import { ContextMenu, DetailsPanel, DropOverlay, saveBlob, uploadFiles, uploadFolder, type MenuItem, type UploadProgress } from './driveKit'
 
 type Cat = { key: string; label: string; emoji: string }
@@ -787,98 +788,37 @@ export default function Documents() {
 function DocTrash({ onBack, canEdit }: { onBack: () => void; canEdit: boolean }) {
   const toast = useToast()
   const cats = useCats()
-  useOverlayBack(onBack)
   const [items, setItems] = useState<DocumentItem[] | null>(null)
-  const [confirm, setConfirm] = useState<DocumentItem | null>(null)
-  const [emptyOpen, setEmptyOpen] = useState(false)
-  const [busy, setBusy] = useState(false)
 
   const load = useCallback(() => {
     api<{ items: DocumentItem[] }>('/api/documents/trash')
       .then((d) => setItems(d.items)).catch(() => setItems([]))
   }, [])
   useEffect(() => { load() }, [load])
+  const drop = (id: number) => setItems((x) => x?.filter((i) => i.id !== id) ?? null)
 
-  async function restore(d: DocumentItem) {
-    await api(`/api/documents/${d.id}/restore`, { method: 'POST' })
-    setItems((x) => x?.filter((i) => i.id !== d.id) ?? null); toast('Restored')
-  }
-  async function destroy(d: DocumentItem) {
-    await api(`/api/documents/${d.id}/permanent`, { method: 'DELETE' })
-    setItems((x) => x?.filter((i) => i.id !== d.id) ?? null); setConfirm(null); toast('Deleted forever')
-  }
-  async function emptyBin() {
-    setBusy(true)
-    try {
-      const r = await api<{ deleted: number }>('/api/documents/trash/empty', { method: 'POST' })
-      setItems([]); setEmptyOpen(false)
-      toast(`Deleted ${r.deleted} document${r.deleted === 1 ? '' : 's'} forever`)
-    } catch { toast('Could not empty the bin') }
-    finally { setBusy(false) }
-  }
-
-  const count = items?.length ?? 0
   return (
-    <div className="screen">
-      <TopBar title="Recycle bin" sub={items ? `${count} item${count === 1 ? '' : 's'}` : undefined} onBack={onBack}
-        right={canEdit && count > 0 ? <button className="btn danger sm" onClick={() => setEmptyOpen(true)}>Empty</button> : undefined} />
-
-      {!items ? <Spinner />
-        : items.length === 0
-          ? <Empty icon="🗑️" title="Recycle bin is empty" hint="Deleted documents land here first" />
-          : (
-            <>
-              <p className="muted" style={{ fontSize: 12.5, margin: '0 2px 12px' }}>
-                Restore a document to your locker, or delete it forever. Files stay safe until you do.
-              </p>
-              <div className="list">
-                {items.map((d) => (
-                  <div key={d.id} className="card" style={{ padding: 12 }}>
-                    <div className="rowitem">
-                      {d.thumb_url ? <AuthImg src={d.thumb_url} className="trash-thumb" />
-                        : <div className="trash-thumb doc-fileicon"><span>{docIcon(d)}</span></div>}
-                      <div className="main">
-                        <div className="t">{d.title}</div>
-                        <div className="s">{catMeta(cats, d.category).label}{d.trashed_fmt ? ` · deleted ${d.trashed_fmt}` : ''}</div>
-                      </div>
-                    </div>
-                    {canEdit && (
-                      <div className="swipe-actions">
-                        <button className="btn ghost sm" style={{ flex: 1 }} onClick={() => restore(d)}>↩ Restore</button>
-                        <button className="btn danger sm" style={{ flex: 1 }} onClick={() => setConfirm(d)}>Delete forever</button>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
-
-      {confirm && (
-        <Sheet title="Delete forever?" onClose={() => setConfirm(null)}>
-          <p className="muted" style={{ fontSize: 13.5, marginBottom: 16 }}>
-            <b>{confirm.title}</b> and its file will be permanently removed. This can’t be undone.
-          </p>
-          <div style={{ display: 'flex', gap: 10 }}>
-            <button className="btn ghost block" onClick={() => setConfirm(null)}>Cancel</button>
-            <button className="btn danger block" onClick={() => destroy(confirm)}>Delete forever</button>
-          </div>
-        </Sheet>
-      )}
-      {emptyOpen && (
-        <Sheet title="Empty recycle bin?" onClose={() => setEmptyOpen(false)}>
-          <div style={{ textAlign: 'center', fontSize: 40, marginBottom: 8 }}>🗑️</div>
-          <p className="muted" style={{ fontSize: 13.5, marginBottom: 16, textAlign: 'center' }}>
-            This permanently deletes all <b>{count}</b> document{count === 1 ? '' : 's'} and their files.
-            This <b>can’t be undone</b>.
-          </p>
-          <div style={{ display: 'flex', gap: 10 }}>
-            <button className="btn ghost block" onClick={() => setEmptyOpen(false)}>Cancel</button>
-            <button className="btn danger block" disabled={busy} onClick={emptyBin}>{busy ? 'Deleting…' : `Delete all ${count}`}</button>
-          </div>
-        </Sheet>
-      )}
-    </div>
+    <BinView title="Recycle bin" noun="file" tone="#475569" layout="list" canEdit={canEdit} onBack={onBack}
+      items={items && items.map((d) => ({
+        id: d.id, title: d.title,
+        sub: catMeta(cats, d.category).label,
+        deleted: d.trashed_fmt || undefined,
+        size: fileSize(d.size_bytes),
+        thumb: d.thumb_url ? <AuthImg src={d.thumb_url} className="bin-img" /> : <span className="bin-fileic">{docIcon(d)}</span>,
+      }))}
+      onRestore={async (id) => { await api(`/api/documents/${id}/restore`, { method: 'POST' }); drop(id); toast('Restored') }}
+      onDestroy={async (id) => { await api(`/api/documents/${id}/permanent`, { method: 'DELETE' }); drop(id); toast('Deleted forever') }}
+      onRestoreAll={async () => {
+        const ids = (items || []).map((d) => d.id)
+        const r = await api<{ changed: number }>('/api/documents/bulk', { method: 'POST', body: { ids, action: 'restore' } })
+        setItems([]); toast(`${r.changed} restored`)
+      }}
+      onEmpty={async () => {
+        try {
+          const r = await api<{ deleted: number }>('/api/documents/trash/empty', { method: 'POST' })
+          setItems([]); toast(`Deleted ${r.deleted} file${r.deleted === 1 ? '' : 's'} forever`)
+        } catch { toast('Could not empty the bin') }
+      }} />
   )
 }
 

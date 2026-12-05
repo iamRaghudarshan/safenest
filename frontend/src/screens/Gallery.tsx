@@ -10,6 +10,7 @@ import { PullToRefresh } from '../PullToRefresh'
 import { Zoomable } from '../Zoomable'
 import { PhotoIndexCard } from '../PhotoIndex'
 import { PhotoTimeline, type TimelineGroup } from './PhotoTimeline'
+import { BinView } from './BinView'
 import { IcTrash, IcImage } from '../icons'
 import { fmtDate, fmtDateTime } from '../format'
 import { formatBytes } from '../maintenance'
@@ -2932,92 +2933,34 @@ function AlbumPickSheet({ photoIds, inAlbums, onClose, onDone }: {
 function TrashView({ onBack, canEdit }: { onBack: () => void; canEdit: boolean }) {
   const toast = useToast()
   const [items, setItems] = useState<Photo[] | null>(null)
-  const [confirm, setConfirm] = useState<Photo | null>(null)
-  const [emptyOpen, setEmptyOpen] = useState(false)
-  const [busy, setBusy] = useState(false)
 
   const load = useCallback(() => {
     api<{ items: Photo[] }>('/api/gallery/trash').then((d) => setItems(d.items)).catch(() => setItems([]))
   }, [])
   useEffect(() => { load() }, [load])
-
-  async function restore(p: Photo) {
-    await api(`/api/gallery/${p.id}/restore`, { method: 'POST' })
-    setItems((xs) => xs?.filter((x) => x.id !== p.id) ?? null); toast('Restored')
-  }
-  async function destroy(p: Photo) {
-    await api(`/api/gallery/${p.id}/permanent`, { method: 'DELETE' })
-    setItems((xs) => xs?.filter((x) => x.id !== p.id) ?? null); setConfirm(null); toast('Deleted forever')
-  }
-  async function emptyTrash() {
-    setBusy(true)
-    try {
-      const r = await api<{ deleted: number }>('/api/gallery/trash/empty', { method: 'POST' })
-      setItems([]); setEmptyOpen(false)
-      toast(`Deleted ${r.deleted} photo${r.deleted === 1 ? '' : 's'} forever`)
-    } catch { toast('Could not empty trash') }
-    finally { setBusy(false) }
-  }
-
-  const count = items?.length ?? 0
-  const emptyBtn = canEdit && count > 0
-    ? <button className="btn danger sm" onClick={() => setEmptyOpen(true)}>Empty</button>
-    : undefined
+  const drop = (id: number) => setItems((xs) => xs?.filter((x) => x.id !== id) ?? null)
 
   return (
-    <div className="screen">
-      <TopBar title="Trash" sub={items ? `${count} item${count === 1 ? '' : 's'}` : undefined} onBack={onBack} right={emptyBtn} />
-      {!items ? <Spinner /> : items.length === 0 ? <Empty icon="🗑️" title="Trash is empty" hint="Photos you delete land here first" /> : (
-        <>
-          <p className="muted" style={{ fontSize: 12.5, margin: '0 2px 12px' }}>Restore photos to your gallery, or delete them forever.</p>
-          <div className="list">
-            {items.map((p) => (
-              <div key={p.id} className="card" style={{ padding: 12 }}>
-                <div className="rowitem">
-                  <img src={p.thumb_url || p.url} className="trash-thumb" />
-                  <div className="main">
-                    <div className="t">{p.caption || 'Photo'}</div>
-                    <div className="s">{fmtDate(p.taken_at)}</div>
-                  </div>
-                </div>
-                {canEdit && (
-                  <div className="swipe-actions">
-                    <button className="btn ghost sm" style={{ flex: 1 }} onClick={() => restore(p)}>↩ Restore</button>
-                    <button className="btn danger sm" style={{ flex: 1 }} onClick={() => setConfirm(p)}>Delete forever</button>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-      {confirm && (
-        <Sheet title="Delete forever?" onClose={() => setConfirm(null)}>
-          <div className="rowitem" style={{ marginBottom: 16 }}>
-            <img src={confirm.thumb_url || confirm.url} className="trash-thumb" />
-            <div className="main"><div className="t">{confirm.caption || 'Photo'}</div><div className="s">{fmtDate(confirm.taken_at)}</div></div>
-          </div>
-          <p className="muted" style={{ fontSize: 13.5, marginBottom: 16 }}>This permanently removes the photo and its file. This can’t be undone.</p>
-          <div style={{ display: 'flex', gap: 10 }}>
-            <button className="btn ghost block" onClick={() => setConfirm(null)}>Cancel</button>
-            <button className="btn danger block" onClick={() => destroy(confirm)}>Delete forever</button>
-          </div>
-        </Sheet>
-      )}
-      {emptyOpen && (
-        <Sheet title="Empty trash?" onClose={() => setEmptyOpen(false)}>
-          <div style={{ textAlign: 'center', fontSize: 40, marginBottom: 8 }}>🗑️</div>
-          <p className="muted" style={{ fontSize: 13.5, marginBottom: 16, textAlign: 'center' }}>
-            This permanently deletes all <b>{count}</b> photo{count === 1 ? '' : 's'} in Trash and their files.
-            This <b>can’t be undone</b>.
-          </p>
-          <div style={{ display: 'flex', gap: 10 }}>
-            <button className="btn ghost block" onClick={() => setEmptyOpen(false)}>Cancel</button>
-            <button className="btn danger block" disabled={busy} onClick={emptyTrash}>{busy ? 'Deleting…' : `Delete all ${count}`}</button>
-          </div>
-        </Sheet>
-      )}
-    </div>
+    <BinView title="Trash" noun="photo" tone="#475569" layout="grid" canEdit={canEdit} onBack={onBack}
+      items={items && items.map((p) => ({
+        id: p.id, title: p.caption || (p.kind === 'video' ? 'Video' : 'Photo'),
+        sub: p.taken_at ? fmtDate(p.taken_at) : undefined,
+        thumb: <img src={p.thumb_url || p.url} alt="" loading="lazy" />,
+      }))}
+      onRestore={async (id) => { await api(`/api/gallery/${id}/restore`, { method: 'POST' }); drop(id); toast('Restored') }}
+      onDestroy={async (id) => { await api(`/api/gallery/${id}/permanent`, { method: 'DELETE' }); drop(id); toast('Deleted forever') }}
+      onRestoreAll={async () => {
+        const all = items || []
+        let n = 0
+        for (const p of all) { try { await api(`/api/gallery/${p.id}/restore`, { method: 'POST' }); n++ } catch { /* keep going */ } }
+        load(); toast(`${n} restored`)
+      }}
+      onEmpty={async () => {
+        try {
+          const r = await api<{ deleted: number }>('/api/gallery/trash/empty', { method: 'POST' })
+          setItems([]); toast(`Deleted ${r.deleted} photo${r.deleted === 1 ? '' : 's'} forever`)
+        } catch { toast('Could not empty trash') }
+      }} />
   )
 }
 
