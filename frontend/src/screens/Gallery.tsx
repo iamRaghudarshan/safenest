@@ -9,7 +9,7 @@ import { TopBar, Spinner, Empty, Sheet, Field, Dropdown, MoreMenu, ActIc } from 
 import { PullToRefresh } from '../PullToRefresh'
 import { Zoomable } from '../Zoomable'
 import { PhotoIndexCard } from '../PhotoIndex'
-import { PhotoTimeline } from './PhotoTimeline'
+import { PhotoTimeline, type TimelineGroup } from './PhotoTimeline'
 import { IcTrash, IcImage } from '../icons'
 import { fmtDate, fmtDateTime } from '../format'
 import { formatBytes } from '../maintenance'
@@ -596,6 +596,7 @@ export default function Gallery() {
                 )}
               </Dropdown>
             )}
+            {shown.length > 0 && <GroupSwitch />}
             {shown.length > 0 && <SizeMenu />}
           </div>
         )}
@@ -765,6 +766,36 @@ function useGView(): [GView, (m: GView) => void] {
   return [m, (v: GView) => { localStorage.setItem('gallery.view', v); window.dispatchEvent(new Event('gview')) }]
 }
 
+// How the timeline is grouped — by day, month or year — remembered like the size.
+function useGroup(): [TimelineGroup, (g: TimelineGroup) => void] {
+  const read = (): TimelineGroup => {
+    try { const v = localStorage.getItem('gallery.group'); return v === 'month' || v === 'year' ? v : 'day' } catch { return 'day' }
+  }
+  const [g, setG] = useState<TimelineGroup>(read)
+  useEffect(() => {
+    const h = () => setG(read())
+    window.addEventListener('ggroup', h)
+    return () => window.removeEventListener('ggroup', h)
+  }, [])
+  return [g, (v: TimelineGroup) => {
+    try { localStorage.setItem('gallery.group', v) } catch { /* private mode: just this visit */ }
+    window.dispatchEvent(new Event('ggroup'))
+  }]
+}
+
+/** Day / Month / Year, as one segmented switch. */
+function GroupSwitch() {
+  const [g, set] = useGroup()
+  const opts: { k: TimelineGroup; label: string }[] = [{ k: 'day', label: 'Days' }, { k: 'month', label: 'Months' }, { k: 'year', label: 'Years' }]
+  return (
+    <div className="ph-group" role="group" aria-label="Group photos by">
+      {opts.map((o) => (
+        <button key={o.k} className={g === o.k ? 'on' : ''} aria-pressed={g === o.k} onClick={() => set(o.k)}>{o.label}</button>
+      ))}
+    </div>
+  )
+}
+
 /** Media's sections, each in its own colour. */
 const PH_TABS: { k: Tab; label: string; c: string }[] = [
   { k: 'all', label: 'All', c: '#2563eb' }, { k: 'fav', label: 'Favourites', c: '#d97706' },
@@ -815,6 +846,7 @@ function PhotoGrid({ photos, onOpen, selected, onToggle, onSelectDay }: {
   onSelectDay?: (ids: number[], on: boolean) => void
 }) {
   const [mode] = useGView()
+  const [group] = useGroup()
   if (mode === 'list') {
     return (
       <div className="photo-list">
@@ -835,7 +867,7 @@ function PhotoGrid({ photos, onOpen, selected, onToggle, onSelectDay }: {
   // justified and virtualised. The old grid centre-cropped every photo to an
   // identical square and mounted an <img> for all of them at once.
   return (
-    <PhotoTimeline photos={photos} onOpen={onOpen} density={mode}
+    <PhotoTimeline photos={photos} onOpen={onOpen} density={mode} group={group}
       selected={selected} onToggle={onToggle} onSelectDay={onSelectDay} />
   )
 }

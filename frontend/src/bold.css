@@ -1689,6 +1689,32 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
 .ysn-row b.ok { color: #bbf7d0; }
 .ysn-health.ok { background: #dcfce7; color: #166534; }
 
+
+/* ================================================= Media: group by day / month / year */
+.ph-group { display: inline-flex; padding: 3px; gap: 2px; border-radius: 11px; background: #eef2ff; box-shadow: inset 0 0 0 1px #c7d2fe; }
+.ph-group button { height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 13px; font-weight: 700;
+  color: #3730a3; cursor: pointer; }
+.ph-group button:hover { background: #e0e7ff; }
+.ph-group button.on { background: #4f46e5; color: #fff; box-shadow: 0 3px 8px -3px rgba(79, 70, 229, .6); }
+
+/* "Select all 214" beside every heading. */
+.ptl-selall { flex: none; height: 26px; padding: 0 10px; border: 0; border-radius: 999px; cursor: pointer; font: inherit; font-size: 12px; font-weight: 700;
+  color: #1d4ed8; background: #eff6ff; box-shadow: inset 0 0 0 1px #bfdbfe; opacity: 0; transition: opacity .12s, background .12s; }
+.ptl-head:hover .ptl-selall, .ptl-selall:focus-visible, .ptl-selall.on { opacity: 1; }
+.ptl-selall:hover { background: #dbeafe; }
+.ptl-selall.on { color: #fff; background: #2563eb; box-shadow: none; }
+@media (hover: none) { .ptl-selall { opacity: 1; } }
+
+/* Month and year headings: bigger, with the photo/video mix under the name. */
+.ptl-head.g-month, .ptl-head.g-year { align-items: center; }
+.ptl-head.g-month .ptl-head-label, .ptl-head.g-year .ptl-head-label { font-size: 17px; font-weight: 800; color: #0f172a; }
+.ptl-head.g-year .ptl-head-label { font-size: 21px; }
+.ptl-head-label small { display: block; margin-left: 6px; font-size: 12px; font-weight: 600; color: #64748b; }
+.ptl-head.g-month .ptl-head-label::before { background: #7c3aed; width: 10px; height: 10px; }
+.ptl-head.g-year .ptl-head-label::before { background: #ea580c; width: 12px; height: 12px; }
+.ptl-head.g-month .ptl-head-count { color: #6d28d9; background: #f5f3ff; }
+.ptl-head.g-year .ptl-head-count { color: #c2410c; background: #fff7ed; }
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the

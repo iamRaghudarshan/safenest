@@ -34,7 +34,10 @@ const OVERSCAN = 6
 
 type Tile = { p: Photo; aspect: number; w: number }
 type Row = { kind: 'row'; items: Tile[]; h: number; y: number; key: string }
-type Head = { kind: 'head'; label: string; day: string; ids: number[]; y: number; h: number; key: string }
+type Head = { kind: 'head'; label: string; day: string; ids: number[]; y: number; h: number; key: string; sub?: string }
+
+/** How the timeline is grouped: one heading per day, per month or per year. */
+export type TimelineGroup = 'day' | 'month' | 'year'
 type Block = Row | Head
 
 /** A photo with no stored dimensions still has to occupy a sensible shape.
@@ -47,8 +50,30 @@ function aspectOf(p: Photo): number {
   return 4 / 3
 }
 
-function dayKey(p: Photo): string {
-  return (p.taken_at || '').slice(0, 10) || 'unknown'
+function dayKey(p: Photo, group: TimelineGroup = 'day'): string {
+  const n = group === 'year' ? 4 : group === 'month' ? 7 : 10
+  return (p.taken_at || '').slice(0, n) || 'unknown'
+}
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+
+function groupLabel(key: string, group: TimelineGroup): string {
+  if (key === 'unknown') return 'No date'
+  if (group === 'day') return dayLabel(key)
+  const y = Number(key.slice(0, 4))
+  if (group === 'year') return y === new Date().getFullYear() ? `${y} · this year` : String(y)
+  const m = Number(key.slice(5, 7)) - 1
+  const now = new Date()
+  if (y === now.getFullYear() && m === now.getMonth()) return `${MONTHS[m]} · this month`
+  return `${MONTHS[m] || key} ${y}`
+}
+
+/** "312 photos · 14 videos" under a month or year heading. */
+function mixLabel(items: Photo[]): string {
+  const v = items.filter((p) => p.kind === 'video').length
+  const ph = items.length - v
+  return [ph ? `${ph.toLocaleString()} photo${ph === 1 ? '' : 's'}` : '', v ? `${v.toLocaleString()} video${v === 1 ? '' : 's'}` : '']
+    .filter(Boolean).join(' · ')
 }
 
 function dayLabel(key: string): string {
@@ -82,13 +107,13 @@ function durationLabel(ms?: number | null): string | null {
  *  The final row is NOT stretched: one leftover photo blown up to full width
  *  is the classic justified-layout tell, and it looks like a mistake.
  */
-function layout(photos: Photo[], width: number, target: number): Block[] {
+function layout(photos: Photo[], width: number, target: number, group: TimelineGroup = 'day'): Block[] {
   const out: Block[] = []
   if (width <= 0) return out
 
   const groups: { day: string; items: Photo[] }[] = []
   for (const p of photos) {
-    const k = dayKey(p)
+    const k = dayKey(p, group)
     const last = groups[groups.length - 1]
     if (last && last.day === k) last.items.push(p)
     else groups.push({ day: k, items: [p] })
@@ -96,10 +121,12 @@ function layout(photos: Photo[], width: number, target: number): Block[] {
 
   let y = 0
   for (const g of groups) {
-    const headH = 44
+    // Month and year headings are a size up: they head far more photos.
+    const headH = group === 'day' ? 44 : 56
     out.push({
-      kind: 'head', label: dayLabel(g.day), day: g.day,
+      kind: 'head', label: groupLabel(g.day, group), day: g.day,
       ids: g.items.map((p) => p.id), y, h: headH, key: `h:${g.day}`,
+      sub: group === 'day' ? undefined : mixLabel(g.items),
     })
     y += headH
 
@@ -122,12 +149,12 @@ function layout(photos: Photo[], width: number, target: number): Block[] {
       if (sum * target + GAP * (cur.length - 1) >= width) flush(true)
     }
     flush(false)
-    y += 12   // breathing room before the next day
+    y += group === 'day' ? 12 : 22   // breathing room before the next group
   }
   return out
 }
 
-export function PhotoTimeline({ photos, onOpen, selected, onToggle, onSelectDay, density }: {
+export function PhotoTimeline({ photos, onOpen, selected, onToggle, onSelectDay, density, group = 'day' }: {
   photos: Photo[]
   onOpen: (p: Photo) => void
   /** Selected ids. Omit entirely to render a plain, non-selectable timeline. */
@@ -135,6 +162,9 @@ export function PhotoTimeline({ photos, onOpen, selected, onToggle, onSelectDay,
   onToggle?: (p: Photo) => void
   onSelectDay?: (ids: number[], on: boolean) => void
   density: string
+  /** One heading per day (default), month or year. Each heading's tick selects
+   *  every photo under it. */
+  group?: TimelineGroup
 }) {
   const host = useRef<HTMLDivElement | null>(null)
   const [width, setWidth] = useState(0)
@@ -151,7 +181,7 @@ export function PhotoTimeline({ photos, onOpen, selected, onToggle, onSelectDay,
   }, [])
 
   const target = ROW_H[density] ?? ROW_H.grid
-  const blocks = useMemo(() => layout(photos, width, target), [photos, width, target])
+  const blocks = useMemo(() => layout(photos, width, target, group), [photos, width, target, group])
   const total = blocks.length ? blocks[blocks.length - 1].y + blocks[blocks.length - 1].h : 0
 
   const recompute = useCallback(() => {
@@ -196,7 +226,7 @@ export function PhotoTimeline({ photos, onOpen, selected, onToggle, onSelectDay,
         if (b.kind === 'head') {
           const all = !!selected && b.ids.length > 0 && b.ids.every((i) => selected.has(i))
           return (
-            <div className="ptl-head" key={b.key} style={{ top: b.y, height: b.h }}>
+            <div className={`ptl-head g-${group}`} key={b.key} style={{ top: b.y, height: b.h }}>
               {onSelectDay && (
                 <button className={`ptl-check head${all ? ' on' : ''}`}
                   onClick={() => onSelectDay(b.ids, !all)}
@@ -204,9 +234,14 @@ export function PhotoTimeline({ photos, onOpen, selected, onToggle, onSelectDay,
                   <Tick />
                 </button>
               )}
-              <span className="ptl-head-label">{b.label}</span>
-              <span className="ptl-head-count">{b.ids.length}</span>
+              <span className="ptl-head-label">{b.label}{b.sub && <small>{b.sub}</small>}</span>
+              <span className="ptl-head-count">{b.ids.length.toLocaleString()}</span>
               <span className="ptl-head-rule" />
+              {onSelectDay && (
+                <button className={`ptl-selall${all ? ' on' : ''}`} onClick={() => onSelectDay(b.ids, !all)}>
+                  {all ? 'Deselect' : `Select all ${b.ids.length.toLocaleString()}`}
+                </button>
+              )}
             </div>
           )
         }
