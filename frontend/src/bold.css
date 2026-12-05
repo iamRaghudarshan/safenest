@@ -1569,6 +1569,51 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
 .hsnap .mcard-label { color: color-mix(in srgb, var(--sc) 80%, #000); font-weight: 700; }
 .hsnap .tabnum { font-size: 19px; color: #0f172a; }
 
+
+/* ================================================= Home, compact */
+.bold-home .hg { gap: 12px; }
+.hc .hc-h { padding: 8px 12px; gap: 9px; }
+.hc .hc-ic { width: 28px; height: 28px; border-radius: 8px; }
+.hc .hc-ic svg { width: 15px; height: 15px; }
+.hc .hc-h h2 { font-size: 14px; }
+.hc .hc-tt > span { font-size: 11.5px; }
+.hc .hc-link { padding: 3px 8px 3px 10px; font-size: 12px; }
+.hc-photos { gap: 6px !important; padding: 10px 12px !important; }
+@media (min-width: 1024px) { .hc-photos > :nth-child(n+9) { display: none; } }
+.card.hsnap { gap: 10px; }
+.hsnap button { padding: 8px 14px; border-radius: 12px; }
+.hsnap .tabnum { font-size: 17px; }
+
+/* Your SafeNest inside its own coloured card. */
+.hc.ysn { margin-top: 12px; }
+.hc.ysn .ysn-grid { padding: 12px; gap: 12px; }
+.ysn-card { min-height: 0; padding: 12px 14px; gap: 9px; border-radius: 14px; }
+.ysn-ic { width: 30px; height: 30px; border-radius: 9px; }
+.ysn-ic svg { width: 16px; height: 16px; }
+.ysn-tt span { font-size: 10.5px; }
+.ysn-tt strong { font-size: 15.5px; }
+.ysn-badge, .ysn-online { font-size: 11px; padding: 2px 8px; }
+.ysn-mid { gap: 12px; }
+.ysn-lic .ysn-ring { width: 60px !important; height: 60px !important; }
+.ysn-ring-in strong { font-size: 16px; }
+.ysn-ring-in strong.inf { font-size: 24px; }
+.ysn-facts { font-size: 12.5px; }
+.ysn-facts strong { font-size: 15px; }
+.ysn-foot { padding-top: 8px; font-size: 12px; }
+.ysn-foot button { padding: 3px 9px; font-size: 12px; }
+.ysn-sto { gap: 14px; }
+.ysn-ring.big { width: 112px; height: 112px; }
+.ysn-ring.big .ysn-ring-in strong { font-size: 21px; }
+.ysn-ring.big .ysn-ring-in small { font-size: 11px; }
+.ysn-sto-list { gap: 5px; }
+.ysn-sto-h strong { font-size: 14.5px; }
+.ysn-row { font-size: 13px; }
+.ysn-row i { width: 10px; height: 10px; }
+.ysn-health { font-size: 11.5px; padding: 2px 8px; }
+.ysn-tiles { gap: 6px; }
+.ysn-tiles div { padding: 6px 9px; border-radius: 10px; }
+.ysn-tiles strong { font-size: 13px; }
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the
