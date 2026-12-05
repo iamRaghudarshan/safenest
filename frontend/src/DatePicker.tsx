@@ -222,3 +222,129 @@ function Calendar({ anchor, tone, value, min, max, onPick, onClose }: {
 
   return createPortal(phone ? <div className="dp-scrim" onMouseDown={onClose}>{body}</div> : body, document.body)
 }
+
+// ------------------------------------------------------------------ time
+
+/** "18:30" -> { h: 18, m: 30 }; anything else -> null. */
+function parseTime(v: string | null | undefined): { h: number; m: number } | null {
+  const m = /^(\d{1,2}):(\d{2})/.exec(v || '')
+  if (!m) return null
+  const h = +m[1], mm = +m[2]
+  return h < 24 && mm < 60 ? { h, m: mm } : null
+}
+const fmtTime = (t: { h: number; m: number }) => `${String(t.h).padStart(2, '0')}:${String(t.m).padStart(2, '0')}`
+/** "6:30 pm" — read the way people say it. */
+export function prettyTime(t: { h: number; m: number }) {
+  const h12 = t.h % 12 === 0 ? 12 : t.h % 12
+  return `${h12}:${String(t.m).padStart(2, '0')} ${t.h < 12 ? 'am' : 'pm'}`
+}
+
+/** SafeNest's time field: the companion to DateField, in the same style.
+ *  The value stays the "HH:MM" (24-hour) string the screens already store. */
+export function TimeField({ value, onChange, placeholder = 'Pick a time', className, id }: {
+  value: string | null | undefined; onChange: (v: string) => void
+  placeholder?: string; className?: string; id?: string
+}) {
+  const sel = parseTime(value)
+  const [open, setOpen] = useState(false)
+  const btn = useRef<HTMLButtonElement>(null)
+  const [tone, setTone] = useState('#2549e0')
+  return (
+    <>
+      <button type="button" id={id} ref={btn} className={`dp-field input${className ? ' ' + className : ''}${sel ? '' : ' empty'}`}
+        aria-haspopup="dialog" aria-expanded={open}
+        onClick={() => { if (open) setOpen(false); else { setTone(toneFor(btn.current)); setOpen(true) } }}>
+        <svg className="dp-ic" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" />
+        </svg>
+        <span className="dp-val">{sel ? prettyTime(sel) : placeholder}</span>
+        {sel && (
+          <span className="dp-x" role="button" tabIndex={-1} aria-label="Clear time"
+            onClick={(e) => { e.stopPropagation(); onChange('') }}>✕</span>
+        )}
+      </button>
+      {open && <TimePanel anchor={btn} tone={tone} value={sel}
+        onPick={(t, done) => { onChange(t ? fmtTime(t) : ''); if (done) { setOpen(false); btn.current?.focus() } }}
+        onClose={() => { setOpen(false); btn.current?.focus() }} />}
+    </>
+  )
+}
+
+function TimePanel({ anchor, tone, value, onPick, onClose }: {
+  anchor: React.RefObject<HTMLButtonElement | null>; tone: string; value: { h: number; m: number } | null
+  onPick: (t: { h: number; m: number } | null, done: boolean) => void; onClose: () => void
+}) {
+  const pop = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState<CSSProperties>({ visibility: 'hidden' })
+  const phone = typeof window !== 'undefined' && window.innerWidth < 640
+  const cur = value || { h: 9, m: 0 }
+  const pm = cur.h >= 12
+  const h12 = cur.h % 12 === 0 ? 12 : cur.h % 12
+
+  useLayoutEffect(() => {
+    if (phone) { setPos({}); return }
+    const place = () => {
+      const a = anchor.current?.getBoundingClientRect(); const p = pop.current
+      if (!a || !p) return
+      const h = p.offsetHeight, w = p.offsetWidth
+      const below = window.innerHeight - a.bottom
+      const top = below >= h + 12 || a.top < h + 12 ? Math.min(a.bottom + 6, window.innerHeight - h - 8) : a.top - h - 6
+      setPos({ top, left: Math.max(8, Math.min(a.left, window.innerWidth - w - 8)) })
+    }
+    place()
+    window.addEventListener('resize', place); window.addEventListener('scroll', place, true)
+    return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true) }
+  }, [anchor, phone])
+
+  useEffect(() => {
+    const down = (e: MouseEvent) => {
+      const n = e.target as Node
+      if (pop.current?.contains(n) || anchor.current?.contains(n)) return
+      onClose()
+    }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); e.preventDefault(); onClose() } }
+    document.addEventListener('mousedown', down, true)
+    document.addEventListener('keydown', key, true)
+    return () => { document.removeEventListener('mousedown', down, true); document.removeEventListener('keydown', key, true) }
+  }, [anchor, onClose])
+
+  const setH = (hh: number) => onPick({ h: (hh % 12) + (pm ? 12 : 0), m: cur.m }, false)
+  const setM = (mm: number) => onPick({ h: cur.h, m: mm }, false)
+  const setPm = (on: boolean) => onPick({ h: (cur.h % 12) + (on ? 12 : 0), m: cur.m }, false)
+  const quick = [{ l: 'Morning', t: { h: 9, m: 0 } }, { l: 'Noon', t: { h: 12, m: 0 } }, { l: 'Evening', t: { h: 18, m: 0 } }, { l: 'Night', t: { h: 21, m: 0 } }]
+
+  const body = (
+    <div className={`dp-pop tp-pop${phone ? ' phone' : ''}`} ref={pop} style={{ ...pos, '--dp': tone } as CSSProperties}
+      role="dialog" aria-label="Choose a time" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="dp-head tp-head">
+        <span className="dp-year">{value ? 'Reminder at' : 'No time yet'}</span>
+        <strong className="dp-big">{value ? prettyTime(value) : 'Pick a time'}</strong>
+        <div className="tp-ampm" role="group" aria-label="AM or PM">
+          <button type="button" className={!pm ? 'on' : ''} onClick={() => setPm(false)}>AM</button>
+          <button type="button" className={pm ? 'on' : ''} onClick={() => setPm(true)}>PM</button>
+        </div>
+      </div>
+      <div className="tp-lab">Hour</div>
+      <div className="tp-grid h">
+        {Array.from({ length: 12 }, (_, i) => i + 1).map((hh) => (
+          <button type="button" key={hh} className={`dp-cell${value && hh === h12 ? ' on' : ''}`} onClick={() => setH(hh)}>{hh}</button>
+        ))}
+      </div>
+      <div className="tp-lab">Minute</div>
+      <div className="tp-grid m">
+        {Array.from({ length: 12 }, (_, i) => i * 5).map((mm) => (
+          <button type="button" key={mm} className={`dp-cell${value && mm === cur.m ? ' on' : ''}`} onClick={() => setM(mm)}>:{String(mm).padStart(2, '0')}</button>
+        ))}
+      </div>
+      <div className="dp-quick">
+        {quick.map((q) => (
+          <button type="button" key={q.l} className={`dp-chip${value && value.h === q.t.h && value.m === q.t.m ? ' on' : ''}`}
+            onClick={() => onPick(q.t, true)}>{q.l} · {prettyTime(q.t)}</button>
+        ))}
+        {value && <button type="button" className="dp-chip clear" onClick={() => onPick(null, true)}>Clear</button>}
+      </div>
+      <div className="tp-foot"><button type="button" className="btn sm" onClick={() => { if (!value) onPick(cur, true); else onClose() }}>Done</button></div>
+    </div>
+  )
+  return createPortal(phone ? <div className="dp-scrim" onMouseDown={onClose}>{body}</div> : body, document.body)
+}

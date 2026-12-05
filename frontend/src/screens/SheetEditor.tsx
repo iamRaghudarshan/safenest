@@ -20,6 +20,7 @@
 // another tab or the phone saved in between, the server answers 409 and this
 // screen asks — reload theirs, or overwrite with mine — instead of letting
 // whichever saved last silently win.
+import { ActIc } from '../ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createUniver, LocaleType, mergeLocales } from '@univerjs/presets'
 import type { FUniver } from '@univerjs/presets'
@@ -330,7 +331,7 @@ export default function SheetEditor({ id }: { id: number }) {
         {canEdit && doc && <button className="se-btn" onClick={() => setVersions(true)} title="Versions">↺<span className="se-lbl">Versions</span></button>}
         {/* Not inside the phone's web view: a web view cannot save a blob
             download, and the phone app already downloads from its own list. */}
-        {doc && !embedded && <button className="se-btn" onClick={download} title="Download as a file">⤓</button>}
+        {doc && !embedded && <button className="se-btn" onClick={download} title="Download as a file" aria-label="Download as a file">{ActIc.download}</button>}
         {!embedded && <button className="se-btn primary" onClick={close}>Done</button>}
       </div>
 

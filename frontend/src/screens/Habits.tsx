@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
+import { TimeField } from '../DatePicker'
 import { api } from '../api'
 import { useResource } from '../useResource'
 import { useToast } from '../toast'
-import { Sheet, Field, Segment } from '../ui'
+import { Sheet, Field, Segment, MoreMenu, ActIc } from '../ui'
 import { useAttention } from '../attention'
 import { ModuleScreen } from './Scaffold'
-import { IcEdit, IcTrash } from '../icons'
 import { istNow, isoOf } from '../format'
 import type { Habit, HabitDay } from '../types'
 
@@ -88,7 +88,6 @@ function HabitCard({ h, onCheck, onOpen, onEdit, onArchive, onDelete }: {
   h: Habit; onCheck: (h: Habit, count?: number) => void; onOpen: () => void
   onEdit: () => void; onArchive: () => void; onDelete: () => void
 }) {
-  const [menu, setMenu] = useState(false)
   const measured = h.target > 1 && !!h.unit
   const done = h.done_today
   const c = h.color || 'var(--c-habits)'
@@ -128,8 +127,11 @@ function HabitCard({ h, onCheck, onOpen, onEdit, onArchive, onDelete }: {
 
         <WeekStrip week={h.week} color={c} />
 
-        <button onClick={() => setMenu((m) => !m)} className="task-del" aria-label="More"
-          style={{ fontSize: 18 }}>⋯</button>
+        <MoreMenu label={`Actions for ${h.name}`} items={[
+          { label: 'Edit', icon: ActIc.edit, onClick: onEdit },
+          { label: h.archived ? 'Un-archive' : 'Archive', icon: ActIc.archive, onClick: onArchive },
+          { label: 'Delete', icon: ActIc.trash, danger: true, onClick: () => { if (window.confirm(`Delete the habit “${h.name}”?`)) onDelete() } },
+        ]} />
       </div>
 
       {measured && h.active_today && (
@@ -143,13 +145,6 @@ function HabitCard({ h, onCheck, onOpen, onEdit, onArchive, onDelete }: {
         </div>
       )}
 
-      {menu && (
-        <div className="swipe-actions">
-          <button className="btn ghost sm" style={{ flex: 1 }} onClick={() => { setMenu(false); onEdit() }}><IcEdit className="ic" /> Edit</button>
-          <button className="btn ghost sm" style={{ flex: 1 }} onClick={() => { setMenu(false); onArchive() }}>{h.archived ? 'Un-archive' : 'Archive'}</button>
-          <button className="btn danger sm" style={{ flex: 1 }} onClick={() => { setMenu(false); onDelete() }}><IcTrash className="ic" /> Delete</button>
-        </div>
-      )}
     </div>
   )
 }
@@ -281,7 +276,7 @@ function HabitForm({ edit, onSave, onClose }: {
       </div>
 
       <Field label="Reminder (optional)">
-        <input className="input" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+        <TimeField value={time} onChange={(v) => setTime(v)} placeholder="No reminder" />
       </Field>
 
       <Field label="Note (optional)">

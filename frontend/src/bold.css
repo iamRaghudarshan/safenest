@@ -1967,6 +1967,31 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
   .selbar-all { display: none; }
 }
 
+
+/* ================================================= Time picker (TimeField) */
+.tp-head { display: flex; flex-direction: column; }
+.tp-ampm { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px;
+  background: rgba(255, 255, 255, .18); }
+.tp-ampm button { height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: #fff; font: inherit; font-size: 12.5px;
+  font-weight: 800; cursor: pointer; }
+.tp-ampm button.on { background: #fff; color: var(--dp); }
+.tp-lab { margin: 6px 2px 5px; font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #94a3b8; }
+.tp-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
+.tp-grid .dp-cell { height: 36px; font-size: 14px; border-radius: 10px; }
+.tp-pop .dp-quick .dp-chip { font-size: 12px; }
+.tp-foot { display: flex; justify-content: flex-end; margin-top: 10px; }
+.tp-foot .btn { background: var(--dp); color: #fff; border: 0; min-width: 84px; }
+.notif-time.dp-field { width: auto; min-width: 140px; }
+
+/* Users list: small row actions instead of a strip of full-width buttons. */
+.adm-acts { display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+
+/* Viewer top-bar icons. */
+.viewer-btn svg { width: 19px; height: 19px; }
+.viewer-btn.on { color: #fbbf24; }
+.viewer-btn.sheet-edit svg { width: 16px; height: 16px; margin-right: 4px; vertical-align: -3px; }
+.se-btn svg { width: 17px; height: 17px; vertical-align: -3px; }
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { TimeField } from '../DatePicker'
 import { backdropPref, setBackdropPref } from '../NatureBackdrop'
 import { api, ApiError, errorMessage, tokenStore } from '../api'
 import { useAuth } from '../auth'
@@ -463,9 +464,9 @@ function NotificationSettings({ onOpenHistory }: { onOpenHistory: () => void }) 
       {on && !blocked && (
         <>
           <SettingsRow icon="🕗" tint="var(--c-todo)" label="Send at" right={
-            <input className="input notif-time" type="time" value={time}
-              onChange={(e) => {
-                const [h, m] = e.target.value.split(':').map(Number)
+            <TimeField className="notif-time" value={time}
+              onChange={(v) => {
+                const [h, m] = v.split(':').map(Number)
                 if (!Number.isNaN(h)) patch({ sendHour: h, sendMinute: m || 0 })
               }} />
           } />

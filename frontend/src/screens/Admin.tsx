@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useNav } from '../nav'
 import { useToast } from '../toast'
-import { TopBar, Sheet, Field, Segment, Spinner } from '../ui'
+import { TopBar, Sheet, Field, Segment, Spinner, ActIc, ActionIcon } from '../ui'
 import { MODULES } from '../modules'
 import type { AdminUser, ModuleKey } from '../types'
 
@@ -56,10 +56,10 @@ export default function Admin() {
                   <div className="s">{u.email} · {u.role === 'admin' ? 'All access' : `${u.modules_granted} modules`}</div>
                 </div>
               </div>
-              <div className="swipe-actions">
-                <button className="btn ghost sm" style={{ flex: 1 }} onClick={() => setEdit(u)}>Edit</button>
-                {u.role !== 'admin' && <button className="btn ghost sm" style={{ flex: 1 }} onClick={() => setPerms(u)}>Permissions</button>}
-                <button className="btn danger sm" style={{ flex: 1 }} onClick={() => setConfirmDel(u)}>Delete</button>
+              <div className="adm-acts">
+                <button className="bin-restore" onClick={() => setEdit(u)}>{ActIc.edit} Edit</button>
+                {u.role !== 'admin' && <button className="bin-restore" onClick={() => setPerms(u)}>{ActIc.eye} Permissions</button>}
+                <ActionIcon label={`Delete ${u.name}`} danger onClick={() => setConfirmDel(u)}>{ActIc.trash}</ActionIcon>
               </div>
             </div>
           ))}

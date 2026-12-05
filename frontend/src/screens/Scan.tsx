@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { tokenStore } from '../api'
 import { useToast } from '../toast'
-import { TopBar, Field, Spinner } from '../ui'
+import { TopBar, Field, Spinner, ActIc } from '../ui'
 import { useOverlayBack } from '../nav'
 import { Zoomable } from '../Zoomable'
 import { DETECT_W, detect, quadDrift, sample, scaleQuad, type Detection } from '../scanner/detect'
@@ -606,7 +606,7 @@ function PagePreview({ page, index, total, busy, onBack, onPrev, onNext, onRotat
         </div>
         <button className="viewer-btn" onClick={onRotate} disabled={busy} aria-label="Rotate">⟳</button>
         <button className="viewer-btn" onClick={onRecrop} disabled={busy} aria-label="Re-crop">⛶</button>
-        <button className="viewer-btn danger" onClick={() => setConfirm(true)} aria-label="Delete">🗑</button>
+        <button className="viewer-btn danger" onClick={() => setConfirm(true)} aria-label="Delete" title="Delete">{ActIc.trash}</button>
       </div>
 
       <div className="viewer-bottom col">

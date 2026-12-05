@@ -1205,28 +1205,24 @@ function DocViewer({ d, canEdit, onClose, onFav, onDelete, onEdit, onChanged }: 
       </div>
 
       <div className={`viewer-top${showChrome ? '' : ' hidden'}`}>
-        <button className="viewer-btn" onClick={onClose} aria-label="Close">✕</button>
+        <button className="viewer-btn" onClick={onClose} aria-label="Close" title="Close">{ActIc.close}</button>
         <div className="viewer-title">
           <div className="vt-main">{d.title}</div>
           <div className="vt-sub">{meta.emoji} {meta.label}</div>
         </div>
         {canEdit && d.sheet_editable && (
-          <button className="viewer-btn sheet-edit" onClick={editSheet} title="Edit in Sheets">✎ Edit</button>
+          <button className="viewer-btn sheet-edit" onClick={editSheet} title="Edit in Sheets">{ActIc.edit} Edit</button>
         )}
-        <button className="viewer-btn" onClick={onFav} aria-label="Favourite">{d.is_favourite ? '★' : '☆'}</button>
-        <button className="viewer-btn" onClick={() => openOrDownload(true)} disabled={saving} aria-label="Download">
-          {saving ? '…' : '⤓'}
+        <button className={`viewer-btn${d.is_favourite ? ' on' : ''}`} onClick={onFav} aria-label={d.is_favourite ? 'Remove star' : 'Star'} title={d.is_favourite ? 'Remove star' : 'Star'}>{d.is_favourite ? ActIc.star : ActIc.starLine}</button>
+        <button className="viewer-btn" onClick={() => openOrDownload(true)} disabled={saving} aria-label="Download" title="Download">
+          {saving ? '…' : ActIc.download}
         </button>
-        <button className="viewer-btn" onClick={share} disabled={saving}
-          aria-label="Share" title="Share">↗</button>
-        {canEdit && <button className="viewer-btn" onClick={() => setVersions(true)}
-          aria-label="Versions" title="Versions">↺</button>}
-        {canEdit && <button className="viewer-btn" onClick={() => setTyping(true)}
-          aria-label="What kind of document" title="What kind of document">🏷</button>}
-        {canEdit && <button className="viewer-btn" onClick={copy} disabled={saving}
-          aria-label="Make a copy" title="Make a copy">⧉</button>}
-        {canEdit && <button className="viewer-btn" onClick={onEdit} aria-label="Edit">✎</button>}
-        {canEdit && <button className="viewer-btn danger" onClick={() => setConfirm(true)} aria-label="Delete">{ActIc.trash}</button>}
+        <button className="viewer-btn" onClick={share} disabled={saving} aria-label="Share" title="Share">{ActIc.share}</button>
+        {canEdit && <button className="viewer-btn" onClick={() => setVersions(true)} aria-label="Versions" title="Versions">{ActIc.history}</button>}
+        {canEdit && <button className="viewer-btn" onClick={() => setTyping(true)} aria-label="What kind of document" title="What kind of document">{ActIc.tag}</button>}
+        {canEdit && <button className="viewer-btn" onClick={copy} disabled={saving} aria-label="Make a copy" title="Make a copy">{ActIc.copy}</button>}
+        {canEdit && <button className="viewer-btn" onClick={onEdit} aria-label="Edit details" title="Edit details">{ActIc.edit}</button>}
+        {canEdit && <button className="viewer-btn danger" onClick={() => setConfirm(true)} aria-label="Move to recycle bin" title="Move to recycle bin">{ActIc.trash}</button>}
       </div>
 
       <div className={`viewer-bottom col${showChrome ? '' : ' hidden'}`}>

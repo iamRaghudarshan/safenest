@@ -1588,29 +1588,29 @@ function Lightbox({ photo, onClose, onFav, onTrash, canEdit, albumId, onRemoveFr
       </div>
 
       <div className={`viewer-top${showChrome ? '' : ' hidden'}`}>
-        <button className="viewer-btn" onClick={onClose} aria-label="Close">✕</button>
+        <button className="viewer-btn" onClick={onClose} aria-label="Close" title="Close">{ActIc.close}</button>
         <div className="viewer-title">
           <div className="vt-main">{photo.caption || (isVideo ? 'Video' : 'Photo')}</div>
           <div className="vt-sub">{fmtDate(photo.taken_at)}</div>
         </div>
-        <button className="viewer-btn" onClick={onFav} aria-label="Favourite">
-          {photo.is_favourite ? '★' : '☆'}
+        <button className={`viewer-btn${photo.is_favourite ? ' on' : ''}`} onClick={onFav} aria-label="Favourite" title={photo.is_favourite ? 'Remove from favourites' : 'Favourite'}>
+          {photo.is_favourite ? ActIc.star : ActIc.starLine}
         </button>
         {canEdit && (
           <button className="viewer-btn" onClick={() => setEditing(true)}
             aria-label={isVideo ? 'Trim video' : 'Edit photo'}
-            title={isVideo ? 'Trim' : 'Edit'}>{isVideo ? '✂' : '✎'}</button>
+            title={isVideo ? 'Trim' : 'Edit'}>{isVideo ? ActIc.scissors : ActIc.edit}</button>
         )}
-        <button className="viewer-btn" onClick={() => setDetailsOpen(true)} aria-label="Photo details" title="Details">ⓘ</button>
+        <button className="viewer-btn" onClick={() => setDetailsOpen(true)} aria-label="Photo details" title="Details">{ActIc.info}</button>
         <button className="viewer-btn" onClick={share} disabled={saving}
           aria-label="Share" title="Share">
-          {saving ? '…' : '↗'}
+          {saving ? '…' : ActIc.share}
         </button>
-        <button className="viewer-btn" onClick={download} disabled={saving} aria-label="Download">
-          {saving ? '…' : '⤓'}
+        <button className="viewer-btn" onClick={download} disabled={saving} aria-label="Download" title="Download">
+          {saving ? '…' : ActIc.download}
         </button>
         {canEdit && (
-          <button className="viewer-btn danger" onClick={onTrash} aria-label="Move to trash">{ActIc.trash}</button>
+          <button className="viewer-btn danger" onClick={onTrash} aria-label="Move to trash" title="Move to trash">{ActIc.trash}</button>
         )}
       </div>
 
