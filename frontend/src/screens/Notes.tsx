@@ -271,19 +271,6 @@ export default function Notes() {
         </div>
       </div>
 
-      {/* The "Take a note…" bar, the way Keep opens. */}
-      {bucket === 'active' && (
-        <NewChooser align="left" onPick={(k) => setEditing(k === 'list' ? 'new-list' : 'new')} trigger={(open, toggle) => (
-          <button className="nt-take" onClick={toggle} aria-expanded={open}>
-            <span className="nt-take-ic"><IcNote /></span>
-            <span className="nt-take-t">Take a note…</span>
-            <span className="nt-take-k">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-              New
-            </span>
-          </button>
-        )} />
-      )}
       {bucket === 'trashed' && notes.length > 0 && (
         <div className="bin-note">{ActIc.info} Notes in the bin can be restored, or deleted for good from each note’s menu.</div>
       )}
