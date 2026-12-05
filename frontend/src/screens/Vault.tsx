@@ -91,7 +91,7 @@ function VaultForm({ initial, onSave, onDelete, onClose }: {
       </Field>
       <button className="btn block" onClick={() => onSave(f)} disabled={!f.title}>{initial ? 'Save changes' : 'Save to vault'}</button>
       {initial && <HistoryLink entity="vault" id={initial.id} label={initial.title} block />}
-      {initial && <button className="btn danger block" style={{ marginTop: 10 }} onClick={() => onDelete(initial.id)}>Delete item</button>}
+      {initial && <button className="btn danger block" style={{ marginTop: 10 }} onClick={() => { if (window.confirm('Delete this item? This cannot be undone.')) onDelete(initial.id) }}>Delete item</button>}
     </Sheet>
   )
 }

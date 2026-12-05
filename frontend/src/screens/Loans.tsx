@@ -136,7 +136,7 @@ function LoanForm({ initial, onSave, onDelete, onChanged, onClose }: { initial: 
       )}
       <button className="btn block" onClick={() => onSave(f)} disabled={!f.lender}>{initial ? 'Save changes' : 'Add loan'}</button>
       {initial && <HistoryLink entity="loan" id={initial.id} label={initial.lender} block />}
-      {initial && <button className="btn danger block" style={{ marginTop: 10 }} onClick={() => onDelete(initial.id)}>Remove loan</button>}
+      {initial && <button className="btn danger block" style={{ marginTop: 10 }} onClick={() => { if (window.confirm('Delete this loan? This cannot be undone.')) onDelete(initial.id) }}>Delete loan</button>}
     </Sheet>
   )
 }

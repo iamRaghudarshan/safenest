@@ -4,7 +4,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useToast } from '../toast'
-import { Sheet, Field, Dropdown } from '../ui'
+import { TopBar, Sheet, Field, Dropdown, ActionIcon, ActIc } from '../ui'
+import { IcNote } from '../icons'
 import type { Note, NoteItem } from '../types'
 
 // Keep's pastels. Fixed (not theme vars) because a note's colour is its identity
@@ -70,15 +71,11 @@ export default function Notes() {
   const others = notes.filter((n) => !n.pinned)
 
   return (
-    <div className="screen">
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '4px 2px 12px' }}>
-        <h2 style={{ margin: 0, flex: '0 0 auto' }}>Notes</h2>
-        <input className="input" placeholder="Search notes…" value={q}
-          onChange={(e) => setQ(e.target.value)} style={{ flex: 1, maxWidth: 360 }} />
-        {bucket === 'active' && (
-          <button className="btn sm" onClick={() => setEditing('new')}>＋ New</button>
-        )}
-      </div>
+    <div className="screen notes-screen">
+      {/* Same header as every other page: title left, the one "add" button right. */}
+      <TopBar title="Notes" icon={<IcNote />}
+        sub={loading ? undefined : `${notes.length} note${notes.length === 1 ? '' : 's'}`}
+        right={bucket === 'active' ? <button className="btn sm mod-add-btn" onClick={() => setEditing('new')}>＋ New note</button> : undefined} />
 
       {/* The "Take a note…" bar, the way Google Keep opens. */}
       {bucket === 'active' && (
@@ -114,6 +111,8 @@ export default function Notes() {
             </>}
           </Dropdown>
         )}
+        <input className="input ph-search" placeholder="Search notes…" value={q}
+          onChange={(e) => setQ(e.target.value)} style={{ marginLeft: 'auto' }} />
       </div>
 
       {loading ? (
@@ -196,17 +195,17 @@ function NoteCard({ n, onOpen, onAct, onDel, bucket }: {
           {n.labels.map((l) => <span key={l} className="pill" style={{ fontSize: 11 }}>{l}</span>)}
         </div>
       )}
-      <div style={{ display: 'flex', gap: 4, marginTop: 8, justifyContent: 'flex-end' }} onClick={(e) => e.stopPropagation()}>
+      <div className="row-acts note-acts" onClick={(e) => e.stopPropagation()}>
         {bucket === 'trashed' ? (
           <>
-            <IconBtn title="Restore" onClick={() => onAct(n.id, 'restore')}>↩</IconBtn>
-            <IconBtn title="Delete for good" onClick={() => onDel(n.id)}>🗑</IconBtn>
+            <ActionIcon label="Restore" onClick={() => onAct(n.id, 'restore')}>{ActIc.restore}</ActionIcon>
+            <ActionIcon label="Delete for good" danger onClick={() => onDel(n.id)}>{ActIc.trash}</ActionIcon>
           </>
         ) : (
           <>
-            <IconBtn title={n.pinned ? 'Unpin' : 'Pin'} onClick={() => onAct(n.id, 'pin')}>{n.pinned ? '📌' : '📍'}</IconBtn>
-            <IconBtn title={bucket === 'archived' ? 'Unarchive' : 'Archive'} onClick={() => onAct(n.id, 'archive')}>🗄</IconBtn>
-            <IconBtn title="Move to bin" onClick={() => onAct(n.id, 'trash')}>🗑</IconBtn>
+            <ActionIcon label={n.pinned ? 'Unpin' : 'Pin to top'} onClick={() => onAct(n.id, 'pin')}>{ActIc.pin}</ActionIcon>
+            <ActionIcon label={bucket === 'archived' ? 'Unarchive' : 'Archive'} onClick={() => onAct(n.id, 'archive')}>{ActIc.archive}</ActionIcon>
+            <ActionIcon label="Move to bin" danger onClick={() => onAct(n.id, 'trash')}>{ActIc.trash}</ActionIcon>
           </>
         )}
       </div>
@@ -214,14 +213,6 @@ function NoteCard({ n, onOpen, onAct, onDel, bucket }: {
   )
 }
 
-function IconBtn({ children, title, onClick }: { children: React.ReactNode; title: string; onClick: () => void }) {
-  return (
-    <button title={title} onClick={onClick} style={{
-      border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 15,
-      padding: '2px 5px', borderRadius: 7, lineHeight: 1,
-    }}>{children}</button>
-  )
-}
 
 function NoteEditor({ note, onSave, onClose, onAct, onDel }: {
   note: Note | null

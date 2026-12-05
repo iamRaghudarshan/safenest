@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react'
 import { useNav } from '../nav'
 import { useAuth } from '../auth'
 import { MODULES } from '../modules'
-import { TopBar, Empty } from '../ui'
+import { TopBar, Empty, ActionIcon, ActIc } from '../ui'
 import { PullToRefresh } from '../PullToRefresh'
 import { IcEdit, IcTrash } from '../icons'
 import type { ModuleKey } from '../types'
@@ -123,15 +123,27 @@ export function Row({ color, icon, title, subtitle, right, onEdit, onDelete }: {
   onEdit?: () => void; onDelete?: () => void
 }) {
   const [open, setOpen] = useState(false)
+  // On a computer a click opens the record (the usual web pattern) and the row
+  // shows Edit / Delete on hover; on a phone a tap reveals the two buttons.
+  const desktop = () => typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches
   return (
-    <div className="card" style={{ padding: 14 }}>
-      <div className="rowitem" onClick={() => (onEdit || onDelete) && setOpen((o) => !o)}>
+    <div className="card row-card" style={{ padding: 14 }}>
+      <div className="rowitem" onClick={() => {
+        if (desktop() && onEdit) { onEdit(); return }
+        if (onEdit || onDelete) setOpen((o) => !o)
+      }}>
         <div className="grip" style={{ background: color }}>{icon}</div>
         <div className="main">
           <div className="t">{title}</div>
           {subtitle && <div className="s">{subtitle}</div>}
         </div>
         {right && <div className="amt">{right}</div>}
+        {(onEdit || onDelete) && (
+          <div className="row-acts">
+            {onEdit && <ActionIcon label="Edit" onClick={onEdit}>{ActIc.edit}</ActionIcon>}
+            {onDelete && <ActionIcon label="Delete" danger onClick={onDelete}>{ActIc.trash}</ActionIcon>}
+          </div>
+        )}
       </div>
       {open && (onEdit || onDelete) && (
         <div className="swipe-actions">

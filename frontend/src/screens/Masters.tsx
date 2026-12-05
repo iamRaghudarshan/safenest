@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useNav } from '../nav'
 import { useToast } from '../toast'
-import { TopBar, Spinner, Empty, Sheet, Field, Dropdown } from '../ui'
+import { TopBar, Spinner, Empty, Sheet, Field, Dropdown, ActionIcon, ActIc } from '../ui'
 import type { MasterItem, MasterTypeMeta } from '../types'
 
 const EMOJI_SUGGEST = ['🪪', '💳', '🛡️', '🚗', '🏠', '🏥', '🎓', '📄', '✈️', '🏦', '🧾', '🔑', '📁', '⭐', '🩺', '📜']
@@ -58,7 +58,7 @@ export default function Masters() {
   }
 
   const headerRight = type
-    ? <button className="btn sm" onClick={() => setAddOpen(true)}>＋ Add</button>
+    ? <button className="btn sm" onClick={() => setAddOpen(true)}>＋ Add item</button>
     : undefined
 
   return (
@@ -110,11 +110,11 @@ export default function Masters() {
                         <div className="mst-label">{m.label}</div>
                         {!m.is_active && <div className="mst-hidden">Hidden</div>}
                       </div>
-                      <button className="mst-act" onClick={() => toggleActive(m)} title={m.is_active ? 'Hide' : 'Show'}>
-                        {m.is_active ? 'Hide' : 'Show'}
-                      </button>
-                      <button className="mst-act" onClick={() => setEdit(m)}>Edit</button>
-                      <button className="mst-act danger" onClick={() => remove(m)}>✕</button>
+                      <div className="row-acts on">
+                        <ActionIcon label={m.is_active ? 'Hide from lists' : 'Show in lists'} onClick={() => toggleActive(m)}>{ActIc.eye}</ActionIcon>
+                        <ActionIcon label="Edit" onClick={() => setEdit(m)}>{ActIc.edit}</ActionIcon>
+                        <ActionIcon label="Delete" danger onClick={() => { if (window.confirm(`Delete "${m.label}"?`)) remove(m) }}>{ActIc.trash}</ActionIcon>
+                      </div>
                     </div>
                   ))}
                 </div>}

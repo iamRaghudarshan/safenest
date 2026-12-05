@@ -116,7 +116,7 @@ export default function Expenses() {
                   {openId === e.id && (
                     <div className="swipe-actions">
                       <HistoryLink entity="expense" id={e.id} label={`${e.category} ${e.amount}`} />
-                      <button className="btn danger sm" style={{ flex: 1 }} onClick={() => { remove(e.id); toast('Deleted'); setOpenId(null) }}>Delete</button>
+                      <button className="btn danger sm" style={{ flex: 1 }} onClick={() => { if (!window.confirm('Delete this transaction?')) return; remove(e.id); toast('Deleted'); setOpenId(null) }}>Delete</button>
                     </div>
                   )}
                 </div>

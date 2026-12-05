@@ -1048,6 +1048,66 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
   .appbar { height: 52px; box-sizing: border-box; }
 }
 
+
+/* ================================================= Item actions, one pattern */
+/* Every list in the app now uses the same three places for actions:
+   page header = adding things (+ New / Add) and the bin;
+   a row or card = small icon buttons that appear on hover (always on a phone);
+   anything rarer or destructive = the "⋯" menu, delete last and in red. */
+.act-ic { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 9px;
+          background: transparent; color: #64748b; cursor: pointer; transition: background .12s, color .12s; }
+.act-ic:hover, .act-ic.open { background: color-mix(in srgb, var(--poso-600, #2549e0) 11%, #fff); color: var(--poso-600, #2549e0); }
+.act-ic.danger:hover { background: #fee2e2; color: #dc2626; }
+.act-ic:focus-visible { outline: 2px solid var(--poso-600, #2549e0); outline-offset: 1px; }
+.row-acts { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+@media (hover: hover) and (min-width: 1024px) {
+  .row-acts:not(.on) { opacity: 0; transition: opacity .12s; }
+  :is(.row-card, .task, .card, .mst-row, .doc-card, .folder-tile):hover .row-acts,
+  .row-acts:focus-within { opacity: 1; }
+}
+.row-card .rowitem { cursor: pointer; }
+.note-acts { display: flex; justify-content: flex-end; margin-top: 8px; }
+
+/* The "⋯" panel: icon + label rows, delete in red. */
+.more-menu .dd-pop { min-width: 210px; border-top-width: 0; padding: 6px; }
+.mm-item { gap: 0; }
+.mm-row { display: inline-flex; align-items: center; gap: 10px; }
+.mm-row svg, .mm-row .ic { width: 17px; height: 17px; color: #64748b; flex: none; }
+.mm-item small { padding-left: 27px; }
+.mm-item.danger { color: #dc2626; }
+.mm-item.danger .mm-row svg { color: #dc2626; }
+.mm-item.danger:hover { background: #fef2f2; }
+.more-menu .mm-item.danger { margin-top: 4px; border-top: 1px solid var(--line); border-radius: 0 0 9px 9px; }
+.more-menu .mm-item.danger:first-child { margin-top: 0; border-top: 0; border-radius: 9px; }
+.new-menu .dd-pop { min-width: 250px; }
+.new-menu .mm-row svg { color: var(--poso-600, #2549e0); }
+.cnt-pill { min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px; background: #dc2626; color: #fff;
+            font-size: 11px; font-weight: 700; display: inline-grid; place-items: center; }
+.btn.sm svg { flex: none; }
+
+/* Files: one ⋯ per folder and per file, top-right, instead of loose ✎ ✕ ⤴. */
+.folder-more { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); }
+.doc-more { position: absolute; top: 6px; left: 6px; z-index: 2; }
+.doc-more .act-ic { background: rgba(255, 255, 255, .92); box-shadow: 0 1px 3px rgba(15, 23, 42, .18); }
+.as-list .doc-more { top: 50%; left: auto; right: 40px; transform: translateY(-50%); }
+.as-list .doc-more .act-ic { background: transparent; box-shadow: none; }
+@media (hover: hover) {
+  :is(.folder-more, .doc-more) { opacity: 0; transition: opacity .12s; }
+  :is(.folder-tile, .doc-card):hover :is(.folder-more, .doc-more),
+  :is(.folder-more, .doc-more):focus-within, :is(.folder-more, .doc-more):has(.dd-pop) { opacity: 1; }
+}
+/* An open menu must not be clipped by the card it belongs to. */
+:is(.doc-card, .folder-tile):has(.dd-pop) { overflow: visible; z-index: 30; }
+
+/* Sheets: the row opens the editor, the ⋯ beside it holds the rest. */
+.sheet-row { display: flex; align-items: center; gap: 6px; }
+.sheet-row .sheet-item { flex: 1; min-width: 0; }
+.sheet-more { flex: none; }
+
+/* Desktop has the header's Upload / + New; the round button is for phones. */
+@media (min-width: 1024px) { .media-screen .fab, .notes-screen .fab { display: none; } }
+.ph-upload svg { margin-right: 2px; }
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the

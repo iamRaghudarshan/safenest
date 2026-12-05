@@ -139,6 +139,63 @@ export function Empty({ icon, title, hint, action }: {
 
 export function Spinner() { return <div className="spinner" /> }
 
+/** A small icon action for a row or card (Edit, Move, Delete…). Always has a
+ *  name — shown as a tooltip and read by screen readers — so an icon is never
+ *  a guess. Clicks never fall through to the row underneath. */
+export function ActionIcon({ label, onClick, danger, children }: {
+  label: string; onClick: () => void; danger?: boolean; children: ReactNode
+}) {
+  return (
+    <button type="button" className={`act-ic${danger ? ' danger' : ''}`} title={label} aria-label={label}
+      onClick={(e) => { e.stopPropagation(); onClick() }}>{children}</button>
+  )
+}
+
+/** "⋯" — the place for the less common actions, so a row or header shows one
+ *  quiet button instead of a strip of icons. Destructive items sit last, in red. */
+export function MoreMenu({ items, label = 'More actions', align = 'right' }: {
+  items: ({ label: string; icon?: ReactNode; onClick: () => void; danger?: boolean; hint?: string } | false | null | undefined)[]
+  label?: string; align?: 'left' | 'right'
+}) {
+  const list = items.filter(Boolean) as { label: string; icon?: ReactNode; onClick: () => void; danger?: boolean; hint?: string }[]
+  if (!list.length) return null
+  return (
+    <Dropdown tone="#475569" align={align} className="more-menu"
+      trigger={(open, toggle) => (
+        <button type="button" className={`act-ic more${open ? ' open' : ''}`} title={label} aria-label={label} aria-expanded={open}
+          onClick={(e) => { e.stopPropagation(); toggle() }}>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
+        </button>
+      )}>
+      {(close) => <>{list.map((it) => (
+        <button key={it.label} type="button" className={`dd-item mm-item${it.danger ? ' danger' : ''}`}
+          onClick={(e) => { e.stopPropagation(); close(); it.onClick() }}>
+          <span className="mm-row">{it.icon}<span>{it.label}</span></span>{it.hint && <small>{it.hint}</small>}
+        </button>
+      ))}</>}
+    </Dropdown>
+  )
+}
+
+/** Common action icons, drawn the same everywhere. */
+export const ActIc = {
+  edit: <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>,
+  trash: <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6" /></svg>,
+  move: <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10v6M9 13l3-3 3 3" /></svg>,
+  rename: <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17zM13.5 6.5l3 3" /></svg>,
+  folder: <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 11v5M9.5 13.5h5" /></svg>,
+  upload: <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16" /></svg>,
+  scan: <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M4 12h16" /></svg>,
+  bin: <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16l-1.5 13h-13zM9 7V4h6v3M10 11v6M14 11v6" /></svg>,
+  copy: <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg>,
+  pin: <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3zM12 15v6" /></svg>,
+  archive: <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1" /><path d="M5 9v10h14V9M10 13h4" /></svg>,
+  restore: <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" /></svg>,
+  eye: <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>,
+  tag: <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12V4h8l10 10-8 8zM7.5 7.5h.01" /></svg>,
+  history: <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3" /></svg>,
+}
+
 /** A compact menu button: shows its current value, opens a small panel.
  *  Used where a row of options would take a whole line of the page. Closes on
  *  an outside click, on Escape, and when an option calls `close`. */

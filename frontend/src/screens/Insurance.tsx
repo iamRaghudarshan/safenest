@@ -78,7 +78,7 @@ function InsForm({ initial, onSave, onDelete, onClose }: { initial: Ins | null; 
       </div>
       <button className="btn block" onClick={() => onSave(f)} disabled={!f.provider}>{initial ? 'Save changes' : 'Add policy'}</button>
       {initial && <HistoryLink entity="policy" id={initial.id} label={initial.provider} block />}
-      {initial && <button className="btn danger block" style={{ marginTop: 10 }} onClick={() => onDelete(initial.id)}>Remove policy</button>}
+      {initial && <button className="btn danger block" style={{ marginTop: 10 }} onClick={() => { if (window.confirm('Delete this policy? This cannot be undone.')) onDelete(initial.id) }}>Delete policy</button>}
     </Sheet>
   )
 }

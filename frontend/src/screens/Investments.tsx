@@ -91,7 +91,7 @@ function InvForm({ initial, onSave, onDelete, onClose }: { initial: Investment |
       </div>
       <button className="btn block" onClick={() => onSave(f)} disabled={!f.name}>{initial ? 'Save changes' : 'Add investment'}</button>
       {initial && <HistoryLink entity="investment" id={initial.id} label={initial.name} block />}
-      {initial && <button className="btn danger block" style={{ marginTop: 10 }} onClick={() => onDelete(initial.id)}>Remove investment</button>}
+      {initial && <button className="btn danger block" style={{ marginTop: 10 }} onClick={() => { if (window.confirm('Delete this investment? This cannot be undone.')) onDelete(initial.id) }}>Delete investment</button>}
     </Sheet>
   )
 }

@@ -12,7 +12,7 @@ import { api, errorMessage } from '../api'
 import { useNav } from '../nav'
 import { useAuth } from '../auth'
 import { useToast } from '../toast'
-import { TopBar, Sheet, Field } from '../ui'
+import { TopBar, Sheet, Field, MoreMenu, ActIc } from '../ui'
 import { formatBytes } from '../maintenance'
 import type { DocumentItem } from '../types'
 
@@ -79,6 +79,17 @@ export default function Sheets() {
     finally { setBusy(false) }
   }
 
+  // A spreadsheet is a file, so removing one sends it to the Files recycle bin,
+  // where it can be restored.
+  async function trash(d: DocumentItem) {
+    if (!window.confirm(`Move "${d.title}" to the recycle bin?`)) return
+    try {
+      await api('/api/documents/' + d.id, { method: 'DELETE' })
+      setItems((xs) => xs.filter((x) => x.id !== d.id))
+      toast('Moved to recycle bin')
+    } catch (e) { toast(errorMessage(e)) }
+  }
+
   const shown = q.trim()
     ? items.filter((d) => d.title.toLowerCase().includes(q.trim().toLowerCase()))
     : items
@@ -87,7 +98,7 @@ export default function Sheets() {
     <div className="screen mod-screen" style={{ '--mod': 'var(--c-sheets)' } as React.CSSProperties}>
       <TopBar title="Sheets" icon={<IcSheet />}
         sub={loading ? 'Loading…' : `${items.length} spreadsheet${items.length === 1 ? '' : 's'} · edits save as you type`}
-        right={canCreate ? <button className="btn sm" onClick={() => setCreating(true)}>＋ New</button> : undefined} />
+        right={canCreate ? <button className="btn sm" onClick={() => setCreating(true)}>＋ New spreadsheet</button> : undefined} />
 
       {items.length > 6 && (
         <input className="input" placeholder="Search spreadsheets…" value={q}
@@ -104,13 +115,13 @@ export default function Sheets() {
           {q ? 'Nothing matches that.' : (
             <>
               No spreadsheets yet.<br />
-              <span style={{ fontSize: 13 }}>Tap <b>New</b> to start one, or upload an Excel file in Documents and it will appear here.</span>
+              <span style={{ fontSize: 13 }}>Tap <b>New</b> to start one, or upload an Excel file in Files and it will appear here.</span>
             </>
           )}
           {!q && canCreate && (
             <div style={{ marginTop: 16, display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
               <button className="btn" onClick={() => setCreating(true)}>＋ New spreadsheet</button>
-              <button className="btn ghost" onClick={() => go('documents')}>Open Documents</button>
+              <button className="btn ghost" onClick={() => go('documents')}>Open Files</button>
             </div>
           )}
         </div>
@@ -120,7 +131,8 @@ export default function Sheets() {
             const ok = !!d.sheet_editable
             const ext = (d.ext || '').toUpperCase()
             return (
-              <button key={d.id} className={`sheet-item${ok ? '' : ' off'}`}
+              <div key={d.id} className="sheet-row">
+              <button className={`sheet-item${ok ? '' : ' off'}`}
                 onClick={() => ok ? go(`sheet:${d.id}`) : go('documents')}
                 title={ok ? 'Edit' : whyNot(d.ext)}>
                 <span className={`sheet-badge ${(d.ext || '').toLowerCase()}`}>{ext}</span>
@@ -132,8 +144,18 @@ export default function Sheets() {
                     {(d.ext || '').toLowerCase() === 'csv' || (d.ext || '').toLowerCase() === 'tsv' ? ' · values only' : ''}
                   </span>
                 </span>
-                <span className="sheet-go">{ok ? 'Edit ›' : 'Documents ›'}</span>
+                <span className="sheet-go">{ok ? 'Edit ›' : 'Files ›'}</span>
               </button>
+              {canCreate && (
+                <span className="sheet-more">
+                  <MoreMenu label={`Actions for ${d.title}`} items={[
+                    ok && { label: 'Open', icon: ActIc.edit, onClick: () => go(`sheet:${d.id}`) },
+                    { label: 'Show in Files', icon: ActIc.folder, onClick: () => go('documents') },
+                    { label: 'Move to recycle bin', icon: ActIc.trash, danger: true, onClick: () => trash(d) },
+                  ]} />
+                </span>
+              )}
+              </div>
             )
           })}
         </div>

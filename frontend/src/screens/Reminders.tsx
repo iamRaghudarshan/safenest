@@ -5,7 +5,7 @@ import { useToast } from '../toast'
 import { useNav } from '../nav'
 import { useAttention } from '../attention'
 import { dueLabel } from '../format'
-import { Sheet, Field } from '../ui'
+import { Sheet, Field, ActionIcon, ActIc } from '../ui'
 import { SwipeRow } from '../SwipeRow'
 import { ModuleScreen } from './Scaffold'
 import { MODULES } from '../modules'
@@ -94,7 +94,7 @@ function ReminderRow({ r, onToggle, onEdit, onDelete }: { r: Reminder; onToggle:
             rather than being buried at the end of the date line. */}
         {!done && r.time_fmt && <span className="pill">🕑 {r.time_fmt}</span>}
         {!done && r.days != null && <span className={`pill ${dl.tone}`}>{dl.text}</span>}
-        <button onClick={onDelete} className="task-del" aria-label="Delete">×</button>
+        <div className="row-acts"><ActionIcon label="Delete" danger onClick={onDelete}>{ActIc.trash}</ActionIcon></div>
       </div>
     </SwipeRow>
   )

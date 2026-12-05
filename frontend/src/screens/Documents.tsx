@@ -5,7 +5,7 @@ import { api, apiBlob, errorMessage, tokenStore } from '../api'
 import { useNav, useOverlayBack } from '../nav'
 import { useAuth } from '../auth'
 import { useToast } from '../toast'
-import { TopBar, Spinner, Empty, Sheet, Field, Dropdown } from '../ui'
+import { TopBar, Spinner, Empty, Sheet, Field, Dropdown, MoreMenu, ActIc } from '../ui'
 import { PullToRefresh } from '../PullToRefresh'
 import { formatBytes } from '../maintenance'
 import { shareFile, safeFilename, canShareFiles } from '../share'
@@ -329,23 +329,29 @@ export default function Documents() {
   }
 
   const items = data?.items ?? []
+  // Page actions, the Drive way: one "+ New" menu for everything that adds
+  // something, and the recycle bin as a named button beside it.
   const headerRight = (
     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-      <button className="icon-btn" onClick={() => setTrashOpen(true)} aria-label="Recycle bin" title="Recycle bin">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6" /></svg>
-        {!!data?.trashed && <span className="attn-badge">{data.trashed > 9 ? '9+' : data.trashed}</span>}
+      <button className="btn ghost sm" onClick={() => setTrashOpen(true)}>
+        {ActIc.bin} Recycle bin
+        {!!data?.trashed && <span className="cnt-pill">{data.trashed > 99 ? '99+' : data.trashed}</span>}
       </button>
       {canEdit && (
-        <button className="btn ghost sm" onClick={() => setScanning(true)}>
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M4 12h16" /></svg>
-          Scan
-        </button>
-      )}
-      {canEdit && (
-        <button className="btn sm" onClick={() => fileRef.current?.click()}>
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-          Upload
-        </button>
+        <Dropdown tone="var(--poso-600)" className="new-menu"
+          trigger={(open, toggle) => (
+            <button className="btn sm" onClick={toggle} aria-expanded={open}>
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+              New
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+            </button>
+          )}>
+          {(close) => <>
+            <button className="dd-item mm-item" onClick={() => { close(); fileRef.current?.click() }}><span className="mm-row">{ActIc.upload}<span>Upload files</span></span><small>From this computer</small></button>
+            <button className="dd-item mm-item" onClick={() => { close(); setScanning(true) }}><span className="mm-row">{ActIc.scan}<span>Scan a document</span></span><small>With the camera</small></button>
+            <button className="dd-item mm-item" onClick={() => { close(); setNewFolder(true) }}><span className="mm-row">{ActIc.folder}<span>New folder</span></span><small>Inside the folder you are in</small></button>
+          </>}
+        </Dropdown>
       )}
     </div>
   )
@@ -473,12 +479,7 @@ export default function Documents() {
                   : undefined} />
             : <>
                 {!!(data.folders || []).length && (
-                  <div className="doc-sec"><span>Folders</span>
-                    {canEdit && <button className="doc-sec-act" onClick={() => setNewFolder(true)}>+ New folder</button>}
-                  </div>
-                )}
-                {!(data.folders || []).length && canEdit && !q && !cat && (
-                  <div className="doc-sec"><span /><button className="doc-sec-act" onClick={() => setNewFolder(true)}>+ New folder</button></div>
+                  <div className="doc-sec"><span>Folders</span></div>
                 )}
                 {!!(data.folders || []).length && (
                   <div className="folder-grid">
@@ -503,12 +504,12 @@ export default function Documents() {
                           </span>
                         </button>
                         {canEdit && (
-                          <button className="folder-ren" title="Rename"
-                            onClick={() => setRenaming(f)}>✎</button>
-                        )}
-                        {canEdit && (
-                          <button className="folder-x" title="Move to recycle bin"
-                            onClick={() => trashFolder(f)}>✕</button>
+                          <span className="folder-more">
+                            <MoreMenu label={`Actions for ${f.name}`} items={[
+                              { label: 'Rename', icon: ActIc.rename, onClick: () => setRenaming(f) },
+                              { label: 'Move to recycle bin', icon: ActIc.trash, danger: true, onClick: () => trashFolder(f) },
+                            ]} />
+                          </span>
                         )}
                       </div>
                     ))}
@@ -530,7 +531,8 @@ export default function Documents() {
                       onToggle={() => toggleSel(d.id)}
                       draggable={canEdit}
                       onOpen={() => setView(d)}
-                      onMove={canEdit ? () => setMoving(d) : undefined} />
+                      onMove={canEdit ? () => setMoving(d) : undefined}
+                      onTrash={canEdit ? () => remove(d) : undefined} />
                   ))}
                 </div>
               </>}
@@ -690,8 +692,8 @@ function fileSize(n?: number | null): string {
   return `${(n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB`
 }
 
-function DocCard({ d, onOpen, onMove, selected, selecting, onToggle, draggable }: {
-  d: DocumentItem; onOpen: () => void; onMove?: () => void
+function DocCard({ d, onOpen, onMove, onTrash, selected, selecting, onToggle, draggable }: {
+  d: DocumentItem; onOpen: () => void; onMove?: () => void; onTrash?: () => void
   selected?: boolean; selecting?: boolean; onToggle?: () => void; draggable?: boolean
 }) {
   const meta = catMeta(useCats(), d.category)
@@ -731,10 +733,14 @@ function DocCard({ d, onOpen, onMove, selected, selecting, onToggle, draggable }
         <span className="doc-col">{shortDate(d.updated_at || d.created_at)}</span>
         <span className="doc-col">{fileSize(d.size_bytes)}</span>
       </button>
-      {onMove && (
-        <button className="doc-move" title="Move to a folder"
-          onClick={(e) => { e.stopPropagation(); onMove() }}>⤴</button>
-      )}
+      {/* One menu per file instead of loose icons on the thumbnail. */}
+      <span className="doc-more">
+        <MoreMenu label={`Actions for ${d.title}`} items={[
+          { label: 'Open', icon: ActIc.copy, onClick: onOpen },
+          onMove && { label: 'Move to folder', icon: ActIc.move, onClick: onMove },
+          onTrash && { label: 'Move to recycle bin', icon: ActIc.trash, danger: true, onClick: onTrash },
+        ]} />
+      </span>
     </div>
   )
 }
@@ -1061,11 +1067,11 @@ function DocViewer({ d, canEdit, onClose, onFav, onDelete, onEdit, onChanged }: 
         {canEdit && <button className="viewer-btn" onClick={() => setVersions(true)}
           aria-label="Versions" title="Versions">↺</button>}
         {canEdit && <button className="viewer-btn" onClick={() => setTyping(true)}
-          aria-label="What kind of document" title="What kind of document">Ἷ7</button>}
+          aria-label="What kind of document" title="What kind of document">🏷</button>}
         {canEdit && <button className="viewer-btn" onClick={copy} disabled={saving}
           aria-label="Make a copy" title="Make a copy">⧉</button>}
         {canEdit && <button className="viewer-btn" onClick={onEdit} aria-label="Edit">✎</button>}
-        {canEdit && <button className="viewer-btn danger" onClick={() => setConfirm(true)} aria-label="Delete">🗑</button>}
+        {canEdit && <button className="viewer-btn danger" onClick={() => setConfirm(true)} aria-label="Delete">{ActIc.trash}</button>}
       </div>
 
       <div className={`viewer-bottom col${showChrome ? '' : ' hidden'}`}>

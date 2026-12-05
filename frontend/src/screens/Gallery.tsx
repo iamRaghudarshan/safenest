@@ -5,7 +5,7 @@ import { useNav, useOverlayBack } from '../nav'
 import { useAuth } from '../auth'
 import { useToast } from '../toast'
 import { useUpload } from '../upload'
-import { TopBar, Spinner, Empty, Sheet, Field, Dropdown } from '../ui'
+import { TopBar, Spinner, Empty, Sheet, Field, Dropdown, MoreMenu, ActIc } from '../ui'
 import { PullToRefresh } from '../PullToRefresh'
 import { Zoomable } from '../Zoomable'
 import { PhotoIndexCard } from '../PhotoIndex'
@@ -354,21 +354,19 @@ export default function Gallery() {
   const shown = photos // server already filters favourites when the ★ tab is active
   const headerRight = (
     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-      {/* Reading photos for search: a slim status pill beside Upload. */}
+      {/* Order, as on Files: status, bin, ⋯, then the main action last. */}
       {(tab === 'all' || tab === 'fav' || tab === 'archive') && <span className="ph-idx"><PhotoIndexCard onStatus={setIndex} /></span>}
+      <button className="btn ghost sm" onClick={() => setTrashOpen(true)}>{ActIc.bin} Recycle bin</button>
+      {canEdit && <MoreMenu label="More photo tools" items={[
+        { label: 'Find duplicates', icon: <IcDuplicate className="ic" />, hint: 'Same photo saved twice', onClick: () => setDupOpen(true) },
+      ]} />}
       {canEdit && (
         <label className="btn sm ph-upload" htmlFor={FILE_INPUT_ID} role="button" tabIndex={0}
           onClick={() => { backupIntent.current = false }}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); backupIntent.current = false; fileRef.current?.click() } }}>
-          Upload
+          {ActIc.upload} Upload
         </label>
       )}
-      {canEdit && (
-        <button className="icon-btn" onClick={() => setDupOpen(true)} aria-label="Find duplicates" title="Find duplicates">
-          <IcDuplicate className="ic" />
-        </button>
-      )}
-      <button className="icon-btn" onClick={() => setTrashOpen(true)} aria-label="Trash"><IcTrash className="ic" /></button>
     </div>
   )
 
@@ -1585,7 +1583,7 @@ function Lightbox({ photo, onClose, onFav, onTrash, canEdit, albumId, onRemoveFr
           {saving ? '…' : '⤓'}
         </button>
         {canEdit && (
-          <button className="viewer-btn danger" onClick={onTrash} aria-label="Move to trash">🗑</button>
+          <button className="viewer-btn danger" onClick={onTrash} aria-label="Move to trash">{ActIc.trash}</button>
         )}
       </div>
 

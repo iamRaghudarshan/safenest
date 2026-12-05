@@ -44,7 +44,7 @@ export default function Admin() {
   return (
     <div className="screen">
       <TopBar title="Users" sub={`${users.length} accounts`} onBack={back}
-        right={<button className="btn sm" onClick={() => setEdit('new')}>+ New</button>} />
+        right={<button className="btn sm" onClick={() => setEdit('new')}>＋ New user</button>} />
       {loading ? <Spinner /> : (
         <div className="list">
           {users.map((u) => (

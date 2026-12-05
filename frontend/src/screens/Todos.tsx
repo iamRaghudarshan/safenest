@@ -3,7 +3,7 @@ import { api } from '../api'
 import { useResource } from '../useResource'
 import { useToast } from '../toast'
 import { fmtDate } from '../format'
-import { Sheet, Field, Segment } from '../ui'
+import { Sheet, Field, Segment, ActionIcon, ActIc } from '../ui'
 import { SwipeRow } from '../SwipeRow'
 import { useAttention } from '../attention'
 import { ModuleScreen } from './Scaffold'
@@ -81,7 +81,7 @@ function TodoRow({ t, onToggle, onEdit, onDelete }: { t: Todo; onToggle: () => v
           )}
         </div>
         {!done && <span className="pill" style={{ background: `color-mix(in srgb, ${p.c} 15%, transparent)`, color: p.c }}>{p.l}</span>}
-        <button onClick={onDelete} className="task-del" aria-label="Delete">×</button>
+        <div className="row-acts"><ActionIcon label="Delete" danger onClick={onDelete}>{ActIc.trash}</ActionIcon></div>
       </div>
     </SwipeRow>
   )
