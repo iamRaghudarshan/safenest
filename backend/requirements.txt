@@ -21,7 +21,7 @@ python-dotenv==1.2.2
 # --- auth & crypto ---
 # PyJWT, not python-jose: the latter requires `ecdsa`, which has an unfixed
 # timing vulnerability (PYSEC-2026-1325) its maintainers will not address.
-PyJWT==2.13.0
+PyJWT==2.15.0            # 2.13.0 carried PYSEC-2026-4140..4151/4183 (pip-audit, Dec 2026)
 passlib==1.7.4
 bcrypt==5.0.0
 cryptography==49.0.0
@@ -60,7 +60,7 @@ onnxruntime==1.28.0
 transformers==5.14.1
 # Reading the text layer out of a PDF. Pure Python, ~400 KB, no native
 # dependency -- which is why this and not a rasterising engine: see ocr.read_pdf.
-pypdf==6.19.0
+pypdf==6.21.4            # 6.19.0 carried 17 parser CVEs (pip-audit, Dec 2026); reads untrusted PDFs
 # --- spreadsheets (see app/sheetfile.py) ---
 # Reading and WRITING .xlsx with its styles for the in-app editor. Pure Python,
 # MIT, ~1 MB. officedoc.py still reads a preview by hand; this is for the

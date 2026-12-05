@@ -28,6 +28,47 @@ OWNED_MODELS = [
 ]
 
 
+def fresh_user_id(db) -> int:
+    """An id no account, and no record, has ever carried.
+
+    SQLite (every customer copy) reuses the highest INTEGER PRIMARY KEY once that
+    row is deleted. Removing the newest household member and then adding someone
+    else therefore handed the new person the SAME id — and with it everything
+    still filed under it: the removed person's vault, photos, documents and
+    notes (household removal does not delete records), and their phone's
+    year-long session token, which then signed in as the new person because a
+    fresh account starts at token_version 0 exactly as the old one did.
+
+    So a new account is given an id above every user_id anywhere in the
+    database, and above every account the audit trail has ever named. Tables an
+    older database does not have yet are skipped rather than failing the add.
+    """
+    from sqlalchemy import func, select
+
+    from .database import Base
+    from .models import User
+
+    top = db.query(func.max(User.id)).scalar() or 0
+    for table in Base.metadata.sorted_tables:
+        cols = [table.c[name] for name in ("user_id",) if name in table.c]
+        if table.name == AuditLog.__tablename__:
+            cols.append(table.c.entity_id)
+        for col in cols:
+            try:
+                q = select(func.max(col))
+                if col is getattr(table.c, "entity_id", None):
+                    q = q.where(table.c.entity == "user")
+                val = db.execute(q).scalar()
+            except Exception:
+                db.rollback()
+                continue
+            try:
+                top = max(top, int(val or 0))
+            except (TypeError, ValueError):
+                pass
+    return int(top) + 1
+
+
 def summarise(db, user_id: int) -> dict:
     """What a deletion would destroy — shown to the admin before they confirm."""
     counts = {}

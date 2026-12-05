@@ -151,7 +151,13 @@ def add(request: Request, body: dict = Body(...), user: User = Depends(_manager)
     # Always a plain user, never an admin, whoever is adding them. In a licensed
     # copy nobody is an administrator by design, and a household member must not
     # become the exception that quietly reintroduces one.
-    person = User(name=name, email=email, password_hash=hash_password(pw),
+    #
+    # The id is chosen, not left to the database: see accounts.fresh_user_id —
+    # SQLite would otherwise hand a removed member's id (and their records and
+    # live session) to whoever is added next.
+    from ..accounts import fresh_user_id
+    person = User(id=fresh_user_id(db), name=name, email=email,
+                  password_hash=hash_password(pw),
                   role="user", status="active", created_at=now, updated_at=now)
     db.add(person)
     db.commit()

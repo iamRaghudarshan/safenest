@@ -327,8 +327,30 @@ def media(variant: str, name: str, t: str = "", db: Session = Depends(get_db)):
         ctype = "image/jpeg"
     else:
         ctype = mimetypes.guess_type(path)[0] or "application/octet-stream"
+    # ONLY PICTURES AND VIDEO ARE SHOWN IN PLACE. A video's stored extension
+    # used to come straight from the uploader's filename, and the bytes only
+    # had to START like a video (four bytes, then "ftyp"). So "x.html" or
+    # "x.js" whose body was a page or a script landed here and was served
+    # inline, on this origin, as text/html or text/javascript — a page that
+    # could load a script uploaded the same way and read the viewer's session.
+    # Uploads now keep a video extension only (_video_ext), and this is the
+    # belt to that brace for anything already on disk: whatever is not an
+    # image or a video is handed over as an inert download. SVG is excluded
+    # from "image" because an SVG is a document that can carry script.
+    if not _safe_inline_type(ctype):
+        return FileResponse(path, media_type="application/octet-stream",
+                            filename=name, content_disposition_type="attachment",
+                            headers={"Cache-Control": "private, max-age=3600"})
     return FileResponse(path, media_type=ctype, content_disposition_type="inline",
                         headers={"Cache-Control": "private, max-age=3600"})
+
+
+def _safe_inline_type(ctype: str) -> bool:
+    """A content type the browser renders as media, never as a document."""
+    c = (ctype or "").lower()
+    if c.startswith("video/"):
+        return True
+    return c.startswith("image/") and "svg" not in c and "xml" not in c
 
 
 def _dhash(pil: Image.Image, size: int = 8) -> str:
@@ -2371,6 +2393,24 @@ _IMAGE_FTYP_BRANDS = {b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx",
                       b"heif", b"mif1", b"msf1", b"avif", b"avis"}
 
 
+def _video_ext(filename: str) -> str:
+    """The extension a stored video keeps: its own if it is a video one, else .mp4.
+
+    The extension decides the Content-Type the file is served with, so it must
+    never be whatever the uploader typed. A body only has to begin like a video
+    to be routed here, and "clip.html" kept as .html was served as a web page on
+    this origin. Anything that is not a known video extension is stored as .mp4,
+    which is what the player would have treated it as anyway.
+    """
+    ext = os.path.splitext(filename or "")[1].lower()
+    if ext in _VIDEO_EXT:
+        return ext
+    guessed = (mimetypes.guess_type(f"x{ext}")[0] or "") if ext else ""
+    if guessed.startswith("video/") and len(ext) <= 8 and ext[1:].isalnum():
+        return ext
+    return ".mp4"
+
+
 def looks_like_video(raw: bytes, filename: str = "") -> bool:
     head = raw[:32]
     for offset, sig in _VIDEO_MAGIC:
@@ -2747,7 +2787,7 @@ def store_video_path(db: Session, user: User, path: str, filename: str,
             db.commit()
         return {"item": _present(dup), "faces_found": 0, "duplicate": True}
 
-    ext = (_os.path.splitext(filename or "")[1].lower() or ".mp4")[:8]
+    ext = _video_ext(filename)
     fname = f"{uuid.uuid4().hex}{ext}"
     storage.ensure_dirs(storage.GALLERY, user.id)
     dest = storage.media_path(storage.GALLERY, user.id, storage.ORIGINAL, fname)
@@ -2838,7 +2878,7 @@ def store_video(db: Session, user: User, raw: bytes, filename: str,
             db.commit()
         return {"item": _present(dup), "faces_found": 0, "duplicate": True}
 
-    ext = (os.path.splitext(filename or "")[1].lower() or ".mp4")[:8]
+    ext = _video_ext(filename)
     fname = f"{uuid.uuid4().hex}{ext}"
     # Fast-start on the way in so playback begins without the player round-tripping
     # to the end for the moov index. Falls back to the original bytes untouched

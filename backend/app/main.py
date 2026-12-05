@@ -471,7 +471,14 @@ def _seed_module_grants() -> None:
 # its interval while the process tries to exit.
 _stop_licence = threading.Event()
 
-app = FastAPI(title="API", version="2.0")
+# No public /docs, /redoc or /openapi.json. They answered anyone on the
+# internet with a 200 KB map of every route this server has — admin, licence and
+# hosting included — which is a reconnaissance gift and nothing a user needs.
+# The schema is still served at /openapi.json to a request made ON this machine
+# (see _local_openapi below), because the endpoint sweep in CLAUDE.md §13 and
+# _audit_sweep.ps1 read it from 127.0.0.1.
+app = FastAPI(title="API", version="2.0", docs_url=None, redoc_url=None,
+              openapi_url=None)
 # Titled at startup instead of here: the name lives in the database, which
 # is not open yet at import time.
 
@@ -1224,7 +1231,12 @@ async def security_headers(request: Request, call_next):
         resp.headers["Cache-Control"] = "no-store"
     elif path.startswith("/assets/"):
         # Vite content-hashes these, so a new build is a new URL — cache hard.
-        resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        # Only a file that was actually found: a 404 marked immutable would be
+        # held for a year by the browser and the edge, so an asset requested a
+        # moment before a deploy finished could never be fetched again.
+        resp.headers["Cache-Control"] = ("public, max-age=31536000, immutable"
+                                         if resp.status_code in (200, 206, 304)
+                                         else "no-store")
     elif path in ("/", "/index.html", "/sw.js", "/manifest.webmanifest"):
         # Must be revalidated every load or a deploy can never reach the client.
         resp.headers["Cache-Control"] = "no-cache, must-revalidate"
@@ -1236,7 +1248,11 @@ async def security_headers(request: Request, call_next):
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
-    allow_credentials=True,
+    # No credentials. Sign-in is a bearer token in a header, never a cookie, so
+    # a cross-origin page has nothing ambient to borrow and there is no reason to
+    # let one send credentials at all. (The allowed origins are the Vite dev
+    # server's, which proxies /api anyway.)
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -1272,6 +1288,20 @@ app.include_router(branding.files)
 @app.get("/api/health")
 def health():
     return {"ok": True, "service": "finmate-api", "version": "2.0"}
+
+
+@app.get("/openapi.json", include_in_schema=False)
+def _local_openapi(request: Request):
+    """The API schema, for tooling running on this computer only.
+
+    Anything that arrived through the tunnel or from the LAN gets the same 404
+    an unknown path gets, so the route does not even confirm it exists.
+    """
+    try:
+        storage._at_the_machine(request)
+    except HTTPException:
+        raise HTTPException(404, "Not Found")
+    return JSONResponse(app.openapi())
 
 
 # Serve the built SPA (frontend/dist) from this same origin when it exists — used

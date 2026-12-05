@@ -87,6 +87,21 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
         audit(db, None, "login_failed", "user", None, {"email": email[:190]}, request=request)
         raise invalid
 
+    # A LOCKED ACCOUNT IS REFUSED BEFORE THE PASSWORD IS LOOKED AT.
+    #
+    # This check used to sit after the password comparison, so during a lockout
+    # a WRONG guess answered 401 and the RIGHT one answered 423 -- the lockout
+    # told an attacker exactly when they had found the password, and every
+    # guess made "while locked" was as good as one made before it. The only
+    # brake left was the per-IP limit, which a handful of addresses walks past.
+    # Now every attempt during the lock gets the same answer, whatever was
+    # typed, and does not count towards (or extend) the lock.
+    if user.locked_until and user.locked_until > ist.now():
+        verify_password(body.password, _DUMMY_HASH)  # same work either way
+        mins = int((user.locked_until - ist.now()).total_seconds() // 60) + 1
+        audit(db, user.id, "login_locked", "user", user.id, request=request)
+        raise HTTPException(status.HTTP_423_LOCKED, f"Account locked. Try again in {mins} min.")
+
     if not verify_password(body.password, user.password_hash):
         user.failed_logins = (user.failed_logins or 0) + 1
         if user.failed_logins >= MAX_ATTEMPTS:
@@ -98,10 +113,6 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
 
     # The password is correct from here on, so account-state messages no longer
     # leak anything to a stranger — only someone who already proved they know it.
-    if user.locked_until and user.locked_until > ist.now():
-        mins = int((user.locked_until - ist.now()).total_seconds() // 60) + 1
-        audit(db, user.id, "login_locked", "user", user.id, request=request)
-        raise HTTPException(status.HTTP_423_LOCKED, f"Account locked. Try again in {mins} min.")
     if user.status != "active":
         audit(db, user.id, "login_suspended", "user", user.id, request=request)
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Account is suspended. Contact your administrator.")
@@ -113,7 +124,13 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     # token and checking the code afterwards would make the second factor
     # decorative: anyone who could read the response already had the session.
     if user.two_factor_enabled and user.totp_secret_enc:
-        user.failed_logins = 0
+        # failed_logins is NOT reset here. It is the one counter shared by both
+        # steps, and zeroing it on every correct password meant somebody holding
+        # the password could alternate "password, four wrong codes, password,
+        # four wrong codes..." and never reach the lockout -- the second factor
+        # was the door with no limit behind it after all. It is cleared when the
+        # code is right (login_2fa), which is when the sign-in has actually
+        # succeeded.
         user.locked_until = None
         db.commit()
         audit(db, user.id, "login_2fa_challenge", "user", user.id, request=request)
@@ -164,6 +181,13 @@ def login_2fa(body: dict = Body(...), request: Request = None,
     if int(user.token_version or 0) != ver:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED,
                             "That sign-in expired. Enter your password again.")
+    # Wrong codes lock the account below; a challenge minted BEFORE the lock
+    # must not keep working through it, or each one is five more guesses that
+    # the lockout never sees.
+    if user.locked_until and user.locked_until > ist.now():
+        mins = int((user.locked_until - ist.now()).total_seconds() // 60) + 1
+        audit(db, user.id, "login_locked", "user", user.id, request=request)
+        raise HTTPException(status.HTTP_423_LOCKED, f"Account locked. Try again in {mins} min.")
 
     if _consume_second_factor(db, user, code):
         # Burn it BEFORE handing back a session, so a correct code plus a

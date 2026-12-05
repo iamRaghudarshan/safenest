@@ -242,12 +242,18 @@ def withdraw(release_id: int, request: Request,
 
 
 # ------------------------------------------------- what a customer's copy asks
-def _live_licence(key_id: str, db: Session) -> License:
-    lic = db.query(License).filter(License.key_id == key_id).first()
-    if not lic:
-        raise HTTPException(404, "Unknown licence")
-    if lic.revoked_at:
-        raise HTTPException(403, "This licence has been withdrawn.")
+def _live_licence(key_id: str, db: Session) -> License | None:
+    """The licence, or None when it is unknown OR withdrawn.
+
+    The two used to answer differently (404 "Unknown licence" against 403
+    "withdrawn"), which made these unauthenticated routes a way to test whether
+    a key id exists — something /check deliberately refuses to reveal. The
+    customer's copy reads only `available` from /update, so one indistinct
+    answer costs it nothing.
+    """
+    lic = db.query(License).filter(License.key_id == (key_id or "")[:16]).first()
+    if not lic or lic.revoked_at:
+        return None
     return lic
 
 
@@ -283,7 +289,8 @@ def offered(key_id: str, request: Request, platform: str = "",
     it install anything.
     """
     rate_limit(request, "update-check", limit=60, window=60)
-    _live_licence(key_id, db)
+    if _live_licence(key_id, db) is None:
+        return {"available": False}
     rel = _current_for(platform, db)
     if not rel:
         return {"available": False}
@@ -304,8 +311,8 @@ def download(key_id: str, request: Request, platform: str = "",
              db: Session = Depends(get_db)):
     """The release file itself."""
     rate_limit(request, "update-download", limit=6, window=600)
-    _live_licence(key_id, db)
-    rel = _current_for(platform, db)
+    lic = _live_licence(key_id, db)
+    rel = _current_for(platform, db) if lic else None
     if not rel or not (rel.path and Path(rel.path).is_file()):
         raise HTTPException(404, "No release is available")
     # A Mac release is a tar.gz, because a zip cannot carry the symlinks inside

@@ -61,6 +61,13 @@ def public_download(request: Request, platform: str = "", db: Session = Depends(
     per-licence check that guards the customer update download.
     """
     rate_limit(request, "public-download", limit=30, window=3600)
+    # Only the platforms the page links to. An unrecognised value used to fall
+    # through to the Windows build, so any string at all produced a download —
+    # harmless in itself, but it made every scanner's junk input look like a
+    # working endpoint. Empty still means "the default", as it always did.
+    platform = (platform or "").strip().lower()
+    if platform and platform != "android" and platform not in bundler.TEMPLATES:
+        raise HTTPException(404, "No download is available for that platform.")
 
     # Android is a plain APK download (Apple forbids the same for iOS, which goes
     # through TestFlight). The CI Android job attaches app-release.apk to the

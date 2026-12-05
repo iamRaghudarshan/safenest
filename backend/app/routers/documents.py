@@ -738,25 +738,21 @@ def empty_trash(user: User = Depends(guard("documents", "delete")), db: Session 
     return {"deleted": len(rows)}
 
 
-@router.post("")
-async def create(file: UploadFile = File(...), title: str = Form(""), category: str = Form("other"),
-                 doc_number: str = Form(""), issue_date: str = Form(""), expiry_date: str = Form(""),
-                 notes: str = Form(""),
-                 user: User = Depends(guard("documents", "create")), db: Session = Depends(get_db)):
-    raw = await _read_capped(file, MAX_BYTES)
-    if not raw:
-        raise HTTPException(400, "Empty file")
+def _checked_upload(filename: str | None, raw: bytes) -> tuple[str, str]:
+    """The extension and MIME type an uploaded document is stored under.
 
-    ext = (os.path.splitext(file.filename or "")[1].lstrip(".") or "").lower()[:12]
+    Shared by create and replace. Replace used to skip all of it — any
+    extension, no byte check, and the MIME taken from the client's
+    Content-Type — so a file refused on the way in could be swapped in
+    afterwards over a harmless one.
+    """
+    ext = (os.path.splitext(filename or "")[1].lstrip(".") or "").lower()[:12]
     if ext == "jpe":
         ext = "jpg"
     if not ext:
         ext = "bin"
     if ext in BLOCKED_EXT:
         raise HTTPException(415, "Programs and scripts can't be stored as documents.")
-
-    if category not in CATEGORIES:
-        category = "other"
 
     # Only the types that get rendered in place need their bytes checked, because
     # only those can be made to run something. A spreadsheet is sent as a download
@@ -773,6 +769,22 @@ async def create(file: UploadFile = File(...), title: str = Form(""), category: 
 
     # MIME comes from our allowlist only — never from the client's Content-Type.
     mime = INLINE_MIME.get(ext) or DOWNLOAD_MIME.get(ext) or "application/octet-stream"
+    return ext, mime
+
+
+@router.post("")
+async def create(file: UploadFile = File(...), title: str = Form(""), category: str = Form("other"),
+                 doc_number: str = Form(""), issue_date: str = Form(""), expiry_date: str = Form(""),
+                 notes: str = Form(""),
+                 user: User = Depends(guard("documents", "create")), db: Session = Depends(get_db)):
+    raw = await _read_capped(file, MAX_BYTES)
+    if not raw:
+        raise HTTPException(400, "Empty file")
+
+    ext, mime = _checked_upload(file.filename, raw)
+
+    if category not in CATEGORIES:
+        category = "other"
 
     stored = f"{uuid.uuid4().hex}.{ext}"
     storage.save(storage.DOCUMENTS, user.id, storage.ORIGINAL, stored, raw)
@@ -1151,8 +1163,13 @@ def version_file(id: int, version: int,
     if not os.path.isfile(path):
         raise HTTPException(410, "That version's file is no longer on disk")
     name = v.orig_name or f"version-{version}.{v.ext or 'bin'}"
-    return FileResponse(path, media_type=v.mime or "application/octet-stream",
-                        filename=name)
+    # The type is re-derived from the extension, as /file does, never taken from
+    # the stored `mime` — rows written by replace before it was fixed carry the
+    # uploader's Content-Type. Always an attachment, so it is never rendered here.
+    ext = (v.ext or "").lower()
+    media = INLINE_MIME.get(ext) or DOWNLOAD_MIME.get(ext) or "application/octet-stream"
+    return FileResponse(path, media_type=media, filename=name,
+                        content_disposition_type="attachment")
 
 
 @router.post("/{id}/replace")
@@ -1182,8 +1199,8 @@ def replace(id: int, file: UploadFile = File(...),
     if MAX_BYTES > 0 and len(raw) > MAX_BYTES:
         raise HTTPException(413, "That file is too large")
 
-    ext = (os.path.splitext(file.filename or "")[1] or "").lstrip(".").lower()[:10]
-    new_name = f"{uuid.uuid4().hex}.{ext or 'bin'}"
+    ext, mime = _checked_upload(file.filename, raw)
+    new_name = f"{uuid.uuid4().hex}.{ext}"
     storage.save(storage.DOCUMENTS, user.id, storage.ORIGINAL, new_name, raw)
 
     now = ist.now()
@@ -1197,8 +1214,8 @@ def replace(id: int, file: UploadFile = File(...),
 
     d.filename = new_name
     d.orig_name = (file.filename or "")[-255:] or d.orig_name
-    d.ext = ext or d.ext
-    d.mime = file.content_type or d.mime
+    d.ext = ext
+    d.mime = mime
     d.size_bytes = len(raw)
     d.content_hash = hashlib.sha256(raw).hexdigest()
     # The text and the type describe the OLD file. Clearing them puts this

@@ -451,13 +451,30 @@ def _dir_size(path: Path) -> int:
     return total
 
 
+def _may_move_records(user: User, db: Session) -> bool:
+    """Only the licence holder (or an administrator) may move the records.
+
+    NOT hosting.can_manage, which in a licensed copy is "anyone signed in". The
+    records folder holds EVERY household member's records — the database, every
+    photo, every scanned document — and moving it is a copy to a folder the
+    caller names. Under the old rule a family member could copy the whole
+    household's records anywhere on the disk, including somewhere the web server
+    serves. Same owner-only rule household.py applies to adding and removing
+    sign-ins, for the same reason.
+    """
+    from . import household
+    return household.can_manage(user, db)
+
+
 @router.get("/records-location")
-def records_location(user: User = Depends(get_current_user)):
+def records_location(user: User = Depends(get_current_user),
+                     db: Session = Depends(get_db)):
     """Where the records are, how big they are, and whether this copy can move them."""
     data, pointer = _data_dir(), _pointer()
+    allowed = _may_move_records(user, db)
     out = {
         "path": str(data) if data else "",
-        "can_change": bool(data and pointer and hosting.can_manage(user)),
+        "can_change": bool(data and pointer and allowed),
         "size_bytes": 0, "free_bytes": 0, "reason": "",
     }
     if not (data and pointer):
@@ -465,7 +482,7 @@ def records_location(user: User = Depends(get_current_user)):
         # launcher holding a pointer, so there is nothing here to move.
         out["reason"] = "This installation is run from its own folder."
         return out
-    if not hosting.can_manage(user):
+    if not allowed:
         out["reason"] = "Only the person this copy belongs to can move the records."
     try:
         out["size_bytes"] = _dir_size(data)
@@ -477,14 +494,15 @@ def records_location(user: User = Depends(get_current_user)):
 
 @router.post("/records-location/check")
 def records_location_check(body: dict = Body(...),
-                           user: User = Depends(get_current_user)):
+                           user: User = Depends(get_current_user),
+                           db: Session = Depends(get_db)):
     """Would this folder work? Asked before anything is copied.
 
     Every refusal here is one somebody would otherwise discover halfway through
     copying twenty gigabytes of photographs.
     """
     data, pointer = _data_dir(), _pointer()
-    if not (data and pointer) or not hosting.can_manage(user):
+    if not (data and pointer) or not _may_move_records(user, db):
         raise HTTPException(403, "This copy cannot move its records.")
     raw = (body.get("path") or "").strip()
     if not raw:
@@ -607,9 +625,9 @@ def move_records(request: Request, body: dict = Body(...),
     folders. The old folder stays until they choose to remove it.
     """
     data, pointer = _data_dir(), _pointer()
-    if not (data and pointer) or not hosting.can_manage(user):
+    if not (data and pointer) or not _may_move_records(user, db):
         raise HTTPException(403, "This copy cannot move its records.")
-    checked = records_location_check(body, user)
+    checked = records_location_check(body, user, db)
     target = Path(checked["path"])
 
     _copy_records(data, target)

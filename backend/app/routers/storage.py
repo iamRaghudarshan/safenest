@@ -66,6 +66,14 @@ def _at_the_machine(request: Request) -> None:
     stricter than the LAN check hosting.py uses, on purpose.
     """
     host = (request.client.host if request.client else "").strip()
+    # Loopback is NOT the same as "this computer". cloudflared (and any local
+    # reverse proxy) connects from 127.0.0.1, so a stranger reaching the public
+    # address through the tunnel arrives looking exactly like the person at the
+    # keyboard. Those hops always add a forwarding header and a browser on this
+    # machine never does, so the presence of one means "came from elsewhere".
+    if any(request.headers.get(h) for h in
+           ("cf-connecting-ip", "x-forwarded-for", "x-real-ip", "forwarded")):
+        raise HTTPException(403, "This can only be done on the computer itself.")
     try:
         if host and ipaddress.ip_address(host).is_loopback:
             return
