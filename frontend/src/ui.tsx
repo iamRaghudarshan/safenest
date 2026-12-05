@@ -142,9 +142,13 @@ export function Spinner() { return <div className="spinner" /> }
 /** A compact menu button: shows its current value, opens a small panel.
  *  Used where a row of options would take a whole line of the page. Closes on
  *  an outside click, on Escape, and when an option calls `close`. */
-export function Dropdown({ label, icon, tone = '#2549e0', active, align = 'right', children }: {
-  label: ReactNode; icon?: ReactNode; tone?: string; active?: boolean
+export function Dropdown({ label, icon, tone = '#2549e0', active, align = 'right', children, trigger, onOpen, className }: {
+  label?: ReactNode; icon?: ReactNode; tone?: string; active?: boolean
   align?: 'left' | 'right'; children: (close: () => void) => ReactNode
+  /** A custom button (the bell, the account chip) in place of the standard one. */
+  trigger?: (open: boolean, toggle: () => void) => ReactNode
+  onOpen?: () => void
+  className?: string
 }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -156,13 +160,16 @@ export function Dropdown({ label, icon, tone = '#2549e0', active, align = 'right
     document.addEventListener('keydown', esc)
     return () => { document.removeEventListener('mousedown', out); document.removeEventListener('keydown', esc) }
   }, [open])
+  const toggle = () => setOpen((o) => { if (!o) onOpen?.(); return !o })
   return (
-    <div className="dd" ref={ref} style={{ '--dc': tone } as React.CSSProperties}>
-      <button type="button" className={`dd-btn${open ? ' open' : ''}${active ? ' active' : ''}`}
-        aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        {icon}<span className="dd-label">{label}</span>
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-      </button>
+    <div className={`dd${className ? ' ' + className : ''}`} ref={ref} style={{ '--dc': tone } as React.CSSProperties}>
+      {trigger ? trigger(open, toggle) : (
+        <button type="button" className={`dd-btn${open ? ' open' : ''}${active ? ' active' : ''}`}
+          aria-expanded={open} onClick={toggle}>
+          {icon}<span className="dd-label">{label}</span>
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+        </button>
+      )}
       {open && <div className={`dd-pop ${align}`}>{children(() => setOpen(false))}</div>}
     </div>
   )

@@ -41,10 +41,10 @@ import { MODULES, TOOLS } from './modules'
 
 // Lazy: the spreadsheet engine is megabytes, and only this screen needs it.
 const SheetEditor = lazy(() => import('./screens/SheetEditor'))
-import { NotificationBell } from './NotificationBell'
+import { Dropdown } from './ui'
 import { useBranding } from './branding'
 import safenestLogo from './assets/brand/safenest-logo.png'
-import type { ModuleKey } from './types'
+import type { ModuleKey, InboxItem } from './types'
 
 const SCREENS: Record<string, () => React.ReactElement> = {
   home: Dashboard, modules: Modules, reminders: Reminders, profile: Profile,
@@ -154,37 +154,136 @@ function Sidebar() {
           Item('activity', 'Activity', IcCheck, '#16A34A'),
         ])}
       </nav>
-      <div className="sb-foot">
-        {Item('notifications', 'Notifications', IcBell, '#DB2777')}
-        {Item('profile', 'Profile', IcUser, '#475569')}
-      </div>
     </aside>
   )
 }
 
-/** The desktop top bar: one search box for everything, notifications, who is
- *  signed in, and Sign out — the same on every screen. Hidden on phones by CSS,
- *  where the bottom tab bar and Profile carry these. */
-function AppBar() {
+/** "5 min ago", "3 h ago", "2 Dec". */
+function ago(iso: string | null): string {
+  if (!iso) return ''
+  const t = new Date(iso).getTime()
+  if (Number.isNaN(t)) return ''
+  const m = Math.round((Date.now() - t) / 60000)
+  if (m < 1) return 'just now'
+  if (m < 60) return `${m} min ago`
+  if (m < 24 * 60) return `${Math.round(m / 60)} h ago`
+  return new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+}
+
+/** The bell, standard way: a badge, and a panel of the latest notifications
+ *  with "Mark all read" and "See all". Polls the cheap unread count. */
+function NotifMenu() {
+  const { go } = useNav()
+  const [unread, setUnread] = useState(0)
+  const [items, setItems] = useState<InboxItem[] | null>(null)
+  const refresh = () => {
+    api<{ unread: number }>('/api/notifications/unread').then((d) => setUnread(d.unread)).catch(() => { })
+  }
+  useEffect(() => {
+    refresh()
+    const id = window.setInterval(refresh, 60_000)
+    const onShow = () => { if (document.visibilityState === 'visible') refresh() }
+    document.addEventListener('visibilitychange', onShow)
+    return () => { window.clearInterval(id); document.removeEventListener('visibilitychange', onShow) }
+  }, [])
+  const loadList = () => {
+    api<{ items: InboxItem[]; unread: number }>('/api/notifications/inbox?limit=8')
+      .then((d) => { setItems(d.items); setUnread(d.unread) }).catch(() => setItems([]))
+  }
+  function open(n: InboxItem, close: () => void) {
+    if (!n.read) {
+      setItems((xs) => xs?.map((x) => x.id === n.id ? { ...x, read: true } : x) ?? null)
+      setUnread((u) => Math.max(0, u - 1))
+      api(`/api/notifications/inbox/${n.id}/read`, { method: 'POST' }).catch(() => { })
+    }
+    close()
+    // Only follow in-app routes; a stored url is data, not a place to send someone.
+    const route = (n.url || '/').replace(/^\//, '')
+    if (route && !route.includes(':')) go(route)
+  }
+  function readAll() {
+    api('/api/notifications/inbox/read-all', { method: 'POST' })
+      .then(() => { setItems((xs) => xs?.map((x) => ({ ...x, read: true })) ?? null); setUnread(0) }).catch(() => { })
+  }
+  return (
+    <Dropdown tone="#db2777" className="tb-menu" onOpen={loadList}
+      trigger={(isOpen, toggle) => (
+        <button className={`bell${isOpen ? ' open' : ''}`} onClick={toggle} aria-expanded={isOpen}
+          aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" />
+          </svg>
+          {unread > 0 && <span className="bell-badge">{unread > 9 ? '9+' : unread}</span>}
+        </button>
+      )}>
+      {(close) => (
+        <div className="nm">
+          <div className="nm-head">
+            <b>Notifications</b>
+            {unread > 0 && <button className="nm-link" onClick={readAll}>Mark all read</button>}
+          </div>
+          <div className="nm-list">
+            {items === null ? <div className="nm-empty">Loading…</div>
+              : items.length === 0 ? <div className="nm-empty">You're all caught up.</div>
+              : items.map((n) => (
+                <button key={n.id} className={`nm-item${n.read ? '' : ' unread'}`} onClick={() => open(n, close)}>
+                  <span className="nm-dot" aria-hidden="true" />
+                  <span className="nm-body"><span className="nm-title">{n.title}</span><span className="nm-text">{n.body}</span></span>
+                  <span className="nm-time">{ago(n.at)}</span>
+                </button>
+              ))}
+          </div>
+          <button className="nm-all" onClick={() => { close(); go('notifications') }}>See all notifications</button>
+        </div>
+      )}
+    </Dropdown>
+  )
+}
+
+/** The account chip, standard way: picture, name, and a menu with Profile,
+ *  settings shortcuts and Sign out. */
+function UserMenu() {
   const { user, logout } = useAuth()
   const { go } = useNav()
   const initials = (user?.name || user?.email || '?').trim().charAt(0).toUpperCase()
+  const av = user?.avatar_url
+    ? <img src={user.avatar_url} alt="" className="ab-av" />
+    : <span className="ab-av">{initials}</span>
+  return (
+    <Dropdown tone="#2549e0" className="tb-menu"
+      trigger={(isOpen, toggle) => (
+        <button className={`ab-user${isOpen ? ' open' : ''}`} onClick={toggle} aria-expanded={isOpen} aria-label="Your account">
+          {av}<span className="ab-name">{user?.name || user?.email}</span>
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+        </button>
+      )}>
+      {(close) => (
+        <div className="um">
+          <div className="um-head">{av}<div><b>{user?.name || 'You'}</b><span>{user?.email}</span></div></div>
+          <button className="um-item" onClick={() => { close(); go('profile') }}><IcUser />Profile &amp; settings</button>
+          <button className="um-item" onClick={() => { close(); go('notifications') }}><IcBell />Notifications</button>
+          <button className="um-item" onClick={() => { close(); go('activity') }}><IcCheck />Activity</button>
+          <div className="um-sep" />
+          <button className="um-item out" onClick={() => { close(); logout() }}><IcLogout />Sign out</button>
+        </div>
+      )}
+    </Dropdown>
+  )
+}
+
+/** The desktop top bar: one search box for everything, the notifications
+ *  menu and the account menu — the same on every screen. Hidden on phones by
+ *  CSS, where the bottom tab bar and Profile carry these. */
+function AppBar() {
+  const { go } = useNav()
   return (
     <header className="appbar">
       <button className="ab-search" onClick={() => go('search')}>
         <IcSearch /><span>Search media, files, people and notes</span>
       </button>
       <div className="ab-right">
-        <NotificationBell />
-        <button className="ab-user" onClick={() => go('profile')} title="Your profile">
-          {user?.avatar_url
-            ? <img src={user.avatar_url} alt="" className="ab-av" />
-            : <span className="ab-av">{initials}</span>}
-          <span className="ab-name">{user?.name || user?.email}</span>
-        </button>
-        <button className="ab-out" onClick={logout}>
-          <IcLogout /><span>Sign out</span>
-        </button>
+        <NotifMenu />
+        <UserMenu />
       </div>
     </header>
   )
