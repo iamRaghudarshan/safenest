@@ -42,6 +42,7 @@ import { MODULES, TOOLS } from './modules'
 // Lazy: the spreadsheet engine is megabytes, and only this screen needs it.
 const SheetEditor = lazy(() => import('./screens/SheetEditor'))
 import { Dropdown } from './ui'
+import { ACCENTS, getAccent, applyAccent, getTopBar, getSideBar, applyBars, getTheme, applyTheme, type Accent, type BarStyle, type Theme } from './theme'
 import { useBranding } from './branding'
 import safenestLogo from './assets/brand/safenest-logo.png'
 import type { ModuleKey, InboxItem } from './types'
@@ -234,6 +235,58 @@ function NotifMenu() {
   )
 }
 
+/** The gear: look and colours, changed from any page and applied at once.
+ *  The same settings live in Profile > Appearance; both read the same store. */
+function AppearanceMenu() {
+  const [accent, setAccent] = useState<Accent>(getAccent())
+  const [top, setTop] = useState<BarStyle>(getTopBar())
+  const [side, setSide] = useState<BarStyle>(getSideBar())
+  const [mode, setMode] = useState<Theme>(getTheme())
+  const sync = () => { setAccent(getAccent()); setTop(getTopBar()); setSide(getSideBar()); setMode(getTheme()) }
+  const bars = (t: BarStyle, sd: BarStyle) => { setTop(t); setSide(sd); applyBars(t, sd) }
+  const seg = (value: string, opts: [string, string][], on: (v: string) => void) => (
+    <div className="am-seg">
+      {opts.map(([v, label]) => (
+        <button key={v} className={value === v ? 'on' : ''} onClick={() => on(v)}>{label}</button>
+      ))}
+    </div>
+  )
+  return (
+    <Dropdown tone="var(--poso-600)" className="tb-menu" onOpen={sync}
+      trigger={(isOpen, toggle) => (
+        <button className={`tb-gear${isOpen ? ' open' : ''}`} onClick={toggle} aria-expanded={isOpen} aria-label="Appearance" title="Appearance">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+          </svg>
+        </button>
+      )}>
+      {() => (
+        <div className="am">
+          <div className="am-head"><b>Appearance</b><span>Applies on this device</span></div>
+          <div className="am-sec">
+            <div className="am-lbl">Theme colour</div>
+            <div className="am-sw">
+              {(Object.keys(ACCENTS) as Accent[]).map((k) => (
+                <button key={k} title={ACCENTS[k].label} aria-label={ACCENTS[k].label} aria-pressed={accent === k}
+                  className={`am-dot${accent === k ? ' on' : ''}`}
+                  style={{ background: `linear-gradient(135deg, ${ACCENTS[k].shades[0]}, ${ACCENTS[k].shades[2]})` }}
+                  onClick={() => { setAccent(k); applyAccent(k) }} />
+              ))}
+            </div>
+          </div>
+          <div className="am-sec"><div className="am-lbl">Top bar</div>
+            {seg(top, [['white', 'White'], ['colour', 'Colour']], (v) => bars(v as BarStyle, side))}</div>
+          <div className="am-sec"><div className="am-lbl">Side menu</div>
+            {seg(side, [['white', 'White'], ['colour', 'Colour']], (v) => bars(top, v as BarStyle))}</div>
+          <div className="am-sec"><div className="am-lbl">Mode</div>
+            {seg(mode, [['light', 'Light'], ['dark', 'Dark'], ['system', 'Auto']], (v) => { setMode(v as Theme); applyTheme(v as Theme) })}</div>
+        </div>
+      )}
+    </Dropdown>
+  )
+}
+
 /** The account chip, standard way: picture, name, and a menu with Profile,
  *  settings shortcuts and Sign out. */
 function UserMenu() {
@@ -277,6 +330,7 @@ function AppBar() {
       </button>
       <div className="ab-right">
         <NotifMenu />
+        <AppearanceMenu />
         <UserMenu />
       </div>
     </header>

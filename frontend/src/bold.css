@@ -973,6 +973,26 @@ html[data-sidebar='colour'] .snav.on .snav-ic { color: var(--poso-600); }
 .acc-rows { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
 .acc-row { display: flex; align-items: center; justify-content: space-between; font-size: 14px; font-weight: 600; }
 
+/* Top bar: the appearance (gear) menu. */
+.tb-gear { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; border: 0; cursor: pointer; color: #475569;
+           background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+.tb-gear svg { width: 19px; height: 19px; transition: transform .3s ease; }
+.tb-gear:hover, .tb-gear.open { color: var(--poso-600); background: var(--poso-50); box-shadow: inset 0 0 0 1px var(--poso-200); }
+.tb-gear.open svg { transform: rotate(60deg); }
+html[data-topbar='colour'] .tb-gear { background: rgba(255, 255, 255, .14); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .28); color: #fff; }
+html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.open { background: rgba(255, 255, 255, .24); color: #fff; }
+.am { width: 290px; padding: 6px 14px 14px; display: flex; flex-direction: column; gap: 12px; }
+.am-head { display: flex; align-items: baseline; justify-content: space-between; padding: 8px 0 10px; border-bottom: 1px solid var(--line); }
+.am-head b { font-size: 15px; } .am-head span { font-size: 12px; color: var(--ink-faint); }
+.am-lbl { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-faint); margin-bottom: 7px; }
+.am-sw { display: grid; grid-template-columns: repeat(8, 1fr); gap: 7px; }
+.am-dot { width: 100%; aspect-ratio: 1; border: 0; border-radius: 50%; cursor: pointer; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35); }
+.am-dot:hover { transform: scale(1.08); }
+.am-dot.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--poso-600); }
+.am-seg { display: flex; padding: 3px; gap: 3px; border-radius: 10px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
+.am-seg button { flex: 1; height: 30px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--ink-soft); cursor: pointer; }
+.am-seg button.on { background: var(--poso-pill); color: #fff; box-shadow: 0 2px 6px color-mix(in srgb, var(--poso-600) 30%, transparent); }
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the
