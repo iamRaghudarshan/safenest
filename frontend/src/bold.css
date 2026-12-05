@@ -1112,8 +1112,9 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
 /* ================================================= Files: banner + category chips */
 .screen .files-band { position: relative; overflow: visible; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
   margin: 0 0 10px; padding: 10px 14px; border-radius: 14px; color: #fff;
-  background: linear-gradient(120deg, #15803d 0%, #16a34a 55%, #22c55e 100%);
-  box-shadow: 0 10px 24px -12px rgba(21, 128, 61, .55); isolation: isolate; }
+  --fb1: #15803d; --fb2: #16a34a; --fb3: #22c55e; --fbt: #15803d;
+  background: linear-gradient(120deg, var(--fb1) 0%, var(--fb2) 55%, var(--fb3) 100%);
+  box-shadow: 0 10px 24px -12px color-mix(in srgb, var(--fb1) 60%, transparent); isolation: isolate; }
 .files-band::before { content: ''; position: absolute; right: -40px; top: -80px; width: 180px; height: 180px; border-radius: 50%;
   background: rgba(255, 255, 255, .09); z-index: -1; pointer-events: none; }
 .files-band::after { content: ''; position: absolute; right: 160px; bottom: -90px; width: 170px; height: 170px; border-radius: 50%;
@@ -1134,9 +1135,17 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
 .fb-btn { border: 1px solid rgba(255,255,255,.5); background: rgba(255,255,255,.14); color: #fff; }
 .fb-btn:hover { background: rgba(255,255,255,.24); }
 .fb-btn .cnt-pill { background: #fff; color: #b91c1c; }
-.fb-new { border: 0; background: #fff; color: #15803d; padding: 0 14px; box-shadow: 0 6px 18px rgba(0,0,0,.15); }
+.fb-new { border: 0; background: #fff; color: var(--fbt, #15803d); padding: 0 14px; box-shadow: 0 6px 18px rgba(0,0,0,.15); }
 .fb-new:hover { background: #f0fdf4; }
-.fb-new svg { color: #15803d; }
+.fb-new svg { color: var(--fbt, #15803d); }
+.screen .media-band { --fb1: #1d4ed8; --fb2: #4f46e5; --fb3: #8b5cf6; --fbt: #4338ca; }
+.media-band .fb-new:hover { background: #eef2ff; }
+.media-band .act-ic.more { color: #fff; background: rgba(255,255,255,.14); width: 36px; height: 36px; border-radius: 10px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.45); }
+.media-band .act-ic.more:hover, .media-band .act-ic.more.open { background: rgba(255,255,255,.26); color: #fff; }
+.media-band .ph-upload { min-height: 0; }
+.fb-chips .ph-tools .card.pidx { height: 28px; }
+.fb-chips .ph-tools .pidx .btn { height: 22px; min-height: 22px; }
+.media-screen .fb-chips .dd-btn { height: 28px; padding: 0 10px; font-size: 13px; border-radius: 9px; }
 .files-band .new-menu .dd-pop { color: #0f172a; }
 
 .fb-chips { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 8px; }

@@ -354,14 +354,13 @@ export default function Gallery() {
   const shown = photos // server already filters favourites when the ★ tab is active
   const headerRight = (
     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-      {/* Order, as on Files: status, bin, ⋯, then the main action last. */}
-      {(tab === 'all' || tab === 'fav' || tab === 'archive') && <span className="ph-idx"><PhotoIndexCard onStatus={setIndex} /></span>}
-      <button className="btn ghost sm" onClick={() => setTrashOpen(true)}>{ActIc.bin} Recycle bin</button>
+      {/* Order, as on Files: bin, ⋯, then the main action last. */}
+      <button className="fb-btn" onClick={() => setTrashOpen(true)}>{ActIc.bin} Bin</button>
       {canEdit && <MoreMenu label="More photo tools" items={[
         { label: 'Find duplicates', icon: <IcDuplicate className="ic" />, hint: 'Same photo saved twice', onClick: () => setDupOpen(true) },
       ]} />}
       {canEdit && (
-        <label className="btn sm ph-upload" htmlFor={FILE_INPUT_ID} role="button" tabIndex={0}
+        <label className="fb-new ph-upload" htmlFor={FILE_INPUT_ID} role="button" tabIndex={0}
           onClick={() => { backupIntent.current = false }}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); backupIntent.current = false; fileRef.current?.click() } }}>
           {ActIc.upload} Upload
@@ -390,7 +389,27 @@ export default function Gallery() {
 
   return (
     <div className="screen mod-screen media-screen" style={{ '--mod': 'var(--c-gallery)' } as React.CSSProperties}>
-      <TopBar title="Media" sub={countLabel} onBack={canBack ? back : undefined} right={headerRight} icon={<IcImage />} />
+      {/* The Media banner, the same shape as Files: name and count, one big
+          search, then the bin, ⋯ and Upload. */}
+      <section className="files-band media-band">
+        {canBack && <button className="fb-back" onClick={back} aria-label="Back">‹</button>}
+        <div className="fb-title">
+          <span className="fb-ic"><IcImage /></span>
+          <div><h1>Media</h1><span>{countLabel}</span></div>
+        </div>
+        {searchable ? (
+          <label className="fb-search">
+            <span aria-hidden="true" style={{ fontSize: 15 }}>{smart ? '✨' : <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>}</span>
+            <input value={typed} onChange={(e) => setTyped(e.target.value)} type="search"
+              enterKeyHint="search" autoComplete="off" autoCorrect="off" autoCapitalize="none"
+              placeholder={smart ? 'Describe the photo — beach, cake, my dog'
+                                 : 'Search people, places, albums, years'}
+              aria-label="Search photos" />
+            {!!typed && <button className="fb-clear" onClick={() => setTyped('')} aria-label="Clear search">✕</button>}
+          </label>
+        ) : <span style={{ flex: 1 }} />}
+        {headerRight}
+      </section>
 
       {/* Selection bar. Replaces nothing and hides nothing — it sits over the
           header only while something is selected, which is the one time the
@@ -536,29 +555,19 @@ export default function Gallery() {
 
       {/* One toolbar, as in Google Photos: what you are looking at on the left;
           search, the search mode and the layout on the right. */}
-      <div className="ph-bar">
-        <div className="ph-tabs" role="tablist">
+      <div className="fb-chips">
+        <div className="fb-chip-row" role="tablist" aria-label="Section">
           {PH_TABS.map((t) => (
             <button key={t.k} role="tab" aria-selected={tab === t.k}
-              className={`ph-tab${tab === t.k ? ' on' : ''}`} style={{ '--tc': t.c } as React.CSSProperties}
-              onClick={() => setTab(t.k)}>{t.label}</button>
+              className={`fb-chip${tab === t.k ? ' on' : ''}`} style={{ '--cc': t.c } as React.CSSProperties}
+              onClick={() => setTab(t.k)}>
+              {t.label}{tab === t.k && searchable && total > 0 && <em>{total > 9999 ? `${Math.round(total / 1000)}k` : total.toLocaleString()}</em>}
+            </button>
           ))}
         </div>
         {searchable && (
-          <div className="ph-tools">
-            <div className="searchbar ph-search">
-              <span className="searchbar-ic" aria-hidden="true">{smart ? '✨' : '🔍'}</span>
-              <input value={typed} onChange={(e) => setTyped(e.target.value)} type="search"
-                enterKeyHint="search" autoComplete="off" autoCorrect="off" autoCapitalize="none"
-                placeholder={smart ? 'Describe the photo — beach, cake, my dog'
-                                   : 'Search people, places, albums, years'}
-                aria-label="Search photos" />
-              {!!typed && (
-                <button className="searchbar-x" onClick={() => setTyped('')} aria-label="Clear search">✕</button>
-              )}
-            </div>
-            {/* Only offered once the models are installed — a mode that silently
-                returns nothing is worse than not showing it. */}
+          <div className="doc-tools ph-tools">
+            <span className="ph-idx"><PhotoIndexCard onStatus={setIndex} /></span>
             {index?.models.clip && (
               <Dropdown tone="#7c3aed" label={smart ? 'What’s in it' : 'Names & tags'}>
                 {(close) => <>
