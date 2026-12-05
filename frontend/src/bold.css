@@ -1769,6 +1769,19 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
 .ptl-head .ptl-selall.on { opacity: 1; color: #fff; background: var(--gc); box-shadow: none; }
 @media (hover: none) { .ptl-head .ptl-selall { opacity: 1; background: #fff; } }
 
+
+/* ================================================= Menus always on top */
+/* A banner is its own layer (it isolates its decorative circles), so a menu
+   opened from it could only rise as high as the banner itself — and the
+   toolbar row after it painted over the "+ New" menu. Banners now sit on a
+   layer above the page, the toolbar row above the content under it, and
+   whatever holds an open menu comes forward. */
+.screen .files-band { position: relative; z-index: 40; }
+.fb-chips { position: relative; z-index: 30; }
+.pg-bar, .doc-bar, .ph-bar { position: relative; z-index: 30; }
+.dd:has(> .dd-pop) { z-index: 90; }
+:is(.hc, .mcard, .card, .task, .row-card, .sheet-row, .exp-layout > *):has(.dd-pop) { position: relative; z-index: 35; overflow: visible; }
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the
