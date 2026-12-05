@@ -12,7 +12,7 @@ import { api, errorMessage } from '../api'
 import { useNav } from '../nav'
 import { useAuth } from '../auth'
 import { useToast } from '../toast'
-import { TopBar, Sheet, Field, MoreMenu, ActIc } from '../ui'
+import { Sheet, Field, MoreMenu, ActIc } from '../ui'
 import { formatBytes } from '../maintenance'
 import type { DocumentItem } from '../types'
 
@@ -96,14 +96,25 @@ export default function Sheets() {
 
   return (
     <div className="screen mod-screen" style={{ '--mod': 'var(--c-sheets)' } as React.CSSProperties}>
-      <TopBar title="Sheets" icon={<IcSheet />}
-        sub={loading ? 'Loading…' : `${items.length} spreadsheet${items.length === 1 ? '' : 's'} · edits save as you type`}
-        right={canCreate ? <button className="btn sm" onClick={() => setCreating(true)}>＋ New spreadsheet</button> : undefined} />
-
-      {items.length > 6 && (
-        <input className="input" placeholder="Search spreadsheets…" value={q}
-          onChange={(e) => setQ(e.target.value)} style={{ marginBottom: 12 }} />
-      )}
+      {/* The same banner as Files and Media, in teal. */}
+      <section className="files-band sheets-band">
+        <div className="fb-title">
+          <span className="fb-ic"><IcSheet /></span>
+          <div><h1>Sheets</h1><span>{loading ? 'Loading…' : `${items.length} spreadsheet${items.length === 1 ? '' : 's'} · saves as you type`}</span></div>
+        </div>
+        <label className="fb-search">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+          <input placeholder="Search spreadsheets" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search spreadsheets" />
+          {q && <button className="fb-clear" onClick={() => setQ('')} aria-label="Clear search">✕</button>}
+        </label>
+        <button className="fb-btn" onClick={() => go('documents')}>{ActIc.folder} Files</button>
+        {canCreate && (
+          <button className="fb-new" onClick={() => setCreating(true)}>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            New spreadsheet
+          </button>
+        )}
+      </section>
 
       {err ? (
         <div className="empty"><div className="big">▦</div>{err}</div>

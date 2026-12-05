@@ -1,5 +1,5 @@
 // Reusable UI primitives: TopBar, Sheet (bottom modal), form fields, toast, confirm.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { useOverlayBack } from './nav'
 
@@ -64,11 +64,21 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
     return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = '' }
   }, [onClose])
 
+  // The popup takes the colour of the page that opened it (Loans indigo,
+  // Cards pink…), read once from the page's --mod, since a portal to <body>
+  // does not inherit it.
+  const [tone] = useState(() => {
+    if (typeof document === 'undefined') return ''
+    const el = document.querySelector('.mod-screen') as HTMLElement | null
+    return el ? getComputedStyle(el).getPropertyValue('--mod').trim() : ''
+  })
+
   // Portal to <body> so no ancestor transform (e.g. the pull-to-refresh wrapper)
   // or overflow can clip/mis-position the fixed sheet or break its scroll.
   return createPortal(
     <div className="scrim" ref={scrim} onClick={onClose}>
-      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+      <div className={`sheet${tone ? ' toned' : ''}`} style={tone ? { '--sh': tone } as CSSProperties : undefined}
+        role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="grab" />
         {/* An explicit close button: the drag handle and tap-outside are not
             discoverable, and on a phone the sheet often covers the whole screen

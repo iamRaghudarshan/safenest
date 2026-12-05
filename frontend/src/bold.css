@@ -1191,6 +1191,46 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
   .fb-chip { flex: none; }
 }
 
+
+/* ================================================= Forms: a coloured popup */
+/* Every Add / Edit form (loans, cards, insurance, expenses…) opens in the
+   colour of the page it belongs to: a gradient header, fields with a tinted
+   focus ring, and a solid Save button. On a computer it is a centred dialog
+   rather than a sheet sliding up from the bottom of a wide screen. */
+.sheet.toned .sheet-head { background: linear-gradient(120deg, color-mix(in srgb, var(--sh) 88%, #000) 0%, var(--sh) 60%, color-mix(in srgb, var(--sh) 70%, #fff) 100%);
+  position: sticky; top: 0; overflow: hidden; isolation: isolate; }
+.sheet.toned .sheet-head::after { content: ''; position: absolute; right: -30px; top: -50px; width: 140px; height: 140px; border-radius: 50%;
+  background: rgba(255, 255, 255, .12); z-index: -1; }
+.sheet-head .sheet-x { background: rgba(255, 255, 255, .18); color: #fff; }
+.sheet-head .sheet-x:hover { background: rgba(255, 255, 255, .3); }
+.sheet.toned .field label { color: color-mix(in srgb, var(--sh) 70%, #334155); font-weight: 700; font-size: 12.5px; letter-spacing: .01em; }
+.sheet.toned :is(.input, .select, textarea) { border-radius: 10px; }
+.sheet.toned :is(.input, .select, textarea):focus { outline: none; border-color: var(--sh);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sh) 18%, transparent); }
+.sheet.toned .segment button.on { background: var(--sh); color: #fff; }
+.sheet.toned .chip.on, .sheet.toned .chips .on { background: var(--sh); border-color: transparent; color: #fff; }
+.sheet.toned .chip:hover:not(.on) { border-color: color-mix(in srgb, var(--sh) 45%, var(--line)); }
+.sheet.toned .section-title { color: color-mix(in srgb, var(--sh) 80%, #000); }
+.sheet.toned > .btn.block:not(.danger):not(.ghost) { background: var(--sh); color: #fff; border: 0; height: 44px; font-size: 15px; font-weight: 700;
+  box-shadow: 0 8px 18px -8px color-mix(in srgb, var(--sh) 70%, transparent); margin-top: 6px; }
+.sheet.toned > .btn.block:not(.danger):not(.ghost):hover { filter: brightness(1.06); }
+.sheet.toned > .btn.block:disabled { opacity: .5; box-shadow: none; }
+.sheet > .btn.danger.block { background: #fff; color: #dc2626; border: 1px solid #fecaca; box-shadow: none; }
+.sheet > .btn.danger.block:hover { background: #fef2f2; }
+@media (min-width: 1024px) {
+  .scrim { align-items: center; padding: 24px; box-sizing: border-box; }
+  .sheet, .sheet.toned { max-width: 600px; max-height: min(88vh, 860px); border-radius: 18px; padding: 0 22px 20px;
+    animation: popIn .18s cubic-bezier(.2, .9, .3, 1); box-shadow: 0 30px 70px -20px rgba(15, 23, 42, .45); }
+  .sheet-head { margin: 0 -22px 18px; padding: 16px 22px; border-radius: 18px 18px 0 0; }
+  .sheet-head h2 { font-size: 19px; }
+  .sheet .row2 { gap: 14px; }
+}
+@keyframes popIn { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
+
+/* ================================================= Sheets banner */
+.screen .sheets-band { --fb1: #0f766e; --fb2: #0d9488; --fb3: #2dd4bf; --fbt: #0f766e; }
+.sheets-band .fb-new:hover { background: #f0fdfa; }
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the
