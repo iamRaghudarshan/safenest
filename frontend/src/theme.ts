@@ -58,7 +58,20 @@ export function applyAccent(a: Accent) {
   s.setProperty('--brand-2', light)
 }
 
-export function getTopBar(): BarStyle { return localStorage.getItem(TOPBAR_KEY) === 'colour' ? 'colour' : 'white' }
+// The blue top bar is the default (owner's request, 5 Dec 2026). Applied once
+// to every browser, including ones that had saved "white" as the old default;
+// after that, a choice made in the gear menu is kept.
+const TOPBAR_BLUE = 'finmate.topbar.blue-default'
+export function getTopBar(): BarStyle {
+  try {
+    if (!localStorage.getItem(TOPBAR_BLUE)) {
+      localStorage.setItem(TOPBAR_BLUE, '1')
+      localStorage.setItem(TOPBAR_KEY, 'colour')
+      localStorage.setItem(ACCENT_KEY, localStorage.getItem(ACCENT_KEY) || 'blue')
+    }
+  } catch { /* storage blocked: fall through to the default below */ }
+  return localStorage.getItem(TOPBAR_KEY) === 'white' ? 'white' : 'colour'
+}
 export function getSideBar(): BarStyle { return localStorage.getItem(SIDEBAR_KEY) === 'colour' ? 'colour' : 'white' }
 export function applyBars(top: BarStyle, side: BarStyle) {
   localStorage.setItem(TOPBAR_KEY, top)

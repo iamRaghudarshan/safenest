@@ -14,6 +14,7 @@ import { Zoomable } from '../Zoomable'
 import { ScanFlow } from './Scan'
 import type { DocFolder, DocumentItem, DocumentsData, MasterItem } from '../types'
 import { DateField } from '../DatePicker'
+import { ContextMenu, DetailsPanel, DropOverlay, saveBlob, uploadFiles, uploadFolder, type MenuItem, type UploadProgress } from './driveKit'
 
 type Cat = { key: string; label: string; emoji: string }
 
@@ -149,6 +150,17 @@ export default function Documents() {
   // newest. Choosing an explicit order turns the favourites float OFF, because
   // somebody who asked for "by name" means by name.
   const [sort, setSort] = useState('')
+  // Drive's extras: the Starred view, the right-click menu, the details panel,
+  // a running upload, a drag from the desktop, rename / move for files and folders.
+  const [starred, setStarred] = useState(false)
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
+  const [details, setDetails] = useState<DocumentItem | null>(null)
+  const [upProg, setUpProg] = useState<UploadProgress | null>(null)
+  const [dragFiles, setDragFiles] = useState(false)
+  const [renamingDoc, setRenamingDoc] = useState<DocumentItem | null>(null)
+  const [movingFolder, setMovingFolder] = useState<DocFolder | null>(null)
+  const folderRef = useRef<HTMLInputElement>(null)
+  const lastPick = useRef<number | null>(null)
 
   // Pull the (user-editable) category list from masters; keep built-ins as fallback.
   useEffect(() => {
@@ -172,7 +184,8 @@ export default function Documents() {
       // limited to the folder you happen to be standing in is the complaint
       // every file manager that did it has had, and a browse that flattened
       // the tree would make folders pointless.
-      const searching = !!q.trim() || !!cat
+      const searching = !!q.trim() || !!cat || starred
+      if (starred) params.set('fav', '1')
       if (recent) {
         // Three lists from one call, flattened newest-first with duplicates
         // removed: a file that was both just added and just changed should
@@ -190,11 +203,32 @@ export default function Documents() {
       const d = await api<DocumentsData>(`/api/documents?${params}`)
       setData(d)
     } catch { setData({ items: [], total: 0, counts: {}, trashed: 0 }) }
-  }, [cat, q, folderId, recent, ftype, since, until, sort])
+  }, [cat, q, folderId, recent, starred, ftype, since, until, sort])
   useEffect(() => { load() }, [load])
 
+  /** Where an upload lands: the folder you are looking at, or the top level
+   *  when you are in a view that is not a folder (search, Recent, Starred). */
+  const uploadTarget = () => (q.trim() || cat || recent || starred ? 0 : folderId)
+  const hereName = () => (uploadTarget() ? (data?.path || []).slice(-1)[0]?.name || 'this folder' : 'My files')
+
+  async function runUpload(files: File[], asFolder = false) {
+    if (!files.length) return
+    const target = uploadTarget()
+    setUpProg({ done: 0, total: files.length, failed: 0, name: files[0].name })
+    const r = asFolder ? await uploadFolder(files, target, setUpProg) : await uploadFiles(files, target, setUpProg)
+    setTimeout(() => setUpProg(null), 1800)
+    toast(r.failed.length
+      ? `${r.ok} uploaded · ${r.failed.length} could not be added (${r.failed[0]})`
+      : `${r.ok} file${r.ok === 1 ? '' : 's'} uploaded to ${hereName()}`)
+    load(true)
+  }
+
+  /** One file opens the details form, as before; several go straight in, the
+   *  way Drive takes a drop of forty files without forty forms. */
   function pickFile(f: FileList | null) {
-    if (f && f[0]) setAddFile(f[0])
+    if (!f || !f.length) return
+    if (f.length === 1) setAddFile(f[0])
+    else runUpload([...f])
   }
 
   async function createFolder(name: string) {
@@ -219,7 +253,7 @@ export default function Documents() {
   // it would mean a bulk action firing on documents that are no longer on
   // screen — which is exactly the case where nobody can check what they are
   // about to do.
-  useEffect(() => { clearSel() }, [folderId, q, cat, recent, ftype, since, until, sort])
+  useEffect(() => { clearSel() }, [folderId, q, cat, recent, starred, ftype, since, until, sort])
 
   async function bulk(action: string, label: string) {
     const ids = [...sel]
@@ -322,6 +356,56 @@ export default function Documents() {
     } catch (e) { toast(errorMessage(e)) }
   }
 
+  async function downloadDoc(d: DocumentItem) {
+    try {
+      const blob = await apiBlob(`/api/documents/${d.id}/file`)
+      saveBlob(blob, safeFilename(d.title, d.ext || 'bin'))
+    } catch (e) { toast(errorMessage(e)) }
+  }
+  async function copyDoc(d: DocumentItem) {
+    try { await api(`/api/documents/${d.id}/copy`, { method: 'POST', body: {} }); toast(`Copy of “${d.title}” made`); load(true) }
+    catch (e) { toast(errorMessage(e)) }
+  }
+  async function renameDoc(d: DocumentItem, title: string) {
+    try { await api(`/api/documents/${d.id}`, { method: 'PUT', body: { title } }); setRenamingDoc(null); load(true) }
+    catch (e) { toast(errorMessage(e)) }
+  }
+  async function moveFolder(f: DocFolder, target: number | null) {
+    try { await api(`/api/documents/folders/${f.id}`, { method: 'PUT', body: { parent_id: target } }); setMovingFolder(null); toast('Folder moved'); load(true) }
+    catch (e) { toast(errorMessage(e)) }
+  }
+  async function downloadFolder(f: DocFolder) {
+    try {
+      const blob = await apiBlob('/api/documents/export', { method: 'POST', body: { folder_id: f.id } })
+      saveBlob(blob, safeFilename(f.name, 'zip'))
+    } catch (e) { toast(errorMessage(e)) }
+  }
+
+  /** The right-click menu (and the ⋯ menu) for a file — Drive's set. */
+  const docMenuItems = (d: DocumentItem): MenuItem[] => [
+    { label: 'Open', icon: ActIc.eye, onClick: () => setView(d), hint: 'Enter' },
+    { label: 'Download', icon: ActIc.upload, onClick: () => downloadDoc(d) },
+    'sep',
+    canEdit && { label: 'Rename', icon: ActIc.rename, onClick: () => setRenamingDoc(d), hint: 'F2' },
+    canEdit && { label: 'Make a copy', icon: ActIc.copy, onClick: () => copyDoc(d) },
+    canEdit && { label: 'Move to…', icon: ActIc.move, onClick: () => setMoving(d) },
+    { label: d.is_favourite ? 'Remove from Starred' : 'Add to Starred', icon: <span style={{ fontSize: 15 }}>{d.is_favourite ? '☆' : '★'}</span>, onClick: () => toggleFav(d) },
+    'sep',
+    { label: 'File details', icon: ActIc.tag, onClick: () => setDetails(d) },
+    canEdit && 'sep',
+    canEdit && { label: 'Move to recycle bin', icon: ActIc.trash, danger: true, onClick: () => remove(d), hint: 'Del' },
+  ]
+  const folderMenuItems = (f: DocFolder): MenuItem[] => [
+    { label: 'Open', icon: ActIc.folder, onClick: () => setFolderId(f.id) },
+    { label: 'Download as zip', icon: ActIc.upload, onClick: () => downloadFolder(f) },
+    canEdit && 'sep',
+    canEdit && { label: 'Rename', icon: ActIc.rename, onClick: () => setRenaming(f) },
+    canEdit && { label: 'Move to…', icon: ActIc.move, onClick: () => setMovingFolder(f) },
+    canEdit && 'sep',
+    canEdit && { label: 'Move to recycle bin', icon: ActIc.trash, danger: true, onClick: () => trashFolder(f) },
+  ]
+  const openMenu = (e: React.MouseEvent, items: MenuItem[]) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, items }) }
+
   async function remove(d: DocumentItem) {
     await api(`/api/documents/${d.id}`, { method: 'DELETE' })
     setView(null); toast('Moved to recycle bin'); load(true)
@@ -333,6 +417,43 @@ export default function Documents() {
   }
 
   const items = data?.items ?? []
+
+  /** Shift-click selects every file between the last one picked and this one. */
+  function pickWith(d: DocumentItem, shift: boolean) {
+    const idx = items.findIndex((x) => x.id === d.id)
+    if (shift && lastPick.current != null && lastPick.current !== idx) {
+      const [a, b] = lastPick.current < idx ? [lastPick.current, idx] : [idx, lastPick.current]
+      setSel((old) => { const n = new Set(old); items.slice(a, b + 1).forEach((x) => n.add(x.id)); return n })
+    } else toggleSel(d.id)
+    lastPick.current = idx
+  }
+
+  // Drive's keyboard: Ctrl/Cmd+A select all, Delete to the bin, Enter open,
+  // F2 rename, Esc clear. Ignored while typing in a box or a form is open.
+  const itemsRef = useRef(items); itemsRef.current = items
+  const selRef = useRef(sel); selRef.current = sel
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement
+      if (t.closest('input, textarea, select, [contenteditable="true"], .sheet, .scrim')) return
+      const list = itemsRef.current, chosen = selRef.current
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+        e.preventDefault(); setSel(new Set(list.map((x) => x.id)))
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && chosen.size && canEdit) {
+        e.preventDefault()
+        if (window.confirm(`Move ${chosen.size} file${chosen.size === 1 ? '' : 's'} to the recycle bin?`)) bulk('trash', 'moved to the recycle bin')
+      } else if (e.key === 'Escape' && chosen.size) {
+        clearSel()
+      } else if (chosen.size === 1) {
+        const d = list.find((x) => chosen.has(x.id))
+        if (!d) return
+        if (e.key === 'Enter') { e.preventDefault(); setView(d) }
+        else if (e.key === 'F2' && canEdit) { e.preventDefault(); setRenamingDoc(d) }
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [canEdit]) // eslint-disable-line react-hooks/exhaustive-deps
   // The Recent view answers without counts; keep the last real ones so the
   // chips do not flash to zero while it is open.
   const lastCounts = useRef<Record<string, number>>({})
@@ -357,7 +478,8 @@ export default function Documents() {
             </button>
           )}>
           {(close) => <>
-            <button className="dd-item mm-item" onClick={() => { close(); fileRef.current?.click() }}><span className="mm-row">{ActIc.upload}<span>Upload files</span></span><small>From this computer</small></button>
+            <button className="dd-item mm-item" onClick={() => { close(); fileRef.current?.click() }}><span className="mm-row">{ActIc.upload}<span>File upload</span></span><small>One or many files</small></button>
+            <button className="dd-item mm-item" onClick={() => { close(); folderRef.current?.click() }}><span className="mm-row">{ActIc.folder}<span>Folder upload</span></span><small>A whole folder, sub-folders kept</small></button>
             <button className="dd-item mm-item" onClick={() => { close(); setScanning(true) }}><span className="mm-row">{ActIc.scan}<span>Scan a document</span></span><small>With the camera</small></button>
             <button className="dd-item mm-item" onClick={() => { close(); setNewFolder(true) }}><span className="mm-row">{ActIc.folder}<span>New folder</span></span><small>Inside the folder you are in</small></button>
           </>}
@@ -381,7 +503,14 @@ export default function Documents() {
 
   return (
    <CatsCtx.Provider value={cats}>
-    <div className="screen mod-screen" style={{ '--mod': 'var(--c-documents)' } as React.CSSProperties}>
+    <div className="screen mod-screen docs-screen" style={{ '--mod': 'var(--c-documents)' } as React.CSSProperties}
+      onDragOver={(e) => { if (canEdit && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragFiles(true) } }}
+      onDragLeave={(e) => { if (!(e.currentTarget as Node).contains(e.relatedTarget as Node)) setDragFiles(false) }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault(); setDragFiles(false)
+        if (canEdit) runUpload([...e.dataTransfer.files])
+      }}>
       {/* The Files banner: name and size on the left, one big search in the
           middle, the bin and "+ New" on the right. */}
       <section className="files-band">
@@ -397,8 +526,11 @@ export default function Documents() {
         </label>
         {headerRight}
       </section>
-      <input ref={fileRef} type="file" accept="*/*" hidden
+      <input ref={fileRef} type="file" accept="*/*" multiple hidden
         onChange={(e) => { pickFile(e.target.files); e.currentTarget.value = '' }} />
+      <input ref={folderRef} type="file" hidden multiple
+        {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
+        onChange={(e) => { const f = e.target.files; if (f) runUpload([...f], true); e.currentTarget.value = '' }} />
 
       {sel.size > 0 && (
         <div className="selbar">
@@ -420,9 +552,11 @@ export default function Documents() {
       <div className="fb-chips">
         <div className="fb-chip-row" role="tablist" aria-label="Category">
           <button role="tab" aria-selected={!cat && !recent} className={`fb-chip${!cat && !recent ? ' on' : ''}`} style={{ '--cc': '#0f172a' } as React.CSSProperties}
-            onClick={() => { setCat(''); setRecent(false) }}>All<em>{allCount}</em></button>
+            onClick={() => { setCat(''); setRecent(false); setStarred(false) }}>All<em>{allCount}</em></button>
           <button role="tab" aria-selected={recent} className={`fb-chip${recent ? ' on' : ''}`} style={{ '--cc': '#0284c7' } as React.CSSProperties}
-            onClick={() => { setRecent(true); setCat('') }}>Recent</button>
+            onClick={() => { setRecent(true); setStarred(false); setCat('') }}>Recent</button>
+          <button role="tab" aria-selected={starred} className={`fb-chip${starred ? ' on' : ''}`} style={{ '--cc': '#d97706' } as React.CSSProperties}
+            onClick={() => { setStarred(!starred); setRecent(false); setCat('') }}>★ Starred</button>
           {cats.map((c, i) => ({ c, i, n: counts[c.key] || 0 }))
             .filter(({ c, n }) => n > 0 || cat === c.key)
             .map(({ c, i, n }) => (
@@ -500,10 +634,10 @@ export default function Documents() {
         </div>
       </div>
 
-      {(q || cat || recent || (data?.path || []).length > 0) && (
+      {(q || cat || recent || starred || (data?.path || []).length > 0) && (
         <div className="doc-crumbs fb-crumbs">
-          {q || cat || recent
-            ? <span className="crumb here">{q ? `Results for “${q}”` : recent ? 'Recent' : (cats.find((c) => c.key === cat)?.label || 'Files')}</span>
+          {q || cat || recent || starred
+            ? <span className="crumb here">{q ? `Results for “${q}”` : recent ? 'Recent' : starred ? 'Starred' : (cats.find((c) => c.key === cat)?.label || 'Files')}</span>
             : <>
                 <button className="crumb" onClick={() => setFolderId(0)}>My files</button>
                 {(data?.path || []).map((c, i, all) => (
@@ -532,6 +666,7 @@ export default function Documents() {
                     {(data.folders || []).map((f) => (
                       <div key={f.id}
                         className={`folder-tile${dropTarget === f.id ? ' drop-on' : ''}`}
+                        onContextMenu={(e) => openMenu(e, folderMenuItems(f))}
                         onDragOver={(e) => { e.preventDefault(); setDropTarget(f.id) }}
                         onDragLeave={() => setDropTarget((t) => (t === f.id ? null : t))}
                         onDrop={(e) => {
@@ -552,7 +687,10 @@ export default function Documents() {
                         {canEdit && (
                           <span className="folder-more">
                             <MoreMenu label={`Actions for ${f.name}`} items={[
+                              { label: 'Open', icon: ActIc.folder, onClick: () => setFolderId(f.id) },
+                              { label: 'Download as zip', icon: ActIc.upload, onClick: () => downloadFolder(f) },
                               { label: 'Rename', icon: ActIc.rename, onClick: () => setRenaming(f) },
+                              { label: 'Move to…', icon: ActIc.move, onClick: () => setMovingFolder(f) },
                               { label: 'Move to recycle bin', icon: ActIc.trash, danger: true, onClick: () => trashFolder(f) },
                             ]} />
                           </span>
@@ -565,8 +703,11 @@ export default function Documents() {
                   <div className="doc-sec"><span>Files</span></div>
                 )}
                 {layout === 'list' && items.length > 0 && (
-                  <div className="doc-listhead" aria-hidden="true">
-                    <span /><span>Name</span><span>Modified</span><span>Size</span>
+                  <div className="doc-listhead">
+                    <span />
+                    <button className={`lh-sort${sort === 'name' ? ' on' : ''}`} onClick={() => setSort(sort === 'name' ? '' : 'name')}>Name{sort === 'name' ? ' ↑' : ''}</button>
+                    <button className={`lh-sort${sort === '' || sort === 'oldest' ? ' on' : ''}`} onClick={() => setSort(sort === 'oldest' ? '' : 'oldest')}>Modified {sort === 'oldest' ? '↑' : sort === '' ? '↓' : ''}</button>
+                    <button className={`lh-sort${sort === 'largest' || sort === 'smallest' ? ' on' : ''}`} onClick={() => setSort(sort === 'largest' ? 'smallest' : 'largest')}>Size {sort === 'largest' ? '↓' : sort === 'smallest' ? '↑' : ''}</button>
                   </div>
                 )}
                 <div className={`doc-grid${layout === 'list' ? ' as-list' : ''}`}>
@@ -574,7 +715,9 @@ export default function Documents() {
                     <DocCard key={d.id} d={d}
                       selected={sel.has(d.id)}
                       selecting={sel.size > 0}
-                      onToggle={() => toggleSel(d.id)}
+                      onToggle={(shift) => pickWith(d, !!shift)}
+                      menu={docMenuItems(d)}
+                      onContext={(e) => openMenu(e, docMenuItems(d))}
                       draggable={canEdit}
                       onOpen={() => setView(d)}
                       onMove={canEdit ? () => setMoving(d) : undefined}
@@ -586,6 +729,31 @@ export default function Documents() {
 
       {newFolder && (
         <NameFolderSheet onClose={() => setNewFolder(false)} onSave={createFolder} />
+      )}
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
+      {details && (
+        <DetailsPanel d={details} catLabel={catMeta(cats, details.category).label}
+          location={['My files', ...(data?.path || []).map((c) => c.name)].join(' › ')}
+          onClose={() => setDetails(null)} onOpen={() => setView(details)} onDownload={() => downloadDoc(details)} />
+      )}
+      {dragFiles && <DropOverlay where={hereName()} />}
+      {upProg && (
+        <div className="drv-up" role="status">
+          <div className="drv-up-h">
+            <strong>{upProg.done < upProg.total ? `Uploading ${upProg.done + 1} of ${upProg.total}` : `${upProg.total - upProg.failed} uploaded`}</strong>
+            {upProg.failed > 0 && <span className="bad">{upProg.failed} failed</span>}
+          </div>
+          <div className="drv-up-bar"><i style={{ width: `${Math.round((upProg.done / Math.max(1, upProg.total)) * 100)}%` }} /></div>
+          {upProg.name && <small>{upProg.name}</small>}
+        </div>
+      )}
+      {renamingDoc && (
+        <NameFolderSheet title="Rename file" initial={renamingDoc.title} action="Rename"
+          onClose={() => setRenamingDoc(null)} onSave={(name) => renameDoc(renamingDoc, name)} />
+      )}
+      {movingFolder && (
+        <MoveSheet what={`“${movingFolder.name}”`} onClose={() => setMovingFolder(null)}
+          onPick={(target) => moveFolder(movingFolder, target)} />
       )}
       {moving && (
         <MoveSheet what={`“${moving.title}”`} onClose={() => setMoving(null)}
@@ -738,9 +906,11 @@ function fileSize(n?: number | null): string {
   return `${(n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB`
 }
 
-function DocCard({ d, onOpen, onMove, onTrash, selected, selecting, onToggle, draggable }: {
+function DocCard({ d, onOpen, onMove, onTrash, selected, selecting, onToggle, draggable, menu, onContext }: {
   d: DocumentItem; onOpen: () => void; onMove?: () => void; onTrash?: () => void
-  selected?: boolean; selecting?: boolean; onToggle?: () => void; draggable?: boolean
+  selected?: boolean; selecting?: boolean; onToggle?: (shift?: boolean) => void; draggable?: boolean
+  /** The full Drive menu, shared by right-click and the ⋯ button. */
+  menu?: MenuItem[]; onContext?: (e: React.MouseEvent) => void
 }) {
   const meta = catMeta(useCats(), d.category)
   // A div wrapping a button, not a button wrapping everything: the move
@@ -752,6 +922,7 @@ function DocCard({ d, onOpen, onMove, onTrash, selected, selecting, onToggle, dr
   return (
     <div className={`doc-card${selected ? ' picked' : ''}`}
       draggable={!!draggable}
+      onContextMenu={onContext}
       onDragStart={(e) => {
         e.dataTransfer.setData('text/document-id', String(d.id))
         e.dataTransfer.effectAllowed = 'move'
@@ -760,11 +931,11 @@ function DocCard({ d, onOpen, onMove, onTrash, selected, selecting, onToggle, dr
         <button className={`doc-pick${selected ? ' on' : ''}`}
           aria-label={selected ? 'Deselect' : 'Select'}
           aria-pressed={!!selected}
-          onClick={(e) => { e.stopPropagation(); onToggle() }}>
+          onClick={(e) => { e.stopPropagation(); onToggle(e.shiftKey) }}>
           {selected ? '✓' : ''}
         </button>
       )}
-      <button className="doc-hit" onClick={() => (selecting && onToggle ? onToggle() : onOpen())}>
+      <button className="doc-hit" onClick={(e) => (onToggle && (selecting || e.ctrlKey || e.metaKey || e.shiftKey) ? onToggle(e.shiftKey) : onOpen())}>
         <div className="doc-thumb">
           {d.thumb_url ? <AuthImg src={d.thumb_url} className="doc-thumb-img" />
             : <div className="doc-fileicon"><span>{docIcon(d)}</span><b>{(d.ext || 'file').toUpperCase()}</b></div>}
@@ -781,11 +952,13 @@ function DocCard({ d, onOpen, onMove, onTrash, selected, selecting, onToggle, dr
       </button>
       {/* One menu per file instead of loose icons on the thumbnail. */}
       <span className="doc-more">
-        <MoreMenu label={`Actions for ${d.title}`} items={[
-          { label: 'Open', icon: ActIc.copy, onClick: onOpen },
-          onMove && { label: 'Move to folder', icon: ActIc.move, onClick: onMove },
-          onTrash && { label: 'Move to recycle bin', icon: ActIc.trash, danger: true, onClick: onTrash },
-        ]} />
+        <MoreMenu label={`Actions for ${d.title}`} items={menu
+          ? menu.filter((m): m is Exclude<MenuItem, 'sep' | false | null | undefined> => !!m && m !== 'sep').map((m) => ({ ...m, hint: undefined }))
+          : [
+            { label: 'Open', icon: ActIc.copy, onClick: onOpen },
+            onMove && { label: 'Move to folder', icon: ActIc.move, onClick: onMove },
+            onTrash && { label: 'Move to recycle bin', icon: ActIc.trash, danger: true, onClick: onTrash },
+          ]} />
       </span>
     </div>
   )

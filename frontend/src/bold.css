@@ -1782,6 +1782,67 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
 .dd:has(> .dd-pop) { z-index: 90; }
 :is(.hc, .mcard, .card, .task, .row-card, .sheet-row, .exp-layout > *):has(.dd-pop) { position: relative; z-index: 35; overflow: visible; }
 
+
+/* ================================================= Files: Google Drive behaviours */
+/* Right-click menu. */
+.ctx-menu { position: fixed; z-index: 200; min-width: 230px; padding: 6px; border-radius: 12px; background: #fff;
+  box-shadow: 0 18px 44px -12px rgba(15, 23, 42, .35), 0 0 0 1px rgba(15, 23, 42, .07); }
+/* A menu inside the file list must not be clipped by the list's rounded box. */
+.doc-grid:has(.dd-pop), .doc-grid.as-list:has(.dd-pop) { overflow: visible; }
+.ctx-item { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 10px; border: 0; border-radius: 8px;
+  background: none; font: inherit; font-size: 13.5px; color: #0f172a; cursor: pointer; text-align: left; }
+.ctx-item:hover, .ctx-item:focus-visible { background: #f1f5f9; outline: none; }
+.ctx-ic { width: 18px; display: grid; place-items: center; color: #475569; }
+.ctx-ic svg { width: 16px; height: 16px; }
+.ctx-l { flex: 1; }
+.ctx-item kbd { font: inherit; font-size: 11px; color: #94a3b8; }
+.ctx-item.danger { color: #dc2626; }
+.ctx-item.danger .ctx-ic { color: #dc2626; }
+.ctx-item.danger:hover { background: #fef2f2; }
+.ctx-sep { height: 1px; margin: 5px 6px; background: #eef2f7; }
+
+/* Details side panel. */
+.drv-details { position: fixed; z-index: 150; top: 64px; right: 16px; bottom: 16px; width: 340px; max-width: calc(100vw - 32px);
+  display: flex; flex-direction: column; gap: 12px; padding: 16px; overflow-y: auto; border-radius: 16px; background: #fff;
+  box-shadow: 0 24px 60px -18px rgba(15, 23, 42, .4), 0 0 0 1px rgba(15, 23, 42, .06); animation: drvIn .16s ease; }
+@keyframes drvIn { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: none; } }
+.drv-dh { display: flex; align-items: flex-start; gap: 8px; }
+.drv-dh strong { flex: 1; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+.drv-dprev { height: 120px; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  background: linear-gradient(135deg, #dcfce7, #f0fdf4); }
+.drv-dbadge { font-size: 13px; font-weight: 800; color: #fff; background: #16a34a; padding: 6px 12px; border-radius: 8px; letter-spacing: .04em; }
+.drv-dstar { font-size: 12px; font-weight: 700; color: #b45309; }
+.drv-dacts { display: flex; gap: 8px; }
+.drv-dacts .btn { flex: 1; }
+.drv-details h4 { margin: 4px 0 0; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: #64748b; }
+.drv-dl { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.drv-dl div { display: flex; flex-direction: column; gap: 1px; }
+.drv-dl dt { font-size: 12px; color: #64748b; }
+.drv-dl dd { margin: 0; font-size: 14px; color: #0f172a; overflow-wrap: anywhere; }
+
+/* Drop files from the desktop. */
+.drv-drop { position: fixed; inset: 0; z-index: 180; display: grid; place-items: center; pointer-events: none;
+  background: rgba(22, 163, 74, .12); box-shadow: inset 0 0 0 3px #16a34a; }
+.drv-drop > div { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 22px 30px; border-radius: 18px;
+  background: #16a34a; color: #fff; box-shadow: 0 20px 44px -14px rgba(22, 163, 74, .7); }
+.drv-drop strong { font-size: 18px; }
+.drv-drop span { font-size: 13px; opacity: .9; }
+
+/* Upload progress, bottom-right like Drive. */
+.drv-up { position: fixed; z-index: 160; right: 20px; bottom: 20px; width: 300px; padding: 12px 14px; border-radius: 14px; background: #fff;
+  box-shadow: 0 18px 44px -14px rgba(15, 23, 42, .4), 0 0 0 1px rgba(15, 23, 42, .06); display: flex; flex-direction: column; gap: 7px; }
+.drv-up-h { display: flex; justify-content: space-between; align-items: center; font-size: 14px; }
+.drv-up-h .bad { font-size: 12px; font-weight: 700; color: #dc2626; }
+.drv-up-bar { height: 6px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
+.drv-up-bar i { display: block; height: 100%; background: linear-gradient(90deg, #16a34a, #22c55e); transition: width .2s; }
+.drv-up small { font-size: 12px; color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Sortable list header. */
+.doc-listhead .lh-sort { border: 0; background: none; padding: 0; font: inherit; font-size: inherit; font-weight: inherit; color: inherit;
+  text-align: left; cursor: pointer; letter-spacing: inherit; text-transform: inherit; }
+.doc-listhead .lh-sort:hover { text-decoration: underline; }
+.doc-listhead .lh-sort.on { opacity: 1; }
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the
