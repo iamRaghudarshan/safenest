@@ -10,6 +10,7 @@ import { SwipeRow } from '../SwipeRow'
 import { ModuleScreen } from './Scaffold'
 import { MODULES } from '../modules'
 import type { Reminder, ModuleKey } from '../types'
+import { DateField } from '../DatePicker'
 
 const MOD_OPTS: (ModuleKey | 'general')[] = ['general', 'loans', 'cards', 'insurance', 'investments', 'expenses', 'todo']
 
@@ -118,7 +119,7 @@ function ReminderForm({ edit, onSave, onClose }: { edit?: Reminder | null; onSav
         <Field label="Repeat"><select className="select" value={recurrence} onChange={(e) => setRec(e.target.value)}><option value="none">Once</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></Field>
       </div>
       <div className="row2">
-        <Field label="Due date"><input className="input" type="date" value={due_date} onChange={(e) => setDue(e.target.value)} /></Field>
+        <Field label="Due date"><DateField value={due_date} onChange={(v) => setDue(v)} /></Field>
         {/* Optional on purpose. A reminder with no time arrives with the daily
             summary, which is how every reminder worked until now — filling this
             in is what asks to be told at a particular hour instead. */}

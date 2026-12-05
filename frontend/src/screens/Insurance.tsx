@@ -6,6 +6,7 @@ import { Sheet, Field, Money } from '../ui'
 import { IcShield } from '../icons'
 import { HistoryLink, ModuleScreen } from './Scaffold'
 import type { Insurance as Ins } from '../types'
+import { DateField } from '../DatePicker'
 
 const TYPES = ['Life', 'Health', 'Term', 'Motor', 'Home', 'Travel']
 const FREQ = ['monthly', 'quarterly', 'half-yearly', 'yearly']
@@ -74,7 +75,7 @@ function InsForm({ initial, onSave, onDelete, onClose }: { initial: Ins | null; 
       </div>
       <div className="row2">
         <Field label="Frequency"><select className="select" value={f.frequency || 'yearly'} onChange={(e) => set('frequency', e.target.value)}>{FREQ.map((t) => <option key={t}>{t}</option>)}</select></Field>
-        <Field label="Renewal date"><input className="input" type="date" value={f.renewal_date || ''} onChange={(e) => set('renewal_date', e.target.value)} /></Field>
+        <Field label="Renewal date"><DateField value={f.renewal_date || ''} onChange={(v) => set('renewal_date', v)} /></Field>
       </div>
       <button className="btn block" onClick={() => onSave(f)} disabled={!f.provider}>{initial ? 'Save changes' : 'Add policy'}</button>
       {initial && <HistoryLink entity="policy" id={initial.id} label={initial.provider} block />}

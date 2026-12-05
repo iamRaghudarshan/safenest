@@ -19,6 +19,7 @@ import {
   FILTERS, canvasToBlob, fullQuad, renderPage, type Filter, type Rotation,
 } from '../scanner/process'
 import type { DocumentItem } from '../types'
+import { DateField } from '../DatePicker'
 
 const STABLE_MS = 900   // framing must hold this long before auto-capture
 const STABLE_DRIFT = 6  // px of corner movement (detector space) still counted as "still"
@@ -404,7 +405,7 @@ export function ScanFlow({ cats, onClose, onSaved }: {
           </div>
         </Field>
         <Field label="Expiry date (optional)">
-          <input className="input" type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} />
+          <DateField value={expiry} onChange={(v) => setExpiry(v)} />
         </Field>
         <Field label="Notes (optional)">
           <textarea className="input" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />

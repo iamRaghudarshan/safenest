@@ -13,6 +13,7 @@ import { fmtDate } from '../format'
 import { Zoomable } from '../Zoomable'
 import { ScanFlow } from './Scan'
 import type { DocFolder, DocumentItem, DocumentsData, MasterItem } from '../types'
+import { DateField } from '../DatePicker'
 
 type Cat = { key: string; label: string; emoji: string }
 
@@ -474,8 +475,8 @@ export default function Documents() {
                 <div className="fb-fsec">
                   <b>Date added</b>
                   <div className="fb-fdates">
-                    <label>From<input className="inp" type="date" value={since} onChange={(e) => setSince(e.target.value)} /></label>
-                    <label>To<input className="inp" type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></label>
+                    <label>From<DateField className="dp-small" value={since} onChange={(v) => setSince(v)} /></label>
+                    <label>To<DateField className="dp-small" value={until} onChange={(v) => setUntil(v)} /></label>
                   </div>
                 </div>
                 <div className="fb-facts">
@@ -1386,8 +1387,8 @@ function AddDoc({ file, onClose, onSaved }: { file: File; onClose: () => void; o
       <Field label="Category"><CatPicker value={cat} onChange={setCat} /></Field>
       <Field label="Document number (optional)"><input className="input" value={number} onChange={(e) => setNumber(e.target.value)} placeholder="e.g. 1234 5678 9012" /></Field>
       <div className="row2">
-        <Field label="Issue date"><input className="input" type="date" value={issue} onChange={(e) => setIssue(e.target.value)} /></Field>
-        <Field label="Expiry date"><input className="input" type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} /></Field>
+        <Field label="Issue date"><DateField value={issue} onChange={(v) => setIssue(v)} /></Field>
+        <Field label="Expiry date"><DateField value={expiry} onChange={(v) => setExpiry(v)} /></Field>
       </div>
       <Field label="Notes (optional)"><textarea className="input" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
       <button className="btn block" disabled={busy || !title.trim()} onClick={submit}>{busy ? 'Saving…' : 'Save document'}</button>
@@ -1423,8 +1424,8 @@ function EditDoc({ d, onClose, onSaved }: { d: DocumentItem; onClose: () => void
       <Field label="Category"><CatPicker value={cat} onChange={setCat} /></Field>
       <Field label="Document number"><input className="input" value={number} onChange={(e) => setNumber(e.target.value)} /></Field>
       <div className="row2">
-        <Field label="Issue date"><input className="input" type="date" value={issue} onChange={(e) => setIssue(e.target.value)} /></Field>
-        <Field label="Expiry date"><input className="input" type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} /></Field>
+        <Field label="Issue date"><DateField value={issue} onChange={(v) => setIssue(v)} /></Field>
+        <Field label="Expiry date"><DateField value={expiry} onChange={(v) => setExpiry(v)} /></Field>
       </div>
       <Field label="Notes"><textarea className="input" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
       <button className="btn block" disabled={busy || !title.trim()} onClick={save}>{busy ? 'Saving…' : 'Save changes'}</button>

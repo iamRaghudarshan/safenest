@@ -1,15 +1,28 @@
-import { useEffect, useState } from 'react'
+// Expenses — a month you can see at a glance.
+//
+// The page is a calendar: every day shows what was spent (and earned) on it,
+// shaded by how heavy the day was, so the month's shape is visible without
+// reading a list. Clicking a day opens one popup for that date: its entries
+// (each editable or deletable) and a form to add another. The banner on top
+// carries the month switcher and the month's income, spending and savings;
+// beside the calendar sit "where it went" by category and the latest entries.
+import { useEffect, useMemo, useState } from 'react'
+import { api, errorMessage } from '../api'
 import { useResource } from '../useResource'
 import { useToast } from '../toast'
 import { useNav } from '../nav'
 import { fmtDate, istDayISO, money, todayISO } from '../format'
-import { Sheet, Field, Money, Segment } from '../ui'
-import { HistoryLink, ModuleScreen } from './Scaffold'
+import { Sheet, Field, Money, Segment, ActionIcon, ActIc } from '../ui'
+import { HistoryLink } from './Scaffold'
 import type { Expense } from '../types'
+import { DateField } from '../DatePicker'
+import { IcWallet } from '../icons'
 
 const EXP_CATS = ['Food', 'Groceries', 'Transport', 'Shopping', 'Bills', 'Health', 'Entertainment', 'Rent', 'Education', 'Others']
 const INC_CATS = ['Salary', 'Business', 'Freelance', 'Interest', 'Dividend', 'Rental', 'Gift', 'Others']
 const METHODS = ['UPI', 'Card', 'Cash', 'Netbanking', 'Wallet']
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 // Category → emoji + colour (matched by keyword so "Food & Dining" still maps to Food).
 const CATS = [
@@ -27,141 +40,255 @@ function catMeta(cat: string) {
   return CATS.find((x) => s.includes(x.k)) || { e: '💸', c: '#64748b' }
 }
 
-function dateHeader(iso: string | null): string {
+function dayLabel(iso: string | null): string {
   if (!iso) return 'Undated'
   if (iso === todayISO()) return 'Today'
   if (iso === istDayISO(-1)) return 'Yesterday'
   return fmtDate(iso)
 }
+const pad = (n: number) => String(n).padStart(2, '0')
+/** Short money for a calendar cell: ₹850, ₹2.4k, ₹1.2L. */
+function short(n: number): string {
+  if (n >= 100000) return `₹${(n / 100000).toFixed(n >= 1000000 ? 0 : 1)}L`
+  if (n >= 1000) return `₹${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k`
+  return `₹${Math.round(n)}`
+}
 
 export default function Expenses() {
-  const { items, extra, loading, refresh, create, remove, error, reload} = useResource<Expense>('/api/expenses')
+  const today = todayISO()
+  const [ym, setYm] = useState(today.slice(0, 7))
+  const { items, extra, loading, refresh, error, reload } = useResource<Expense>(`/api/expenses?month=${ym}`)
   const toast = useToast()
   const { takeIntent } = useNav()
-  const [open, setOpen] = useState(false)
-  const [openId, setOpenId] = useState<number | null>(null)
+  const [day, setDay] = useState<string | null>(null) // the day whose popup is open
   const totals = (extra.totals as { income: number; expense: number }) || { income: 0, expense: 0 }
 
-  useEffect(() => { if (takeIntent() === 'add') setOpen(true) }, [takeIntent])
+  useEffect(() => { if (takeIntent() === 'add') setDay(today) }, [takeIntent, today])
 
-  async function save(body: Partial<Expense>) { await create(body); toast('Saved'); setOpen(false) }
+  const [y, m] = ym.split('-').map(Number)
+  const shift = (n: number) => { const d = new Date(y, m - 1 + n, 1); setYm(`${d.getFullYear()}-${pad(d.getMonth() + 1)}`) }
+  const isThisMonth = ym === today.slice(0, 7)
 
-  // Spending per category, as a share of the biggest one (so the top bar is full).
+  // Totals per day, for the calendar cells.
+  const perDay = useMemo(() => {
+    const map = new Map<string, { out: number; inc: number; n: number }>()
+    for (const e of items) {
+      if (!e.txn_date) continue
+      const k = e.txn_date.slice(0, 10)
+      const v = map.get(k) || { out: 0, inc: 0, n: 0 }
+      if (e.kind === 'income') v.inc += Number(e.amount); else v.out += Number(e.amount)
+      v.n++; map.set(k, v)
+    }
+    return map
+  }, [items])
+  const maxDay = Math.max(1, ...[...perDay.values()].map((v) => v.out))
+
+  const cells = useMemo(() => {
+    const first = new Date(y, m - 1, 1)
+    const start = new Date(y, m - 1, 1 - first.getDay())
+    const weeks = Math.ceil((first.getDay() + new Date(y, m, 0).getDate()) / 7)
+    return Array.from({ length: weeks * 7 }, (_, i) => {
+      const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)
+      return { iso: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, d: d.getDate(), inMonth: d.getMonth() === m - 1, dow: d.getDay() }
+    })
+  }, [y, m])
+
+  // Where the money went, biggest first.
   const catTotals = new Map<string, number>()
   for (const e of items) if (e.kind === 'expense') catTotals.set(e.category, (catTotals.get(e.category) || 0) + Number(e.amount))
-  const catMax = Math.max(1, ...catTotals.values())
   const byCat = [...catTotals.entries()].sort((a, b) => b[1] - a[1])
-    .map(([cat, amt]) => ({ cat, amt, pct: Math.round((amt / catMax) * 100) }))
+  const catSum = byCat.reduce((a, [, v]) => a + v, 0) || 1
 
-  // group transactions by day (items already sorted by txn_date desc)
-  const groups: { date: string | null; items: Expense[] }[] = []
-  for (const e of items) {
-    const last = groups[groups.length - 1]
-    if (last && last.date === e.txn_date) last.items.push(e)
-    else groups.push({ date: e.txn_date, items: [e] })
-  }
+  const saved = Math.max(0, totals.income - totals.expense)
+  const days = isThisMonth ? Number(today.slice(8, 10)) : new Date(y, m, 0).getDate()
+  const perDayAvg = totals.expense / Math.max(1, days)
 
   return (
-    <ModuleScreen mod="expenses" sub="This month" loading={loading} empty={items.length === 0} onAdd={() => setOpen(true)} error={error} onRetry={reload} onRefresh={refresh}>
-      {/* month summary: three solid colour cards */}
-      <div className="hs hs3">
-        <div className="hs-card ptile" style={{ '--kc': '#16A34A' } as React.CSSProperties}>
-          <span className="hs-l">Income</span><span className="hs-v">{money(totals.income)}</span>
-          <span className="hs-n">this month</span>
+    <div className="screen mod-screen exp-screen" style={{ '--mod': 'var(--c-expenses)' } as React.CSSProperties}>
+      {/* Banner: the month, its three numbers, and Add. */}
+      <section className="files-band exp-band">
+        <div className="fb-title">
+          <span className="fb-ic"><IcWallet /></span>
+          <div><h1>Expenses</h1><span>Tap any day to add or see entries</span></div>
         </div>
-        <div className="hs-card ptile" style={{ '--kc': 'var(--c-expenses)' } as React.CSSProperties}>
-          <span className="hs-l">Spent</span><span className="hs-v">{money(totals.expense)}</span>
-          <span className="hs-n">{items.filter((e) => e.kind === 'expense').length} transactions</span>
+        <div className="exp-month" role="group" aria-label="Month">
+          <button onClick={() => shift(-1)} aria-label="Previous month">‹</button>
+          <strong>{MONTHS[m - 1]} {y}</strong>
+          <button onClick={() => shift(1)} aria-label="Next month">›</button>
+          {!isThisMonth && <button className="exp-now" onClick={() => setYm(today.slice(0, 7))}>This month</button>}
         </div>
-        <div className="hs-card ptile" style={{ '--kc': 'var(--brand)' } as React.CSSProperties}>
-          <span className="hs-l">Saved</span><span className="hs-v">{money(Math.max(0, totals.income - totals.expense))}</span>
-          <span className="hs-n">{totals.income > 0
-            ? <><b className="hs-pill sun">{Math.max(0, Math.round((1 - totals.expense / totals.income) * 100))}%</b> of income</>
-            : 'add your income to see this'}</span>
+        <div className="exp-stats">
+          <div><span>Income</span><b>{money(totals.income)}</b></div>
+          <div><span>Spent</span><b>{money(totals.expense)}</b></div>
+          <div><span>Saved</span><b>{money(saved)}</b>{totals.income > 0 && <em>{Math.round((saved / totals.income) * 100)}%</em>}</div>
+        </div>
+        <button className="fb-new" onClick={() => setDay(isThisMonth ? today : `${ym}-01`)}>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          Add entry
+        </button>
+      </section>
+
+      {error ? (
+        <div className="empty"><p>{error}</p><button className="btn" onClick={() => reload()}>Try again</button></div>
+      ) : (
+        <div className="exp-layout">
+          {/* The month as a calendar. */}
+          <div className="card exp-cal">
+            <div className="exp-cal-dow">{DOW.map((d, i) => <span key={d} className={i === 0 || i === 6 ? 'we' : ''}>{d}</span>)}</div>
+            <div className={`exp-cal-grid${loading ? ' loading' : ''}`}>
+              {cells.map((c) => {
+                const v = perDay.get(c.iso)
+                const heat = v ? Math.max(0.12, v.out / maxDay) : 0
+                return (
+                  <button key={c.iso} type="button"
+                    className={`exp-day${c.inMonth ? '' : ' out'}${c.iso === today ? ' today' : ''}${v ? ' has' : ''}${c.dow === 0 || c.dow === 6 ? ' we' : ''}`}
+                    style={v && v.out ? { '--heat': `${Math.round(heat * 38)}%` } as React.CSSProperties : undefined}
+                    onClick={() => setDay(c.iso)}
+                    aria-label={`${dayLabel(c.iso)}${v ? `: spent ${money(v.out)}${v.inc ? `, earned ${money(v.inc)}` : ''}` : ', nothing yet'}`}>
+                    <span className="exp-dn">{c.d}</span>
+                    {v && v.out > 0 && <span className="exp-out">−{short(v.out)}</span>}
+                    {v && v.inc > 0 && <span className="exp-in">+{short(v.inc)}</span>}
+                    {v && v.n > 1 && <span className="exp-n">{v.n}</span>}
+                    <span className="exp-plus" aria-hidden="true">+</span>
+                  </button>
+                )
+              })}
+            </div>
+            <div className="exp-cal-foot">
+              <span><i className="sw out" /> Spent</span><span><i className="sw in" /> Earned</span>
+              <span className="exp-avg">Average {money(Math.round(perDayAvg))} a day</span>
+            </div>
+          </div>
+
+          {/* Beside it: where the money went, and the latest entries. */}
+          <div className="exp-side">
+            <div className="card exp-cats">
+              <div className="exp-h">Where it went</div>
+              {byCat.length === 0 ? <p className="exp-none">Nothing spent in {MONTHS[m - 1]} yet.</p> : (
+                <>
+                  <div className="exp-stack">{byCat.map(([c, v]) => <i key={c} style={{ flex: v, background: catMeta(c).c }} title={`${c} ${money(v)}`} />)}</div>
+                  {byCat.slice(0, 6).map(([c, v]) => (
+                    <div key={c} className="exp-cat-row">
+                      <span className="exp-cat-ic" style={{ background: `color-mix(in srgb, ${catMeta(c).c} 16%, #fff)` }}>{catMeta(c).e}</span>
+                      <span className="exp-cat-n">{c}</span>
+                      <span className="exp-cat-p" style={{ color: catMeta(c).c }}>{Math.round((v / catSum) * 100)}%</span>
+                      <span className="exp-cat-a tabnum">{money(v)}</span>
+                    </div>
+                  ))}
+                </>
+              )}
+            </div>
+            <div className="card exp-recent">
+              <div className="exp-h">Latest entries</div>
+              {items.length === 0 ? <p className="exp-none">No entries in {MONTHS[m - 1]}. Tap a day to add one.</p>
+                : items.slice(0, 7).map((e) => (
+                  <button key={e.id} className="exp-row" onClick={() => setDay(e.txn_date?.slice(0, 10) || today)}>
+                    <span className="exp-cat-ic" style={{ background: `color-mix(in srgb, ${catMeta(e.category).c} 16%, #fff)` }}>{catMeta(e.category).e}</span>
+                    <span className="exp-row-main"><b>{e.note || e.category}</b><small>{dayLabel(e.txn_date)} · {e.method || e.category}</small></span>
+                    <span className={`exp-row-amt tabnum${e.kind === 'income' ? ' inc' : ''}`}>{e.kind === 'income' ? '+' : '−'}{money(e.amount)}</span>
+                  </button>
+                ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {day && <DayPopup date={day} items={items.filter((e) => e.txn_date?.slice(0, 10) === day)}
+        onClose={() => setDay(null)} onDate={setDay}
+        onChanged={async (msg) => { toast(msg); await refresh() }} />}
+    </div>
+  )
+}
+
+/** One day: its entries (edit / delete each) and a form to add or edit one. */
+function DayPopup({ date, items, onClose, onDate, onChanged }: {
+  date: string; items: Expense[]; onClose: () => void; onDate: (d: string) => void
+  onChanged: (msg: string) => Promise<void>
+}) {
+  const [editing, setEditing] = useState<Expense | null>(null)
+  const [kind, setKind] = useState<'expense' | 'income'>('expense')
+  const [amount, setAmount] = useState('')
+  const [category, setCategory] = useState('Food')
+  const [method, setMethod] = useState('UPI')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const cats = kind === 'income' ? INC_CATS : EXP_CATS
+
+  const reset = () => { setEditing(null); setKind('expense'); setAmount(''); setCategory('Food'); setMethod('UPI'); setNote('') }
+  const edit = (e: Expense) => {
+    setEditing(e); setKind(e.kind === 'income' ? 'income' : 'expense'); setAmount(String(e.amount))
+    setCategory(e.category); setMethod(e.method || 'UPI'); setNote(e.note || '')
+  }
+
+  async function save() {
+    setBusy(true)
+    const body = { kind, amount: Number(amount), category, method, txn_date: date, note }
+    try {
+      if (editing) await api(`/api/expenses/${editing.id}`, { method: 'PUT', body })
+      else await api('/api/expenses', { method: 'POST', body })
+      await onChanged(editing ? 'Entry updated' : `${kind === 'income' ? 'Income' : 'Expense'} added`)
+      reset()
+    } catch (e) { await onChanged(errorMessage(e)) }
+    finally { setBusy(false) }
+  }
+  async function del(e: Expense) {
+    if (!window.confirm(`Delete ${e.category} ${money(e.amount)}?`)) return
+    try { await api(`/api/expenses/${e.id}`, { method: 'DELETE' }); if (editing?.id === e.id) reset(); await onChanged('Entry deleted') }
+    catch (err) { await onChanged(errorMessage(err)) }
+  }
+
+  const out = items.filter((e) => e.kind !== 'income').reduce((a, e) => a + Number(e.amount), 0)
+  const inc = items.filter((e) => e.kind === 'income').reduce((a, e) => a + Number(e.amount), 0)
+
+  return (
+    <Sheet title={dayLabel(date) === fmtDate(date) ? fmtDate(date) : `${dayLabel(date)} · ${fmtDate(date)}`} onClose={onClose}>
+      <div className="exp-pop-date">
+        <Field label="Day"><DateField value={date} onChange={(v) => v && onDate(v)} /></Field>
+        <div className="exp-pop-sum">
+          <span className="o">Spent <b>{money(out)}</b></span>
+          <span className="i">Earned <b>{money(inc)}</b></span>
         </div>
       </div>
 
-      {/* Where the money went, biggest first. */}
-      {byCat.length > 0 && (
-        <div className="card ecat-card">
-          <div className="ecat-h">By category</div>
-          {byCat.slice(0, 6).map((c) => (
-            <div key={c.cat} className="ecat-row">
-              <span className="ecat-n">{catMeta(c.cat).e} {c.cat}</span>
-              <span className="ecat-bar"><i style={{ width: `${c.pct}%`, background: catMeta(c.cat).c }} /></span>
-              <span className="ecat-a tabnum">{money(c.amt)}</span>
+      {items.length > 0 && (
+        <div className="exp-pop-list">
+          {items.map((e) => (
+            <div key={e.id} className={`exp-pop-item${editing?.id === e.id ? ' on' : ''}`}>
+              <span className="exp-cat-ic" style={{ background: `color-mix(in srgb, ${catMeta(e.category).c} 16%, #fff)` }}>{catMeta(e.category).e}</span>
+              <span className="exp-row-main"><b>{e.category}</b><small>{e.method || '—'}{e.note ? ` · ${e.note}` : ''}</small></span>
+              <span className={`exp-row-amt tabnum${e.kind === 'income' ? ' inc' : ''}`}>{e.kind === 'income' ? '+' : '−'}{money(e.amount)}</span>
+              <ActionIcon label="Edit" onClick={() => edit(e)}>{ActIc.edit}</ActionIcon>
+              <ActionIcon label="Delete" danger onClick={() => del(e)}>{ActIc.trash}</ActionIcon>
             </div>
           ))}
         </div>
       )}
 
-      {/* date-grouped transactions */}
-      {groups.map((g) => (
-        <div key={g.date || 'undated'}>
-          <div className="txn-date-head">{dateHeader(g.date)}</div>
-          <div className="list" style={{ gap: 8 }}>
-            {g.items.map((e) => {
-              const m = catMeta(e.category)
-              const inc = e.kind === 'income'
-              return (
-                <div key={e.id}>
-                  <button className="txn" onClick={() => setOpenId(openId === e.id ? null : e.id)}>
-                    <div className="txn-ic" style={{ background: `color-mix(in srgb, ${m.c} 18%, transparent)` }}>{m.e}</div>
-                    <div className="txn-main">
-                      <div className="txn-cat">{e.category}</div>
-                      <div className="txn-sub">{e.method || '—'}{e.note ? ` · ${e.note}` : ''}</div>
-                    </div>
-                    <div className="txn-amt" style={{ color: inc ? 'var(--ok)' : 'var(--ink)' }}>{inc ? '+' : '−'}{money(e.amount)}</div>
-                  </button>
-                  {openId === e.id && (
-                    <div className="swipe-actions">
-                      <HistoryLink entity="expense" id={e.id} label={`${e.category} ${e.amount}`} />
-                      <button className="btn danger sm" style={{ flex: 1 }} onClick={() => { if (!window.confirm('Delete this transaction?')) return; remove(e.id); toast('Deleted'); setOpenId(null) }}>Delete</button>
-                    </div>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        </div>
-      ))}
-      {open && <ExpForm onSave={save} onClose={() => setOpen(false)} />}
-    </ModuleScreen>
-  )
-}
-
-function ExpForm({ onSave, onClose }: { onSave: (b: Partial<Expense>) => void; onClose: () => void }) {
-  const [kind, setKind] = useState<'expense' | 'income'>('expense')
-  const [amount, setAmount] = useState('')
-  const [category, setCategory] = useState('Food')
-  const [method, setMethod] = useState('UPI')
-  const [txn_date, setDate] = useState(todayISO())
-  const [note, setNote] = useState('')
-  const cats = kind === 'income' ? INC_CATS : EXP_CATS
-
-  return (
-    <Sheet title="Add transaction" onClose={onClose}>
-      <Field label="Type">
+      <div className="exp-pop-form">
+        <div className="exp-pop-h">{editing ? `Edit ${editing.category}` : items.length ? 'Add another' : 'Add an entry'}
+          {editing && <button className="linkish" onClick={reset}>Cancel edit</button>}</div>
         <Segment value={kind} onChange={(v) => { setKind(v); setCategory(v === 'income' ? 'Salary' : 'Food') }}
           options={[{ value: 'expense', label: '− Expense' }, { value: 'income', label: '+ Income' }]} />
-      </Field>
-      <Field label="Amount"><Money value={amount} onChange={setAmount} /></Field>
-      <Field label="Category">
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {cats.map((c) => (
-            <button key={c} type="button" onClick={() => setCategory(c)}
-              className="pill" style={{ padding: '9px 12px', fontSize: 13, background: category === c ? 'var(--brand)' : 'var(--bg)', color: category === c ? '#fff' : 'var(--ink-soft)', border: '1.5px solid var(--line)' }}>
-              {catMeta(c).e} {c}
-            </button>
-          ))}
+        <div className="row2" style={{ marginTop: 12 }}>
+          <Field label="Amount"><Money value={amount} onChange={setAmount} /></Field>
+          <Field label="Paid by">
+            <select className="select" value={method} onChange={(e) => setMethod(e.target.value)}>{METHODS.map((x) => <option key={x}>{x}</option>)}</select>
+          </Field>
         </div>
-      </Field>
-      <div className="row2">
-        <Field label="Method"><select className="select" value={method} onChange={(e) => setMethod(e.target.value)}>{METHODS.map((m) => <option key={m}>{m}</option>)}</select></Field>
-        <Field label="Date"><input className="input" type="date" value={txn_date} onChange={(e) => setDate(e.target.value)} /></Field>
+        <Field label="Category">
+          <div className="exp-catpick">
+            {cats.map((c) => (
+              <button key={c} type="button" className={`exp-catbtn${category === c ? ' on' : ''}`} style={{ '--cc': catMeta(c).c } as React.CSSProperties}
+                onClick={() => setCategory(c)}><span>{catMeta(c).e}</span>{c}</button>
+            ))}
+          </div>
+        </Field>
+        <Field label="Note (optional)"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Lunch with team" /></Field>
+        <button className="btn block" onClick={save} disabled={busy || !amount || Number(amount) <= 0}>
+          {busy ? 'Saving…' : editing ? 'Save changes' : `Add ${kind}`}
+        </button>
+        {editing && <HistoryLink entity="expense" id={editing.id} label={`${editing.category} ${editing.amount}`} block />}
       </div>
-      <Field label="Note (optional)"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Lunch with team" /></Field>
-      <button className="btn block" onClick={() => onSave({ kind, amount: Number(amount), category, method, txn_date, note })} disabled={!amount || Number(amount) <= 0}>Add {kind}</button>
     </Sheet>
   )
 }

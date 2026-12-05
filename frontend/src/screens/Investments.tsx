@@ -6,6 +6,7 @@ import { Sheet, Field, Money } from '../ui'
 import { IcTrend } from '../icons'
 import { HistoryLink, ModuleScreen } from './Scaffold'
 import type { Investment } from '../types'
+import { DateField } from '../DatePicker'
 
 const TYPES = ['Stocks', 'Mutual Fund', 'SIP', 'FD', 'PPF', 'Gold', 'Crypto', 'Bonds']
 
@@ -87,7 +88,7 @@ function InvForm({ initial, onSave, onDelete, onClose }: { initial: Investment |
       </div>
       <div className="row2">
         <Field label="Units"><input className="input" inputMode="decimal" value={f.units ?? ''} onChange={(e) => set('units', e.target.value)} /></Field>
-        <Field label="Maturity date"><input className="input" type="date" value={f.maturity_date || ''} onChange={(e) => set('maturity_date', e.target.value)} /></Field>
+        <Field label="Maturity date"><DateField value={f.maturity_date || ''} onChange={(v) => set('maturity_date', v)} /></Field>
       </div>
       <button className="btn block" onClick={() => onSave(f)} disabled={!f.name}>{initial ? 'Save changes' : 'Add investment'}</button>
       {initial && <HistoryLink entity="investment" id={initial.id} label={initial.name} block />}

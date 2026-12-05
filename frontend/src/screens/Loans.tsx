@@ -8,6 +8,7 @@ import { Sheet, Field, Money, Segment } from '../ui'
 import { IcLoans } from '../icons'
 import { HistoryLink, ModuleScreen } from './Scaffold'
 import type { Loan, CardPayment } from '../types'
+import { DateField } from '../DatePicker'
 
 const TYPES = ['Home', 'Personal', 'Car', 'Education', 'Gold', 'Business']
 
@@ -107,7 +108,7 @@ function LoanForm({ initial, onSave, onDelete, onChanged, onClose }: { initial: 
       </div>
       <div className="row2">
         <Field label="Tenure (months)"><input className="input" inputMode="numeric" value={f.tenure_months ?? ''} onChange={(e) => set('tenure_months', e.target.value)} /></Field>
-        <Field label="Next EMI date"><input className="input" type="date" value={f.next_due_date || ''} onChange={(e) => set('next_due_date', e.target.value)} /></Field>
+        <Field label="Next EMI date"><DateField value={f.next_due_date || ''} onChange={(v) => set('next_due_date', v)} /></Field>
       </div>
       <Field label="Status">
         <Segment value={f.status || 'active'} onChange={(v) => set('status', v)}

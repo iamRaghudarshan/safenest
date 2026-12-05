@@ -221,7 +221,12 @@ export function Dropdown({ label, icon, tone = '#2549e0', active, align = 'right
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
-    const out = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false) }
+    // A calendar opened from inside the panel lives in a portal; picking a day
+    // there is not a click outside.
+    const out = (e: MouseEvent) => {
+      if ((e.target as Element)?.closest?.('.dp-pop')) return
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
+    }
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
     document.addEventListener('mousedown', out)
     document.addEventListener('keydown', esc)

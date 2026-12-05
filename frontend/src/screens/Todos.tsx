@@ -8,6 +8,7 @@ import { SwipeRow } from '../SwipeRow'
 import { useAttention } from '../attention'
 import { ModuleScreen } from './Scaffold'
 import type { Todo } from '../types'
+import { DateField } from '../DatePicker'
 
 const PRIO: Record<string, { c: string; l: string }> = {
   high: { c: 'var(--danger)', l: 'High' }, medium: { c: 'var(--warn)', l: 'Medium' }, low: { c: 'var(--ok)', l: 'Low' },
@@ -100,7 +101,7 @@ function TodoForm({ edit, onSave, onClose }: { edit?: Todo | null; onSave: (b: P
           options={[{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }]} />
       </Field>
       <div className="row2">
-        <Field label="Due date (optional)"><input className="input" type="date" value={due_date} onChange={(e) => setDue(e.target.value)} /></Field>
+        <Field label="Due date (optional)"><DateField value={due_date} onChange={(v) => setDue(v)} /></Field>
         {/* The column and its default have always existed; nothing ever sent a
             value, so a task that comes back every week could not be written down.
             No "yearly" here — unlike reminders, this column does not allow it. */}
