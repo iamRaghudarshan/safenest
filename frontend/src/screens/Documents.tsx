@@ -28,6 +28,9 @@ const BUILTIN_CATS: Cat[] = [
   { key: 'other', label: 'Other', emoji: '📄' },
 ]
 
+// One colour per category chip, in order; a custom category takes the next one.
+const CHIP_TONES = ['#2563eb', '#d97706', '#7c3aed', '#0891b2', '#16a34a', '#e11d48', '#4f46e5', '#64748b', '#c026d3', '#0d9488']
+
 // Categories come from the user's editable master list (Profile → Manage lists).
 const CatsCtx = createContext<Cat[]>(BUILTIN_CATS)
 const useCats = () => useContext(CatsCtx)
@@ -329,18 +332,24 @@ export default function Documents() {
   }
 
   const items = data?.items ?? []
+  // The Recent view answers without counts; keep the last real ones so the
+  // chips do not flash to zero while it is open.
+  const lastCounts = useRef<Record<string, number>>({})
+  if (data?.counts && Object.keys(data.counts).length) lastCounts.current = data.counts
+  const counts = lastCounts.current
+  const allCount = Object.values(counts).reduce((a, b) => a + (b || 0), 0)
   // Page actions, the Drive way: one "+ New" menu for everything that adds
   // something, and the recycle bin as a named button beside it.
   const headerRight = (
     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-      <button className="btn ghost sm" onClick={() => setTrashOpen(true)}>
-        {ActIc.bin} Recycle bin
+      <button className="fb-btn" onClick={() => setTrashOpen(true)}>
+        {ActIc.bin} Bin
         {!!data?.trashed && <span className="cnt-pill">{data.trashed > 99 ? '99+' : data.trashed}</span>}
       </button>
       {canEdit && (
         <Dropdown tone="var(--poso-600)" className="new-menu"
           trigger={(open, toggle) => (
-            <button className="btn sm" onClick={toggle} aria-expanded={open}>
+            <button className="fb-new" onClick={toggle} aria-expanded={open}>
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
               New
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
@@ -372,8 +381,21 @@ export default function Documents() {
   return (
    <CatsCtx.Provider value={cats}>
     <div className="screen mod-screen" style={{ '--mod': 'var(--c-documents)' } as React.CSSProperties}>
-      <TopBar title="Files" icon={<IcDoc />} sub={data ? `${data.total} file${data.total === 1 ? '' : 's'} · secured` : undefined}
-        onBack={canBack ? back : undefined} right={headerRight} />
+      {/* The Files banner: name and size on the left, one big search in the
+          middle, the bin and "+ New" on the right. */}
+      <section className="files-band">
+        {canBack && <button className="fb-back" onClick={back} aria-label="Back">‹</button>}
+        <div className="fb-title">
+          <span className="fb-ic"><IcDoc /></span>
+          <div><h1>Files</h1><span>{data ? `${data.total} file${data.total === 1 ? '' : 's'} · encrypted` : 'Loading…'}</span></div>
+        </div>
+        <label className="fb-search">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+          <input placeholder="Search your files and folders" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search files" />
+          {q && <button className="fb-clear" onClick={() => setQ('')} aria-label="Clear search">✕</button>}
+        </label>
+        {headerRight}
+      </section>
       <input ref={fileRef} type="file" accept="*/*" hidden
         onChange={(e) => { pickFile(e.target.files); e.currentTarget.value = '' }} />
 
@@ -392,14 +414,97 @@ export default function Documents() {
         </div>
       )}
 
-      {/* One toolbar, as in Google Drive: where you are on the left; search,
-          filters and the list/grid switch on the right. */}
-      <div className="doc-bar">
-        <div className="doc-crumbs">
+      {/* Category chips with counts on the left, the finer filters and the
+          list/grid switch on the right. */}
+      <div className="fb-chips">
+        <div className="fb-chip-row" role="tablist" aria-label="Category">
+          <button role="tab" aria-selected={!cat && !recent} className={`fb-chip${!cat && !recent ? ' on' : ''}`} style={{ '--cc': '#0f172a' } as React.CSSProperties}
+            onClick={() => { setCat(''); setRecent(false) }}>All<em>{allCount}</em></button>
+          <button role="tab" aria-selected={recent} className={`fb-chip${recent ? ' on' : ''}`} style={{ '--cc': '#0284c7' } as React.CSSProperties}
+            onClick={() => { setRecent(true); setCat('') }}>Recent</button>
+          {cats.map((c, i) => ({ c, i, n: counts[c.key] || 0 }))
+            .filter(({ c, n }) => n > 0 || cat === c.key)
+            .map(({ c, i, n }) => (
+              <button key={c.key} role="tab" aria-selected={cat === c.key}
+                className={`fb-chip${cat === c.key ? ' on' : ''}`}
+                style={{ '--cc': CHIP_TONES[i % CHIP_TONES.length] } as React.CSSProperties}
+                onClick={() => { setCat(cat === c.key ? '' : c.key); setRecent(false) }}>
+                {c.label}<em>{n}</em>
+              </button>
+            ))}
+          {/* Categories with nothing in them yet wait under "More", so the row
+              shows what you actually have. */}
+          {cats.some((c) => !(counts[c.key] || 0) && cat !== c.key) && (
+            <Dropdown tone="#64748b" align="left" label="More">
+              {(close) => <>{cats.map((c, i) => ({ c, i, n: counts[c.key] || 0 }))
+                .filter(({ c, n }) => !n && cat !== c.key)
+                .map(({ c, i }) => (
+                  <button key={c.key} className="dd-item row" onClick={() => { setCat(c.key); setRecent(false); close() }}>
+                    <span className="mm-row"><i className="fb-dot" style={{ background: CHIP_TONES[i % CHIP_TONES.length] }} />{c.label}</span><em>0</em>
+                  </button>
+                ))}</>}
+            </Dropdown>
+          )}
+        </div>
+        <div className="doc-tools">
+          {/* Type, order and dates live in one panel: they are used far less
+              than the category chips, so they do not each need a button. */}
+          <Dropdown tone="#7c3aed" className="fb-filters" active={!!(ftype || sort || since || until)}
+            label={`Filters${[ftype, sort, since || until].filter(Boolean).length ? ` · ${[ftype, sort, since || until].filter(Boolean).length}` : ''}`}
+            icon={<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" aria-hidden="true"><path d="M4 5h16l-6 8v6l-4-2v-4z" /></svg>}>
+            {(close) => (
+              <div className="fb-fpanel">
+                <div className="fb-fsec">
+                  <b>File type</b>
+                  <div className="fb-fchips">
+                    <button className={`chip${!ftype ? ' on' : ''}`} onClick={() => setFtype('')}>Any</button>
+                    {FILE_TYPES.map((t) => (
+                      <button key={t.key} className={`chip${ftype === t.key ? ' on' : ''}`} onClick={() => setFtype(t.key)}>{t.label}</button>
+                    ))}
+                  </div>
+                </div>
+                <div className="fb-fsec">
+                  <b>Order</b>
+                  <div className="fb-fchips">
+                    {SORTS.map((o) => (
+                      <button key={o.key} className={`chip${sort === o.key ? ' on' : ''}`} onClick={() => setSort(o.key)}>{o.label}</button>
+                    ))}
+                  </div>
+                </div>
+                <div className="fb-fsec">
+                  <b>Date added</b>
+                  <div className="fb-fdates">
+                    <label>From<input className="inp" type="date" value={since} onChange={(e) => setSince(e.target.value)} /></label>
+                    <label>To<input className="inp" type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></label>
+                  </div>
+                </div>
+                <div className="fb-facts">
+                  <button className="dd-item" onClick={() => { setFtype(''); setSort(''); setSince(''); setUntil('') }}>Reset</button>
+                  <button className="btn sm" onClick={close}>Done</button>
+                </div>
+              </div>
+            )}
+          </Dropdown>
+          {(ftype || since || until || sort) && (
+            <button className="doc-tool" onClick={() => { setFtype(''); setSince(''); setUntil(''); setSort('') }}>Clear</button>
+          )}
+          <div className="fb-view" role="group" aria-label="View">
+            <button className={layout === 'list' ? 'on' : ''} onClick={() => setLayoutSaved('list')} aria-label="List view" title="List">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>
+            </button>
+            <button className={layout === 'grid' ? 'on' : ''} onClick={() => setLayoutSaved('grid')} aria-label="Grid view" title="Grid">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" /></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {(q || cat || recent || (data?.path || []).length > 0) && (
+        <div className="doc-crumbs fb-crumbs">
           {q || cat || recent
             ? <span className="crumb here">{q ? `Results for “${q}”` : recent ? 'Recent' : (cats.find((c) => c.key === cat)?.label || 'Files')}</span>
             : <>
-                <button className={`crumb${(data?.path || []).length ? '' : ' here'}`} onClick={() => setFolderId(0)}>My files</button>
+                <button className="crumb" onClick={() => setFolderId(0)}>My files</button>
                 {(data?.path || []).map((c, i, all) => (
                   <span key={c.id}>
                     <span className="crumb-sep">›</span>
@@ -408,67 +513,7 @@ export default function Documents() {
                 ))}
               </>}
         </div>
-        <div className="doc-tools">
-          <label className="doc-find">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
-            <input placeholder="Search files" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search files" />
-          </label>
-          {/* Every filter is a coloured dropdown, so they share one line. */}
-          <Dropdown tone="#16a34a" active={!!cat || recent}
-            label={recent ? 'Recent' : cat ? (cats.find((c) => c.key === cat)?.label || 'Category') : 'Category'}>
-            {(close) => <>
-              <button className={`dd-item${!cat && !recent ? ' on' : ''}`} onClick={() => { setCat(''); setRecent(false); close() }}>All files</button>
-              {/* Recent is a view, not a category — it cuts across all of them. */}
-              <button className={`dd-item${recent ? ' on' : ''}`} onClick={() => { setRecent(true); setCat(''); close() }}>Recent</button>
-              {cats.map((c) => {
-                const n = data?.counts?.[c.key] || 0
-                return (
-                  <button key={c.key} className={`dd-item row${cat === c.key ? ' on' : ''}`} onClick={() => { setCat(c.key); setRecent(false); close() }}>
-                    <span>{c.emoji} {c.label}</span>{n ? <em>{n}</em> : null}
-                  </button>
-                )
-              })}
-            </>}
-          </Dropdown>
-          <Dropdown tone="#7c3aed" active={!!ftype} label={ftype ? (FILE_TYPES.find((t) => t.key === ftype)?.label || 'Type') : 'Type'}>
-            {(close) => <>
-              <button className={`dd-item${!ftype ? ' on' : ''}`} onClick={() => { setFtype(''); close() }}>Any type</button>
-              {FILE_TYPES.map((t) => (
-                <button key={t.key} className={`dd-item${ftype === t.key ? ' on' : ''}`} onClick={() => { setFtype(t.key); close() }}>{t.emoji} {t.label}</button>
-              ))}
-            </>}
-          </Dropdown>
-          <Dropdown tone="#0284c7" active={!!sort} label={SORTS.find((o) => o.key === sort)?.label || 'Sort'}>
-            {(close) => <>{SORTS.map((o) => (
-              <button key={o.key} className={`dd-item${sort === o.key ? ' on' : ''}`} onClick={() => { setSort(o.key); close() }}>{o.label}</button>
-            ))}</>}
-          </Dropdown>
-          <Dropdown tone="#ea580c" active={!!(since || until)} label={since || until ? 'Dates set' : 'Date'}>
-            {(close) => (
-              <div className="dd-form">
-                <label>From<input className="inp" type="date" value={since} onChange={(e) => setSince(e.target.value)} /></label>
-                <label>To<input className="inp" type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></label>
-                <div className="dd-form-acts">
-                  <button className="dd-item" onClick={() => { setSince(''); setUntil(''); close() }}>Clear dates</button>
-                  <button className="dd-item on" onClick={close}>Done</button>
-                </div>
-              </div>
-            )}
-          </Dropdown>
-          {(ftype || since || until || sort || cat || recent) && (
-            <button className="doc-tool" onClick={() => { setFtype(''); setSince(''); setUntil(''); setSort(''); setCat(''); setRecent(false) }}>Clear all</button>
-          )}
-          <Dropdown tone="#0d9488" label={layout === 'list' ? 'List' : 'Grid'}
-            icon={layout === 'list'
-              ? <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>
-              : <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" /></svg>}>
-            {(close) => <>
-              <button className={`dd-item${layout === 'list' ? ' on' : ''}`} onClick={() => { setLayoutSaved('list'); close() }}>List<small>Name, modified, size</small></button>
-              <button className={`dd-item${layout === 'grid' ? ' on' : ''}`} onClick={() => { setLayoutSaved('grid'); close() }}>Grid<small>Thumbnails</small></button>
-            </>}
-          </Dropdown>
-        </div>
-      </div>
+      )}
 
       <PullToRefresh onRefresh={() => load(true)}>
         {!data ? <Spinner />
