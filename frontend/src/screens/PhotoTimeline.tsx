@@ -122,13 +122,13 @@ function layout(photos: Photo[], width: number, target: number, group: TimelineG
   let y = 0
   for (const g of groups) {
     // Month and year headings are a size up: they head far more photos.
-    const headH = group === 'day' ? 42 : 54
+    const headH = group === 'day' ? 32 : 38
     out.push({
       kind: 'head', label: groupLabel(g.day, group), day: g.day,
       ids: g.items.map((p) => p.id), y, h: headH, key: `h:${g.day}`,
       sub: group === 'day' ? undefined : mixLabel(g.items),
     })
-    y += headH + 8   // the heading is a coloured bar; leave a gap under it
+    y += headH + 6   // the heading is a tinted bar; a small gap under it
 
     let cur: { p: Photo; aspect: number }[] = []
     let sum = 0

@@ -1749,6 +1749,26 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
 .ptl-head .ptl-selall:hover { background: color-mix(in srgb, var(--gc) 8%, #fff); }
 .ptl-head .ptl-selall.on { color: #fff; background: rgba(255, 255, 255, .22); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .7); }
 
+
+/* ================================================= Media: light, compact date bars */
+.ptl-head { padding: 0 6px 0 8px; border-radius: 9px; gap: 8px; font-size: 13.5px; box-shadow: none;
+  color: color-mix(in srgb, var(--gc) 85%, #000);
+  background: color-mix(in srgb, var(--gc) 8%, #fff); }
+.ptl-head .ptl-head-label, .ptl-head.g-month .ptl-head-label, .ptl-head.g-year .ptl-head-label {
+  color: color-mix(in srgb, var(--gc) 85%, #000); font-size: 13.5px; font-weight: 700; }
+.ptl-head.g-month .ptl-head-label { font-size: 14.5px; }
+.ptl-head.g-year .ptl-head-label { font-size: 15.5px; font-weight: 800; }
+.ptl-head-label small { color: #64748b; font-weight: 500; font-size: 11.5px; margin-left: 8px; }
+.ptl-head .ptl-head-count, .ptl-head.g-month .ptl-head-count, .ptl-head.g-year .ptl-head-count {
+  color: color-mix(in srgb, var(--gc) 85%, #000); background: color-mix(in srgb, var(--gc) 14%, #fff); font-size: 11px; font-weight: 700; padding: 0 7px; }
+.ptl-head .ptl-check.head { width: 18px; height: 18px; border-color: color-mix(in srgb, var(--gc) 45%, #fff); background: #fff; color: transparent; }
+.ptl-head .ptl-check.head.on { background: var(--gc); border-color: var(--gc); color: #fff; }
+.ptl-head .ptl-selall { height: 22px; padding: 0 9px; font-size: 11.5px; opacity: 0; background: transparent;
+  color: color-mix(in srgb, var(--gc) 85%, #000); box-shadow: none; }
+.ptl-head:hover .ptl-selall, .ptl-head .ptl-selall:focus-visible { opacity: 1; background: #fff; }
+.ptl-head .ptl-selall.on { opacity: 1; color: #fff; background: var(--gc); box-shadow: none; }
+@media (hover: none) { .ptl-head .ptl-selall { opacity: 1; background: #fff; } }
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the
