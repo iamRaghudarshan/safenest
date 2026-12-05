@@ -381,7 +381,7 @@
 .hb { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: space-between;
       gap: 12px; flex-wrap: wrap; padding: 14px 16px; border-radius: 12px; background: var(--brand); color: #fff; margin-bottom: 12px; }
 .hb-orb { position: absolute; border-radius: 50%; pointer-events: none; }
-.hb-orb.a { right: 330px; top: -46px; width: 120px; height: 120px; background: #6366F1; }
+.hb-orb.a { right: 330px; top: -46px; width: 120px; height: 120px; background: color-mix(in srgb, var(--brand) 70%, #fff); opacity: .55; }
 .hb-orb.b { right: 270px; bottom: -56px; width: 90px; height: 90px; background: #F97316; }
 .hb-orb.c { right: 300px; top: 12px; width: 14px; height: 14px; background: var(--bold-sun); }
 .hb-text, .hb-actions { position: relative; }
@@ -992,6 +992,43 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
 .am-seg { display: flex; padding: 3px; gap: 3px; border-radius: 10px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
 .am-seg button { flex: 1; height: 30px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--ink-soft); cursor: pointer; }
 .am-seg button.on { background: var(--poso-pill); color: #fff; box-shadow: 0 2px 6px color-mix(in srgb, var(--poso-600) 30%, transparent); }
+
+/* ============================== Menu: collapse to a rail, or a top bar */
+.ab-ham, .ab-brand, .topnav { display: none; }
+@media (min-width: 1024px) {
+  html:not([data-menu='top']) .ab-ham { display: grid; }
+  .ab-ham { width: 38px; height: 38px; place-items: center; border: 0; border-radius: 12px; cursor: pointer; color: #475569;
+            background: var(--card); box-shadow: inset 0 0 0 1px var(--line); flex: none; margin-right: -4px; }
+  .ab-ham:hover { color: var(--poso-600); background: var(--poso-50); }
+  html[data-topbar='colour'] .ab-ham { color: #fff; background: rgba(255, 255, 255, .14); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .28); }
+
+  /* Collapsed: an icon rail; names show as tooltips. */
+  html[data-sbcollapsed='1']:not([data-menu='top']) .sidebar { width: 68px; flex-basis: 68px; padding: 12px 8px; }
+  html[data-sbcollapsed='1'] .sidebar :is(.snav-tx, .sb-brand span) { display: none; }
+  html[data-sbcollapsed='1'] .sidebar .sb-brand { justify-content: center; padding: 0 0 10px; }
+  html[data-sbcollapsed='1'] .sidebar .sb-label { font-size: 0; padding: 8px 4px 4px; }
+  html[data-sbcollapsed='1'] .sidebar .snav { justify-content: center; padding: 0; gap: 0; }
+
+  /* Top menu: the sidebar goes; the logo joins the top bar; a menu bar below. */
+  html[data-menu='top'] .sidebar { display: none !important; }
+  html[data-menu='top'] .ab-brand { display: flex; align-items: center; gap: 9px; font-size: 17px; font-weight: 800; color: var(--ink); margin-right: 8px; flex: none; }
+  html[data-menu='top'] .ab-brand img { width: 30px; height: 30px; border-radius: 8px; }
+  html[data-menu='top'][data-topbar='colour'] .ab-brand { color: #fff; }
+  html[data-menu='top'][data-topbar='colour'] .ab-brand img { background: #fff; padding: 2px; }
+  html[data-menu='top'] .topnav { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; position: sticky; top: 52px; z-index: 19;
+    padding: 6px 24px; background: var(--card); border-bottom: 1px solid var(--line); }
+  html[data-menu='top'] .screen { max-width: 1600px; }
+}
+.tn-item { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border: 0; border-radius: 10px; background: none;
+           font: inherit; font-size: 14.5px; font-weight: 600; color: #334155; cursor: pointer; }
+.tn-item:hover { background: var(--poso-50); color: var(--poso-800); }
+.tn-item.on { background: var(--poso-pill); color: #fff; box-shadow: 0 2px 6px color-mix(in srgb, var(--poso-600) 30%, transparent); }
+.tn-ic { display: grid; place-items: center; color: var(--nc, var(--poso-600)); }
+.tn-ic svg { width: 18px; height: 18px; }
+.tn-item.on .tn-ic { color: #fff; }
+.tn-sep { width: 1px; height: 22px; background: var(--line); margin: 0 6px; }
+.topnav .dd-btn { height: 36px; }
+.dd-item.tn-dd { flex-direction: row; align-items: center; gap: 10px; }
 
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,

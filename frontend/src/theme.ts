@@ -66,3 +66,17 @@ export function applyBars(top: BarStyle, side: BarStyle) {
   document.documentElement.setAttribute('data-topbar', top)
   document.documentElement.setAttribute('data-sidebar', side)
 }
+
+// ---- Menu layout: the side menu (optionally collapsed to an icon rail), or a
+// menu bar across the top. Applied as attributes so CSS does the switching.
+export type MenuLayout = 'side' | 'top'
+const MENU_KEY = 'finmate.menu'
+const COLLAPSE_KEY = 'finmate.sbcollapsed'
+export function getMenuLayout(): MenuLayout { return localStorage.getItem(MENU_KEY) === 'top' ? 'top' : 'side' }
+export function getCollapsed(): boolean { return localStorage.getItem(COLLAPSE_KEY) === '1' }
+export function applyMenu(layout: MenuLayout, collapsed: boolean) {
+  localStorage.setItem(MENU_KEY, layout)
+  localStorage.setItem(COLLAPSE_KEY, collapsed ? '1' : '0')
+  document.documentElement.setAttribute('data-menu', layout)
+  document.documentElement.setAttribute('data-sbcollapsed', collapsed ? '1' : '0')
+}

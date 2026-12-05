@@ -42,7 +42,7 @@ import { MODULES, TOOLS } from './modules'
 // Lazy: the spreadsheet engine is megabytes, and only this screen needs it.
 const SheetEditor = lazy(() => import('./screens/SheetEditor'))
 import { Dropdown } from './ui'
-import { ACCENTS, getAccent, applyAccent, getTopBar, getSideBar, applyBars, getTheme, applyTheme, type Accent, type BarStyle, type Theme } from './theme'
+import { ACCENTS, getAccent, applyAccent, getTopBar, getSideBar, applyBars, getTheme, applyTheme, getMenuLayout, getCollapsed, applyMenu, type Accent, type BarStyle, type Theme, type MenuLayout } from './theme'
 import { useBranding } from './branding'
 import safenestLogo from './assets/brand/safenest-logo.png'
 import type { ModuleKey, InboxItem } from './types'
@@ -106,9 +106,9 @@ function Sidebar() {
     // POSO's menu: every item is its own row with a hairline under it, and
     // the item inside the row is the pill that fills when it is open.
     <div key={key} className="snav-row">
-      <button className={`snav ${route === key ? 'on' : ''}`} onClick={() => go(key)}
+      <button className={`snav ${route === key ? 'on' : ''}`} onClick={() => go(key)} title={label}
               style={{ '--nc': color } as React.CSSProperties}>
-        <span className="snav-ic"><Icon /></span>{label}
+        <span className="snav-ic"><Icon /></span><span className="snav-tx">{label}</span>
       </button>
     </div>
   )
@@ -242,7 +242,8 @@ function AppearanceMenu() {
   const [top, setTop] = useState<BarStyle>(getTopBar())
   const [side, setSide] = useState<BarStyle>(getSideBar())
   const [mode, setMode] = useState<Theme>(getTheme())
-  const sync = () => { setAccent(getAccent()); setTop(getTopBar()); setSide(getSideBar()); setMode(getTheme()) }
+  const [menu, setMenu] = useState<MenuLayout>(getMenuLayout())
+  const sync = () => { setAccent(getAccent()); setTop(getTopBar()); setSide(getSideBar()); setMode(getTheme()); setMenu(getMenuLayout()) }
   const bars = (t: BarStyle, sd: BarStyle) => { setTop(t); setSide(sd); applyBars(t, sd) }
   const seg = (value: string, opts: [string, string][], on: (v: string) => void) => (
     <div className="am-seg">
@@ -275,6 +276,8 @@ function AppearanceMenu() {
               ))}
             </div>
           </div>
+          <div className="am-sec"><div className="am-lbl">Menu</div>
+            {seg(menu, [['side', 'Side menu'], ['top', 'Top menu']], (v) => { setMenu(v as MenuLayout); applyMenu(v as MenuLayout, getCollapsed()) })}</div>
           <div className="am-sec"><div className="am-lbl">Top bar</div>
             {seg(top, [['white', 'White'], ['colour', 'Colour']], (v) => bars(v as BarStyle, side))}</div>
           <div className="am-sec"><div className="am-lbl">Side menu</div>
@@ -318,13 +321,68 @@ function UserMenu() {
   )
 }
 
+/** The menu as a bar across the top (Appearance > Menu > Top menu): the four
+ *  things you keep as buttons, every other group as a dropdown. */
+function TopNav() {
+  const { user, can } = useAuth()
+  const { route, go } = useNav()
+  const btn = (key: string, label: string, Icon: (p: { className?: string }) => React.ReactElement, color: string) => (
+    <button key={key} className={`tn-item${route === key ? ' on' : ''}`} onClick={() => go(key)}
+      style={{ '--nc': color } as React.CSSProperties}><span className="tn-ic"><Icon /></span>{label}</button>
+  )
+  const group = (label: string, tone: string, keys: { key: string; label: string; Icon: (p: { className?: string }) => React.ReactElement; color: string }[]) =>
+    keys.length === 0 ? null : (
+      <Dropdown key={label} tone={tone} align="left" active={keys.some((k) => k.key === route)}
+        label={keys.find((k) => k.key === route)?.label || label}>
+        {(close) => <>{keys.map((k) => (
+          <button key={k.key} className={`dd-item tn-dd${route === k.key ? ' on' : ''}`} onClick={() => { go(k.key); close() }}
+            style={{ '--nc': k.color } as React.CSSProperties}>
+            <span className="tn-ic"><k.Icon /></span>{k.label}
+          </button>
+        ))}</>}
+      </Dropdown>
+    )
+  const mods = (list: ModuleKey[]) => list.filter((k) => can(k)).map((k) => ({ key: k, label: MODULES[k].label, Icon: MODULES[k].Icon, color: MODULES[k].color }))
+  return (
+    <nav className="topnav" aria-label="Main">
+      {btn('home', 'Home', IcHome, 'var(--poso-600)')}
+      {can('gallery') && btn('gallery', 'Media', MODULES.gallery.Icon, MODULES.gallery.color)}
+      {can('documents') && btn('documents', 'Files', MODULES.documents.Icon, MODULES.documents.color)}
+      {Object.entries(TOOLS).filter(([, t]) => can(t.gate)).map(([k, t]) => btn(k, t.label, t.Icon, t.color))}
+      <span className="tn-sep" aria-hidden="true" />
+      {group('Money', '#ea580c', mods(MONEY))}
+      {group('Day to day', '#7c3aed', mods(DAILY))}
+      {user?.can_admin && group('Administration', '#334155', [
+        { key: 'analytics', label: 'Analytics', Icon: IcTrend, color: '#2563EB' },
+        { key: 'admin', label: 'Users & Admin', Icon: IcShield, color: '#7C3AED' },
+        { key: 'licences', label: 'Licences', Icon: IcLock, color: '#0D9488' },
+        { key: 'tickets', label: 'Support', Icon: IcTicket, color: '#DB2777' },
+        { key: 'masters', label: 'Masters', Icon: IcDoc, color: '#CA8A04' },
+        { key: 'mail', label: 'Email / SMTP', Icon: IcMail, color: '#0284C7' },
+        { key: 'activity', label: 'Activity', Icon: IcCheck, color: '#16A34A' },
+      ])}
+    </nav>
+  )
+}
+
 /** The desktop top bar: one search box for everything, the notifications
  *  menu and the account menu — the same on every screen. Hidden on phones by
  *  CSS, where the bottom tab bar and Profile carry these. */
 function AppBar() {
   const { go } = useNav()
+  const brand = useBranding()
   return (
     <header className="appbar">
+      {/* Collapse the side menu to an icon rail and back. */}
+      <button className="ab-ham" aria-label="Collapse or expand the menu" title="Collapse or expand the menu"
+        onClick={() => applyMenu(getMenuLayout(), !getCollapsed())}>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+      </button>
+      {/* With the menu across the top, the logo moves up here. */}
+      <div className="ab-brand">
+        <img src={brand.icon_version > 0 ? brand.icons['192'] : safenestLogo} alt="" />
+        <span>{brand.app_name}</span>
+      </div>
       <button className="ab-search" onClick={() => go('search')}>
         <IcSearch /><span>Search media, files, people and notes</span>
       </button>
@@ -515,6 +573,7 @@ export default function App() {
       <Sidebar />
       <div className="content">
       <AppBar />
+      <TopNav />
       <ConnectionBanner />
       <StorageBanner />
       {upd && (

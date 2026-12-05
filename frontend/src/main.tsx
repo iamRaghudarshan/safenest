@@ -10,7 +10,7 @@ import { NavProvider } from './nav'
 import { ToastProvider } from './toast'
 import { AttentionProvider } from './attention'
 import { UploadProvider } from './upload'
-import { applyTheme, getTheme, applyAccent, getAccent, applyBars, getTopBar, getSideBar } from './theme'
+import { applyTheme, getTheme, applyAccent, getAccent, applyBars, getTopBar, getSideBar, applyMenu, getMenuLayout, getCollapsed } from './theme'
 import { initLetterboxCompensation } from './letterbox'
 import { loadBranding } from './branding'
 import { consumeHandoff } from './handoff'
@@ -18,6 +18,7 @@ import { consumeHandoff } from './handoff'
 applyTheme(getTheme())
 applyAccent(getAccent())
 applyBars(getTopBar(), getSideBar())
+applyMenu(getMenuLayout(), getCollapsed())
 // The app's name and icon come from the server, so a rename by an admin reaches
 // the tab title and favicon too. Fire-and-forget: a failure leaves the compiled
 // defaults in place rather than blocking the first paint.
