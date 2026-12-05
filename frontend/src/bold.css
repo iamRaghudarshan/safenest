@@ -1434,6 +1434,92 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
 .mod-banded .task { border: 1px solid color-mix(in srgb, var(--mod) 14%, #eef2f7); }
 .mod-banded .task:hover { border-color: color-mix(in srgb, var(--mod) 35%, #e5e9f2); }
 
+
+/* ================================================= Home: Your SafeNest */
+.ysn { margin-top: 16px; }
+.ysn-h { display: flex; align-items: baseline; gap: 10px; margin: 0 2px 10px; flex-wrap: wrap; }
+.ysn-h h2 { margin: 0; font-size: 17px; font-weight: 700; }
+.ysn-h span { font-size: 13px; color: #64748b; }
+.ysn-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1fr); gap: 14px; }
+.ysn-card { position: relative; overflow: hidden; border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 12px; min-height: 230px; box-sizing: border-box; isolation: isolate; }
+.ysn-card.skel { background: linear-gradient(90deg, #f1f5f9, #f8fafc, #f1f5f9); background-size: 200% 100%; animation: ysnSk 1.2s linear infinite; }
+@keyframes ysnSk { to { background-position: -200% 0; } }
+.ysn-none { margin: auto; color: #64748b; font-size: 14px; }
+.ysn-top { display: flex; align-items: center; gap: 10px; }
+.ysn-ic { flex: none; width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; background: rgba(255,255,255,.2); color: #fff; }
+.ysn-tt { display: flex; flex-direction: column; min-width: 0; }
+.ysn-tt span { font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; opacity: .85; }
+.ysn-tt strong { font-size: 18px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ysn-badge { margin-left: auto; flex: none; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: #fff; }
+.ysn-foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-top: 10px; font-size: 12.5px;
+  border-top: 1px solid rgba(255,255,255,.25); }
+.ysn-foot span { opacity: .9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ysn-foot button { flex: none; border: 0; background: rgba(255,255,255,.18); color: #fff; font: inherit; font-weight: 700; font-size: 12.5px; padding: 4px 10px; border-radius: 8px; cursor: pointer; }
+.ysn-foot button:hover { background: rgba(255,255,255,.3); }
+.ysn-ring { flex: none; border-radius: 50%; display: grid; place-items: center; }
+.ysn-ring-in { width: 76%; height: 76%; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.ysn-ring-in strong { font-size: 19px; line-height: 1; }
+.ysn-ring-in strong.inf { font-size: 30px; }
+.ysn-ring-in small { font-size: 10.5px; margin-top: 2px; opacity: .9; }
+
+/* Licence: the colour says the state. */
+.ysn-lic { color: #fff; }
+.ysn-lic::after { content: ''; position: absolute; right: -40px; top: -40px; width: 150px; height: 150px; border-radius: 50%; background: rgba(255,255,255,.12); z-index: -1; }
+.ysn-lic.t-green { background: linear-gradient(140deg, #047857 0%, #059669 55%, #34d399 100%); }
+.ysn-lic.t-amber { background: linear-gradient(140deg, #b45309 0%, #d97706 55%, #fbbf24 100%); }
+.ysn-lic.t-red { background: linear-gradient(140deg, #991b1b 0%, #dc2626 55%, #f87171 100%); }
+.ysn-lic.t-violet { background: linear-gradient(140deg, #5b21b6 0%, #7c3aed 55%, #a78bfa 100%); }
+.ysn-lic.t-green .ysn-badge { color: #047857; } .ysn-lic.t-amber .ysn-badge { color: #b45309; }
+.ysn-lic.t-red .ysn-badge { color: #b91c1c; } .ysn-lic.t-violet .ysn-badge { color: #6d28d9; }
+.ysn-lic.t-green .ysn-ring-in { background: #059669; } .ysn-lic.t-amber .ysn-ring-in { background: #d97706; }
+.ysn-lic.t-red .ysn-ring-in { background: #dc2626; } .ysn-lic.t-violet .ysn-ring-in { background: #7c3aed; }
+.ysn-mid { display: flex; align-items: center; gap: 14px; }
+.ysn-facts { display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; min-width: 0; }
+.ysn-facts span { opacity: .88; }
+.ysn-facts strong { font-size: 17px; }
+
+/* Storage. */
+.ysn-sto { flex-direction: row; gap: 18px; background: linear-gradient(180deg, #eef2ff 0, #ffffff 130px); border: 1px solid #e0e7ff; color: #0f172a; }
+.ysn-sto-ring { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
+.ysn-ring.big { width: 148px; height: 148px; }
+.ysn-ring.big .ysn-ring-in { background: #fff; }
+.ysn-ring.big .ysn-ring-in strong { font-size: 26px; }
+.ysn-ring.big .ysn-ring-in small { color: #64748b; font-size: 12px; }
+.ysn-health { font-size: 12.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px; }
+.ysn-health.ok { background: #dcfce7; color: #15803d; } .ysn-health.warn { background: #fef3c7; color: #b45309; } .ysn-health.bad { background: #fee2e2; color: #b91c1c; }
+.ysn-sto-list { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.ysn-sto-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ysn-sto-h strong { font-size: 16px; } .ysn-sto-h span { font-size: 13px; color: #64748b; }
+.ysn-row { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.ysn-row i { flex: none; width: 12px; height: 12px; border-radius: 4px; }
+.ysn-row i.free { background: #e2e8f0; box-shadow: inset 0 0 0 1px #cbd5e1; }
+.ysn-row .n { flex: 1; min-width: 0; }
+.ysn-row .m { color: #64748b; font-size: 12.5px; }
+.ysn-row b { min-width: 70px; text-align: right; font-variant-numeric: tabular-nums; }
+.ysn-row b.ok { color: #15803d; }
+.ysn-note { margin-top: auto; font-size: 12.5px; color: #475569; }
+
+/* This computer. */
+.ysn-host { color: #fff; background: linear-gradient(160deg, #1e1b4b 0%, #312e81 60%, #4338ca 100%); }
+.ysn-host::after { content: ''; position: absolute; right: -30px; bottom: -50px; width: 140px; height: 140px; border-radius: 50%; background: rgba(255,255,255,.08); z-index: -1; }
+.ysn-host .ysn-ic { background: rgba(255,255,255,.16); }
+.ysn-online { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px;
+  background: rgba(134,239,172,.18); color: #bbf7d0; }
+.ysn-online i { width: 7px; height: 7px; border-radius: 50%; background: #4ade80; box-shadow: 0 0 0 3px rgba(74,222,128,.25); }
+.ysn-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ysn-tiles div { padding: 8px 10px; border-radius: 12px; background: rgba(255,255,255,.1); min-width: 0; }
+.ysn-tiles span { display: block; font-size: 11.5px; opacity: .75; }
+.ysn-tiles strong { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ysn-host .ysn-foot { border-top-color: rgba(255,255,255,.18); }
+@media (max-width: 1100px) { .ysn-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .ysn-sto { grid-column: 1 / -1; order: -1; } }
+@media (max-width: 640px) {
+  .ysn-grid { grid-template-columns: minmax(0, 1fr); }
+  .ysn-sto { flex-direction: column; align-items: stretch; }
+  .ysn-sto-ring { flex-direction: row; justify-content: flex-start; }
+  .ysn-ring.big { width: 104px; height: 104px; }
+  .ysn-ring.big .ysn-ring-in strong { font-size: 20px; }
+}
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the

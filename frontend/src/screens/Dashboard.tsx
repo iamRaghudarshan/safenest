@@ -11,6 +11,7 @@ import { PullToRefresh } from '../PullToRefresh'
 import type { DashboardData, BriefingData, BriefingDue, ModuleKey, Habit, Photo, DocumentsData, DocumentItem } from '../types'
 import { MODULES } from '../modules'
 import { IcImage, IcDoc, IcWallet, IcBell } from '../icons'
+import { YourSafeNest } from './YourSafeNest'
 
 export default function Dashboard() {
   const { user, can } = useAuth()
@@ -178,6 +179,10 @@ export default function Dashboard() {
           <div className="tabnum" style={{ color: 'var(--ok)' }}>{money(data.stats.monthIncome, true)}</div>
         </button>
       </div>
+
+      {/* Licence, storage and the computer it runs on: its own section, below
+          everything else on Home. */}
+      <YourSafeNest go={go} />
 
       {/* The Modules NAVIGATION grid used to live here. Removed on request: the
           home page is a feed of what the modules contain (dues, safe-to-spend,
