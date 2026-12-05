@@ -10,6 +10,7 @@ import { Spinner } from '../ui'
 import { PullToRefresh } from '../PullToRefresh'
 import type { DashboardData, BriefingData, BriefingDue, ModuleKey, Habit, Photo, DocumentsData, DocumentItem } from '../types'
 import { MODULES } from '../modules'
+import { IcImage, IcDoc, IcWallet, IcBell } from '../icons'
 
 export default function Dashboard() {
   const { user, can } = useAuth()
@@ -82,6 +83,7 @@ export default function Dashboard() {
       <div className="hs">
         {can('gallery') && (
           <button className="hs-card" style={{ background: 'var(--c-gallery)' }} onClick={() => go('gallery')}>
+            <span className="hs-wm" aria-hidden="true"><IcImage /></span>
             <span className="hs-l">Media</span>
             <span className="hs-v">{count(totals.gallery || 0)}</span>
             <span className="hs-n">photos and videos</span>
@@ -89,6 +91,7 @@ export default function Dashboard() {
         )}
         {can('documents') && (
           <button className="hs-card" style={{ background: 'var(--c-documents)' }} onClick={() => go('documents')}>
+            <span className="hs-wm" aria-hidden="true"><IcDoc /></span>
             <span className="hs-l">Files</span>
             <span className="hs-v">{count(totals.documents || 0)}</span>
             <span className="hs-n">{data.moduleAttention?.documents
@@ -98,6 +101,7 @@ export default function Dashboard() {
         )}
         {can('expenses') && (
           <button className="hs-card" style={{ background: 'var(--c-expenses)' }} onClick={() => go('expenses')}>
+            <span className="hs-wm" aria-hidden="true"><IcWallet /></span>
             <span className="hs-l">Spent this month</span>
             <span className="hs-v">{money(data.stats.monthSpend)}</span>
             {budget > 0
@@ -106,6 +110,7 @@ export default function Dashboard() {
           </button>
         )}
         <button className="hs-card" style={{ background: 'var(--c-cards)' }} onClick={() => go('reminders')}>
+          <span className="hs-wm" aria-hidden="true"><IcBell /></span>
           <span className="hs-l">Due this week</span>
           <span className="hs-v">{dueSoon.length} {dueSoon.length === 1 ? 'item' : 'items'}</span>
           <span className="hs-n">{dueSoon.length ? (dueSoonAmt ? `${money(dueSoonAmt)} to pay` : 'renewals and reminders') : 'nothing due — all clear'}</span>

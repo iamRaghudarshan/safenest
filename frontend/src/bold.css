@@ -910,6 +910,33 @@ body { font-size: 15px; }
 .um-item.out:hover { background: #fff1f2; }
 .um-sep { height: 1px; background: var(--line); margin: 4px 0; }
 
+/* ======================================= Home tiles: colour + glass
+   The tile colour stays solid (set inline); the glass sits on top in
+   pseudo-elements so the inline background cannot wipe it: a glossy diagonal
+   sheen, a fine dot pattern, a frosted bubble, and a tilted frosted tile
+   holding the icon. */
+.bold-home .hs-card { position: relative; overflow: hidden; isolation: isolate; min-height: 104px; padding-right: 92px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 12px 24px -12px rgba(15, 23, 42, .45); }
+.bold-home .hs-card::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    linear-gradient(155deg, rgba(255, 255, 255, .34) 0%, rgba(255, 255, 255, .10) 34%, rgba(255, 255, 255, 0) 35%),
+    radial-gradient(circle at 1px 1px, rgba(255, 255, 255, .22) 1px, transparent 1.6px) 0 0 / 14px 14px,
+    linear-gradient(180deg, rgba(255, 255, 255, 0) 55%, rgba(0, 0, 0, .14)); }
+.bold-home .hs-card::after { content: ''; position: absolute; z-index: -1; pointer-events: none;
+  width: 120px; height: 120px; right: -48px; top: -58px; border-radius: 50%;
+  background: linear-gradient(135deg, rgba(255, 255, 255, .38), rgba(255, 255, 255, .06));
+  border: 1px solid rgba(255, 255, 255, .45); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  box-shadow: inset 0 0 24px rgba(255, 255, 255, .25); }
+.hs-wm { position: absolute; z-index: 0; right: 18px; top: 50%; margin-top: -32px; width: 64px; height: 64px; border-radius: 18px;
+  display: grid; place-items: center; transform: rotate(-10deg); pointer-events: none;
+  background: linear-gradient(140deg, rgba(255, 255, 255, .30), rgba(255, 255, 255, .08));
+  border: 1px solid rgba(255, 255, 255, .42); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  box-shadow: 0 8px 18px -6px rgba(0, 0, 0, .25), inset 0 1px 0 rgba(255, 255, 255, .5); }
+.hs-wm svg, .hs-wm .ic { width: 30px; height: 30px; color: rgba(255, 255, 255, .92); stroke: currentColor; }
+.bold-home .hs-card:hover .hs-wm { transform: rotate(-4deg) scale(1.06); transition: transform .25s ease; }
+.bold-home .hs-card .hs-l, .bold-home .hs-card .hs-v, .bold-home .hs-card .hs-n, .bold-home .hs-card .hs-bar { position: relative; }
+.bold-home .hs-card .hs-v { text-shadow: 0 1px 2px rgba(0, 0, 0, .18); }
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the
