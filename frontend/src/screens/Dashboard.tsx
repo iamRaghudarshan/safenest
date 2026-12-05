@@ -150,8 +150,10 @@ export default function Dashboard() {
         </section>
       </div>
 
-      <div className="hg">
+      {/* Files, money and the memory (or today's allowance) share one row. */}
+      <div className="hg hg3">
         {can('documents') && <RecentFiles go={go} />}
+        <MoneyCard stats={data.stats} go={go} />
         {brief?.memory
           ? (
             <button className="hm" onClick={() => go('gallery')}>
@@ -169,23 +171,10 @@ export default function Dashboard() {
               <div className="hsafe-n">{brief.streak.current > 0 ? `${brief.streak.current}-day streak of logging your spending` : 'Log today’s spending to start a streak'}</div>
             </section>
           )}
+        {!brief?.memory && !(s && s.hasIncome) && <QuickAdd go={go} />}
       </div>
 
-      {/* Snapshot: portfolio / owe / spent */}
-      <div className="card hsnap">
-        <button onClick={() => go('investments')}>
-          <div className="mcard-label">Portfolio</div>
-          <div className="tabnum">{money(data.stats.investValue, true)}</div>
-        </button>
-        <button onClick={() => go('loans')}>
-          <div className="mcard-label">You owe</div>
-          <div className="tabnum">{money(data.stats.outstanding, true)}</div>
-        </button>
-        <button onClick={() => go('expenses')}>
-          <div className="mcard-label">Income this month</div>
-          <div className="tabnum" style={{ color: 'var(--ok)' }}>{money(data.stats.monthIncome, true)}</div>
-        </button>
-      </div>
+      {/* (The old portfolio / owe / income strip lives in the Money card now.) */}
 
       {/* Licence, storage and the computer it runs on: its own section, below
           everything else on Home. */}
@@ -197,6 +186,55 @@ export default function Dashboard() {
           launcher. */}
      </PullToRefresh>
     </div>
+  )
+}
+
+/** This month's money at a glance: four coloured tiles, each opening its module. */
+function MoneyCard({ stats, go }: { stats: DashboardData['stats']; go: (k: string) => void }) {
+  const [hide, toggle] = useMask('money')
+  const tiles = [
+    { k: 'expenses', label: 'Spent this month', v: money(stats.monthSpend, true), c: '#ea580c' },
+    { k: 'expenses', label: 'Income this month', v: money(stats.monthIncome, true), c: '#16a34a' },
+    { k: 'investments', label: 'Portfolio', v: money(stats.investValue, true), c: '#0d9488',
+      n: stats.investDelta ? `${stats.investDelta > 0 ? '▲' : '▼'} ${Math.abs(stats.investDelta).toFixed(1)}%` : undefined },
+    { k: 'loans', label: 'You owe', v: money(stats.outstanding, true), c: '#4f46e5' },
+  ]
+  return (
+    <section className={`hc${hide ? ' masked' : ''}`} style={{ '--hc': '#ea580c' } as React.CSSProperties}>
+      <HcHead icon={<IcWallet />} title="Money" sub="This month at a glance" link="Expenses" onLink={() => go('expenses')}
+        masked={hide} onMask={toggle} />
+      {hide && <HcVeil title="Money" onShow={toggle} />}
+      <div className="hmoney">
+        {tiles.map((t) => (
+          <button key={t.label} style={{ '--tc': t.c } as React.CSSProperties} onClick={() => go(t.k)}>
+            <span>{t.label}</span><b className="tabnum">{t.v}</b>{t.n && <em>{t.n}</em>}
+          </button>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+/** One-tap ways to add something, when there is no memory to show. */
+function QuickAdd({ go }: { go: (k: string) => void }) {
+  const items = [
+    { k: 'gallery', label: 'Upload photos', c: '#2563eb', ic: <IcImage /> },
+    { k: 'documents', label: 'Add a file', c: '#16a34a', ic: <IcDoc /> },
+    { k: 'expenses', label: 'Log an expense', c: '#ea580c', ic: <IcWallet /> },
+    { k: 'reminders', label: 'Set a reminder', c: '#db2777', ic: <IcBell /> },
+  ]
+  return (
+    <section className="hc" style={{ '--hc': '#0891b2' } as React.CSSProperties}>
+      <HcHead icon={<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>}
+        title="Quick add" sub="One tap to add something" />
+      <div className="hquick">
+        {items.map((it) => (
+          <button key={it.k} style={{ '--tc': it.c } as React.CSSProperties} onClick={() => go(it.k)}>
+            <span className="hq-ic">{it.ic}</span>{it.label}
+          </button>
+        ))}
+      </div>
+    </section>
   )
 }
 

@@ -108,9 +108,9 @@ function LicenceCard({ lic, onOpen }: { lic: LicenceStatus | null | undefined; o
 }
 
 const PARTS = [
-  { k: 'gallery', label: 'Media', c: '#2563eb', unit: 'items' },
-  { k: 'documents', label: 'Files', c: '#16a34a', unit: 'files' },
-  { k: 'avatars', label: 'Profile pictures', c: '#db2777', unit: '' },
+  { k: 'gallery', label: 'Media', c: '#fde047', unit: 'items' },
+  { k: 'documents', label: 'Files', c: '#4ade80', unit: 'files' },
+  { k: 'avatars', label: 'Profile pictures', c: '#f9a8d4', unit: '' },
 ] as const
 
 function StorageCard({ sto, admin }: { sto: StorageReport | null | undefined; admin: boolean }) {
@@ -128,11 +128,11 @@ function StorageCard({ sto, admin }: { sto: StorageReport | null | undefined; ad
   const whole = total || appBytes || 1
   const slices = [
     ...PARTS.map((p) => ({ c: p.c, v: use?.modules?.[p.k]?.bytes || 0 })),
-    { c: '#7c3aed', v: db }, { c: '#94a3b8', v: other },
+    { c: '#c4b5fd', v: db }, { c: 'rgba(255,255,255,.6)', v: other },
   ]
   let at = 0
   const stops = slices.map((s) => { const a = at; at += (s.v / whole) * 100; return `${s.c} ${a}% ${at}%` })
-  const ring = `conic-gradient(${stops.join(', ')}, #e2e8f0 ${at}% 100%)`
+  const ring = `conic-gradient(${stops.join(', ')}, rgba(255,255,255,.2) ${at}% 100%)`
   const avgPhoto = (use?.modules?.gallery?.files || 0) > 0 ? (use!.modules.gallery.bytes / use!.modules.gallery.files) : 4 * 1048576
   const room = free ? Math.floor(free / avgPhoto) : 0
   const health = !total ? null : usedPct >= 90 ? { t: 'Almost full', c: 'bad' } : usedPct >= 75 ? { t: 'Getting full', c: 'warn' } : { t: 'Plenty of room', c: 'ok' }
@@ -158,8 +158,8 @@ function StorageCard({ sto, admin }: { sto: StorageReport | null | undefined; ad
               {p.unit && <span className="m">{s.files.toLocaleString()} {p.unit}</span>}<b>{formatBytes(s.bytes)}</b></div>
           )
         })}
-        {admin && db > 0 && <div className="ysn-row"><i style={{ background: '#7c3aed' }} /><span className="n">Records</span><span className="m">database</span><b>{formatBytes(db)}</b></div>}
-        {total > 0 && <div className="ysn-row"><i style={{ background: '#94a3b8' }} /><span className="n">Other on this drive</span><b>{formatBytes(other)}</b></div>}
+        {admin && db > 0 && <div className="ysn-row"><i style={{ background: '#c4b5fd' }} /><span className="n">Records</span><span className="m">database</span><b>{formatBytes(db)}</b></div>}
+        {total > 0 && <div className="ysn-row"><i style={{ background: 'rgba(255,255,255,.6)' }} /><span className="n">Other on this drive</span><b>{formatBytes(other)}</b></div>}
         {total > 0 && <div className="ysn-row"><i className="free" /><span className="n">Free</span><b className="ok">{formatBytes(free)}</b></div>}
         {room > 0 && <span className="ysn-note">Room for about {room.toLocaleString()} more photos at your usual size.</span>}
       </div>
@@ -170,7 +170,7 @@ function StorageCard({ sto, admin }: { sto: StorageReport | null | undefined; ad
 function HostCard({ host, version, onOpen }: { host: HostReport | null | undefined; version: string; onOpen: () => void }) {
   if (host === undefined) return <article className="ysn-card ysn-host skel" />
   const h = host?.current
-  const since = h?.first_seen ? new Date(h.first_seen).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : null
+  const since = h?.first_seen && /^\d{4}-\d{2}-\d{2}/.test(h.first_seen) ? nice(h.first_seen) : null
   const web = h?.public_url ? h.public_url.replace(/^https?:\/\//, '').replace(/\/$/, '') : ''
   return (
     <article className="ysn-card ysn-host">

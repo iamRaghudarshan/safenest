@@ -1649,6 +1649,46 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
 .hc-veil small { font-size: 12px; opacity: .8; }
 .hc.masked { min-height: 150px; }
 
+
+/* ================================================= Home: files · money · memory row */
+.hg.hg3 { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr); }
+@media (max-width: 1180px) { .hg.hg3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .hg.hg3 > :last-child { grid-column: 1 / -1; } }
+@media (max-width: 1023px) { .hg.hg3 { grid-template-columns: minmax(0, 1fr); } }
+.hg3 .hf-meta { display: none; }
+.hg3 .hf { padding-block: 8px; }
+.hg3 > .hm { min-height: 220px; }
+
+/* Money: four solid colour tiles. */
+.hmoney { flex: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 10px; }
+.hmoney button { --tc: #ea580c; position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: center; gap: 2px;
+  min-height: 70px; padding: 10px 12px; border: 0; border-radius: 12px; cursor: pointer; text-align: left; font: inherit; color: #fff;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--tc) 80%, #000), var(--tc) 60%, color-mix(in srgb, var(--tc) 70%, #fff));
+  box-shadow: 0 8px 16px -10px var(--tc); transition: transform .12s; }
+.hmoney button::after { content: ''; position: absolute; right: -18px; top: -18px; width: 60px; height: 60px; border-radius: 50%; background: rgba(255,255,255,.14); }
+.hmoney button:hover { transform: translateY(-2px); }
+.hmoney span { font-size: 11.5px; font-weight: 700; opacity: .9; letter-spacing: .02em; }
+.hmoney b { font-size: 19px; line-height: 1.15; }
+.hmoney em { font-style: normal; font-size: 11px; font-weight: 700; background: rgba(255,255,255,.22); padding: 1px 7px; border-radius: 999px; width: fit-content; }
+
+/* Quick add: four coloured buttons. */
+.hquick { flex: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 10px; }
+.hquick button { --tc: #2563eb; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 6px; padding: 10px 12px;
+  border: 0; border-radius: 12px; cursor: pointer; font: inherit; font-size: 13.5px; font-weight: 700; text-align: left;
+  color: color-mix(in srgb, var(--tc) 80%, #000); background: color-mix(in srgb, var(--tc) 10%, #fff);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tc) 22%, #fff); transition: background .12s; }
+.hquick button:hover { background: color-mix(in srgb, var(--tc) 18%, #fff); }
+.hq-ic { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; color: #fff; background: var(--tc); }
+.hq-ic svg { width: 16px; height: 16px; }
+
+/* Storage, as colourful as its neighbours. */
+.ysn-sto { color: #fff; border: 0; background: linear-gradient(140deg, #075985 0%, #0284c7 55%, #38bdf8 100%); }
+.ysn-sto::after { content: ''; position: absolute; right: -40px; bottom: -50px; width: 150px; height: 150px; border-radius: 50%; background: rgba(255,255,255,.1); z-index: -1; }
+.ysn-ring.big .ysn-ring-in { background: #0369a1; }
+.ysn-ring.big .ysn-ring-in small, .ysn-sto-h span, .ysn-row .m, .ysn-note { color: rgba(255,255,255,.85); }
+.ysn-row i.free { background: rgba(255,255,255,.2); box-shadow: inset 0 0 0 1px rgba(255,255,255,.5); }
+.ysn-row b.ok { color: #bbf7d0; }
+.ysn-health.ok { background: #dcfce7; color: #166534; }
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the
