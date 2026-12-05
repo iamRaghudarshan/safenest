@@ -104,10 +104,14 @@ function Sidebar() {
   // row filled in that colour when it is the open page (Bold+, as on the phone).
   const Item = (key: string, label: string,
                 Icon: (p: { className?: string }) => React.ReactElement, color = 'var(--brand)') => (
-    <button key={key} className={`snav ${route === key ? 'on' : ''}`} onClick={() => go(key)}
-            style={{ '--nc': color } as React.CSSProperties}>
-      <span className="snav-ic"><Icon /></span>{label}
-    </button>
+    // POSO's menu: every item is its own row with a hairline under it, and
+    // the item inside the row is the pill that fills when it is open.
+    <div key={key} className="snav-row">
+      <button className={`snav ${route === key ? 'on' : ''}`} onClick={() => go(key)}
+              style={{ '--nc': color } as React.CSSProperties}>
+        <span className="snav-ic"><Icon /></span>{label}
+      </button>
+    </div>
   )
   // Photos and Files lead (they are what SafeNest is for); the rest follow.
   const LEAD: string[] = ['gallery', 'documents']

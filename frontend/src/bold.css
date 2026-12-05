@@ -594,6 +594,115 @@ button.hs-card:hover { filter: brightness(1.06); }
   .folder-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+
+/* ================================================================ POSO
+   The owner's own POSO app (D:\AI POSO\poc\frontend) is the model for the
+   sidebar and every working screen. Home and Media keep the approved compact
+   colourful design, so the screen rules below skip .bold-home and
+   .media-screen. Values are POSO's: brand #2549e0/#3b66f5, title bar
+   #1e359a -> #2549e0 -> #3b66f5, table header #5c78ff, zebra #f3f7ff. */
+:root { --poso-600: #2549e0; --poso-500: #3b66f5; --poso-800: #1e359a; --poso-50: #eef4ff; --poso-200: #bfd3ff; --poso-th: #5c78ff; --poso-zebra: #f3f7ff;
+        --poso-bar: linear-gradient(100deg, #1e359a, #2549e0 60%, #3b66f5); --poso-pill: linear-gradient(90deg, #2549e0, #3b66f5); }
+
+/* ---- Sidebar: rows with a hairline under each, coloured icons, blue pill ---- */
+@media (min-width: 1024px) {
+  .sidebar { background: rgba(255, 255, 255, .88); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+}
+.sb-nav, .sb-group { gap: 0; }
+.snav-row { padding: 2px 0; border-bottom: 1px solid #e2e8f0; }
+.snav { height: 36px; padding: 0 10px; border-radius: 10px; gap: 11px; font-size: 13.5px; font-weight: 600; color: #475569; }
+.snav-ic { width: 20px; height: 20px; border-radius: 0; background: none !important; color: var(--nc, var(--poso-600)); }
+.snav-ic svg { width: 18px; height: 18px; }
+.snav:hover { background: var(--poso-50); color: #1d3bbf; }
+.snav.on, .snav.on:hover { background: var(--poso-pill); color: #fff; box-shadow: 0 2px 6px rgba(37, 73, 224, .3); }
+.snav.on .snav-ic { color: #fff; }
+.sb-label { display: flex; align-items: center; gap: 8px; font-size: 10px; font-weight: 700; letter-spacing: .08em; color: #94a3b8; padding: 12px 10px 4px; }
+.sb-label::after { content: ''; flex: 1; height: 1px; background: #e2e8f0; }
+.sb-foot { border-top: 1px solid #e2e8f0; }
+.sb-upload { background: var(--poso-pill); box-shadow: 0 4px 10px rgba(37, 73, 224, .25); border-radius: 10px; }
+.sb-upload:hover { background: var(--poso-pill); filter: brightness(1.06); }
+
+/* ---- Working screens (everything except Home and Media) ---- */
+.screen:not(.bold-home):not(.media-screen) {
+  --brand: var(--poso-600); --brand-2: var(--poso-500);
+}
+.screen:not(.bold-home):not(.media-screen) .topbar h1 { font-size: 18px; font-weight: 700; color: #0f172a; }
+.screen:not(.bold-home):not(.media-screen) .tb-chip { width: 36px; height: 36px; border-radius: 12px;
+  background: linear-gradient(135deg, var(--mod, var(--poso-600)), color-mix(in srgb, var(--mod, var(--poso-600)) 55%, #fff)); }
+.screen:not(.bold-home):not(.media-screen) .tb-chip svg { width: 18px; height: 18px; }
+
+/* Cards: rounded white panels with a hairline ring. */
+.screen:not(.bold-home):not(.media-screen) :is(.card, .mcard, .vcard) {
+  border: 0; border-radius: 16px; box-shadow: 0 1px 2px rgba(15, 23, 42, .06), inset 0 0 0 1px #e2e8f0;
+}
+.screen:not(.bold-home):not(.media-screen) .vcard { border-radius: 12px; }
+
+/* Buttons: blue gradient with a soft coloured shadow; secondary is tinted. */
+.screen:not(.bold-home):not(.media-screen) .btn:not(.ghost):not(.danger) {
+  background: var(--poso-pill); box-shadow: 0 4px 10px rgba(37, 73, 224, .25); border-radius: 12px;
+}
+.screen:not(.bold-home):not(.media-screen) .btn.ghost { background: rgba(238, 244, 255, .7); color: #1d3bbf; border: 0; box-shadow: inset 0 0 0 1px var(--poso-200); border-radius: 12px; }
+.screen:not(.bold-home):not(.media-screen) .btn.danger { background: linear-gradient(90deg, #e11d48, #ef4444); box-shadow: 0 4px 10px rgba(225, 29, 72, .25); border-radius: 12px; }
+.screen:not(.bold-home):not(.media-screen) .fab { background: var(--poso-pill); box-shadow: 0 8px 20px rgba(37, 73, 224, .35); }
+.screen:not(.bold-home):not(.media-screen) :is(.segment, .seg4) button.on,
+.screen:not(.bold-home):not(.media-screen) .chip.on { background: var(--poso-pill); color: #fff; border-color: transparent; }
+.screen:not(.bold-home):not(.media-screen) .icon-btn { border-radius: 12px; box-shadow: inset 0 0 0 1px #e2e8f0; border: 0; }
+
+/* Summary tiles: pastel, coloured figure (POSO's KPI tiles). */
+.ptile { background: linear-gradient(180deg, color-mix(in srgb, var(--kc) 10%, #fff), #fff) !important;
+         box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kc) 28%, #fff); color: #1e293b; border-radius: 12px; }
+.ptile .hs-l { color: #475569; font-weight: 600; font-size: 11.5px; }
+.ptile .hs-v { color: color-mix(in srgb, var(--kc) 85%, #000); }
+.ptile .hs-n { color: #64748b; }
+.ptile .hs-pill { background: color-mix(in srgb, var(--kc) 15%, #fff); color: color-mix(in srgb, var(--kc) 85%, #000); }
+
+/* A card with a title gets POSO's blue gradient header strip. */
+.cat-card { padding: 0 0 10px; overflow: hidden; gap: 8px; }
+.cat-card .cat-h { background: var(--poso-bar); color: #fff; padding: 11px 14px; font-size: 13.5px; }
+.cat-card .cat-row { padding: 0 14px; }
+
+/* Tables and lists: blue header band, zebra rows, blue hover. */
+.screen:not(.bold-home):not(.media-screen) .txn-date-head {
+  margin: 14px 0 0; padding: 7px 12px; border-radius: 12px 12px 0 0; background: var(--poso-th); color: #fff;
+  font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
+}
+.screen:not(.bold-home):not(.media-screen) .list:has(.txn) > :first-child .txn { border-radius: 0; }
+.screen:not(.bold-home):not(.media-screen) .list:has(.txn) > :only-child .txn { border-radius: 0 0 12px 12px; }
+.screen:not(.bold-home):not(.media-screen) .list:has(.txn) > :nth-child(even) .txn { background: var(--poso-zebra); }
+.screen:not(.bold-home):not(.media-screen) .txn:hover { background: color-mix(in oklab, #5c78ff 14%, #fff) !important; }
+
+.screen:not(.bold-home):not(.media-screen) .doc-listhead {
+  padding: 8px 76px 8px 12px; border-radius: 12px 12px 0 0; background: var(--poso-th); color: #fff; font-size: 11px; font-weight: 700;
+}
+.screen:not(.bold-home):not(.media-screen) .doc-grid.as-list { border-radius: 0 0 12px 12px; }
+.screen:not(.bold-home):not(.media-screen) .as-list .doc-card:nth-child(even) { background: var(--poso-zebra); }
+.screen:not(.bold-home):not(.media-screen) .as-list .doc-card:hover { background: color-mix(in oklab, #5c78ff 14%, #fff); }
+.screen:not(.bold-home):not(.media-screen) .doc-viewsw button.on,
+.screen:not(.bold-home):not(.media-screen) .doc-tool.on { background: var(--poso-pill); color: #fff; }
+.screen:not(.bold-home):not(.media-screen) .doc-find { border-radius: 12px; }
+.screen:not(.bold-home):not(.media-screen) .doc-find svg { color: var(--poso-500); }
+
+/* Folders: pastel tiles with a coloured name, as POSO's KPI tiles. */
+.screen:not(.bold-home):not(.media-screen) .folder-tile {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--fc) 10%, #fff), #fff);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fc) 28%, #fff); color: #1e293b; border-radius: 12px;
+}
+.screen:not(.bold-home):not(.media-screen) .folder-tile:hover { background: color-mix(in srgb, var(--fc) 12%, #fff); filter: none; }
+.screen:not(.bold-home):not(.media-screen) .folder-tile .folder-name { color: color-mix(in srgb, var(--fc) 85%, #000); }
+.screen:not(.bold-home):not(.media-screen) .folder-tile .folder-sub { color: #64748b; }
+.screen:not(.bold-home):not(.media-screen) .folder-tile :is(.folder-x, .folder-ren) { color: #64748b; }
+
+/* Data tables (admin). */
+.dtable th { background: var(--poso-th); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.dtable tbody tr:nth-child(even) td { background: var(--poso-zebra); }
+
+/* Forms: a blue gradient header strip, as POSO's modals. */
+.sheet { padding-top: 0; }
+.sheet .grab { display: none; }
+.sheet-head { margin: 0 -16px 14px; padding: 14px 16px; background: var(--poso-bar); color: #fff; border-radius: 20px 20px 0 0; }
+.sheet-head h2 { color: #fff; margin: 0; }
+.sheet-x { color: #fff; }
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the

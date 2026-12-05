@@ -389,7 +389,7 @@ export default function Gallery() {
   const searchable = tab === 'all' || tab === 'fav' || tab === 'archive'
 
   return (
-    <div className="screen mod-screen" style={{ '--mod': 'var(--c-gallery)' } as React.CSSProperties}>
+    <div className="screen mod-screen media-screen" style={{ '--mod': 'var(--c-gallery)' } as React.CSSProperties}>
       <TopBar title="Media" sub={countLabel} onBack={canBack ? back : undefined} right={headerRight} icon={<IcImage />} />
 
       {/* Selection bar. Replaces nothing and hides nothing — it sits over the

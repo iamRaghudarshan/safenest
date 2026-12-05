@@ -65,15 +65,15 @@ export default function Expenses() {
     <ModuleScreen mod="expenses" sub="This month" loading={loading} empty={items.length === 0} onAdd={() => setOpen(true)} error={error} onRetry={reload} onRefresh={refresh}>
       {/* month summary: three solid colour cards */}
       <div className="hs hs3">
-        <div className="hs-card" style={{ background: '#16A34A' }}>
+        <div className="hs-card ptile" style={{ '--kc': '#16A34A' } as React.CSSProperties}>
           <span className="hs-l">Income</span><span className="hs-v">{money(totals.income)}</span>
           <span className="hs-n">this month</span>
         </div>
-        <div className="hs-card" style={{ background: 'var(--c-expenses)' }}>
+        <div className="hs-card ptile" style={{ '--kc': 'var(--c-expenses)' } as React.CSSProperties}>
           <span className="hs-l">Spent</span><span className="hs-v">{money(totals.expense)}</span>
           <span className="hs-n">{items.filter((e) => e.kind === 'expense').length} transactions</span>
         </div>
-        <div className="hs-card" style={{ background: 'var(--brand)' }}>
+        <div className="hs-card ptile" style={{ '--kc': 'var(--brand)' } as React.CSSProperties}>
           <span className="hs-l">Saved</span><span className="hs-v">{money(Math.max(0, totals.income - totals.expense))}</span>
           <span className="hs-n">{totals.income > 0
             ? <><b className="hs-pill sun">{Math.max(0, Math.round((1 - totals.expense / totals.income) * 100))}%</b> of income</>
