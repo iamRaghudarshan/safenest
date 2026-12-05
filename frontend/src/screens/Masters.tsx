@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useNav } from '../nav'
 import { useToast } from '../toast'
-import { TopBar, Spinner, Empty, Sheet, Field } from '../ui'
+import { TopBar, Spinner, Empty, Sheet, Field, Dropdown } from '../ui'
 import type { MasterItem, MasterTypeMeta } from '../types'
 
 const EMOJI_SUGGEST = ['🪪', '💳', '🛡️', '🚗', '🏠', '🏥', '🎓', '📄', '✈️', '🏦', '🧾', '🔑', '📁', '⭐', '🩺', '📜']
@@ -67,14 +67,17 @@ export default function Masters() {
 
       {!types ? <Spinner /> : (
         <>
-          <div className="doc-cats">
-            {types.map((t) => (
-              <button key={t.type} className={`chip${type?.type === t.type ? ' on' : ''}`} onClick={() => setType(t)}>
-                {t.icon ? `${t.icon} ` : ''}{t.label}
-              </button>
-            ))}
+          <div className="pg-bar">
+            <Dropdown tone="#2563eb" align="left" active
+              label={type ? `${type.icon ? type.icon + ' ' : ''}${type.label}` : 'Choose a list'}>
+              {(close) => <>{types.map((t) => (
+                <button key={t.type} className={`dd-item${type?.type === t.type ? ' on' : ''}`} onClick={() => { setType(t); close() }}>
+                  {t.icon ? `${t.icon} ` : ''}{t.label}
+                </button>
+              ))}</>}
+            </Dropdown>
             {/* The lists themselves are editable now, not just their contents. */}
-            <button className="chip" onClick={() => setListOpen('new')} title="Add a list of your own">＋ New list</button>
+            <button className="btn ghost sm" onClick={() => setListOpen('new')} title="Add a list of your own">＋ New list</button>
           </div>
 
           {type && (

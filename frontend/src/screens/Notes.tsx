@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useToast } from '../toast'
-import { Sheet, Field } from '../ui'
+import { Sheet, Field, Dropdown } from '../ui'
 import type { Note, NoteItem } from '../types'
 
 // Keep's pastels. Fixed (not theme vars) because a note's colour is its identity
@@ -93,24 +93,28 @@ export default function Notes() {
       )}
 
       {/* Buckets — Notes / Archive / Bin */}
-      <div className="doc-cats" style={{ marginBottom: 4 }}>
-        {(['active', 'archived', 'trashed'] as Bucket[]).map((b) => (
-          <button key={b} className={`chip${bucket === b ? ' on' : ''}`}
-            onClick={() => { setBucket(b); setLabel('') }}>
-            {b === 'active' ? 'Notes' : b === 'archived' ? 'Archive' : 'Bin'}
-          </button>
-        ))}
-      </div>
-
-      {/* Label rail */}
-      {labels.length > 0 && (
-        <div className="doc-cats">
-          <button className={`chip${label === '' ? ' on' : ''}`} onClick={() => setLabel('')}>All</button>
-          {labels.map((l) => (
-            <button key={l} className={`chip${label === l ? ' on' : ''}`} onClick={() => setLabel(l)}>🏷 {l}</button>
+      <div className="pg-bar">
+        <div className="ph-tabs" role="tablist">
+          {(['active', 'archived', 'trashed'] as Bucket[]).map((b) => (
+            <button key={b} role="tab" aria-selected={bucket === b}
+              className={`ph-tab${bucket === b ? ' on' : ''}`}
+              style={{ '--tc': b === 'active' ? '#ca8a04' : b === 'archived' ? '#0d9488' : '#e11d48' } as React.CSSProperties}
+              onClick={() => { setBucket(b); setLabel('') }}>
+              {b === 'active' ? 'Notes' : b === 'archived' ? 'Archive' : 'Bin'}
+            </button>
           ))}
         </div>
-      )}
+        {labels.length > 0 && (
+          <Dropdown tone="#7c3aed" active={!!label} label={label || 'Labels'}>
+            {(close) => <>
+              <button className={`dd-item${label === '' ? ' on' : ''}`} onClick={() => { setLabel(''); close() }}>All notes</button>
+              {labels.map((l) => (
+                <button key={l} className={`dd-item${label === l ? ' on' : ''}`} onClick={() => { setLabel(l); close() }}>🏷 {l}</button>
+              ))}
+            </>}
+          </Dropdown>
+        )}
+      </div>
 
       {loading ? (
         <div className="muted" style={{ padding: 24 }}>Loading…</div>

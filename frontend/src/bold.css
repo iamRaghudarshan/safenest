@@ -852,6 +852,21 @@ body { font-size: 15px; }
   .dd-chips { width: 300px; }
 }
 
+/* ===================================== Same toolbar on every list page
+   Coloured tabs on the left, coloured dropdowns beside them, one line. */
+.pg-bar { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; margin: 0 0 12px; }
+.dd-item.row { flex-direction: row; justify-content: space-between; align-items: center; gap: 10px; }
+.dd-item.row em { font-style: normal; font-size: 11.5px; font-weight: 700; padding: 1px 8px; border-radius: 999px;
+                  background: color-mix(in srgb, var(--dc) 12%, var(--card)); color: color-mix(in srgb, var(--dc) 85%, #000); }
+.dd-form { display: flex; flex-direction: column; gap: 10px; padding: 8px; min-width: 240px; }
+.dd-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); }
+.dd-form .inp { height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); font: inherit; }
+.dd-form-acts { display: flex; gap: 6px; }
+.dd-form-acts .dd-item { justify-content: center; align-items: center; }
+.doc-find { width: 220px; }
+.doc-tools { gap: 8px; }
+.doc-tool { height: 36px; border-radius: 12px; }
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the

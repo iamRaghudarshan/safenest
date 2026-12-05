@@ -5,7 +5,7 @@ import { api, apiBlob, errorMessage, tokenStore } from '../api'
 import { useNav, useOverlayBack } from '../nav'
 import { useAuth } from '../auth'
 import { useToast } from '../toast'
-import { TopBar, Spinner, Empty, Sheet, Field } from '../ui'
+import { TopBar, Spinner, Empty, Sheet, Field, Dropdown } from '../ui'
 import { PullToRefresh } from '../PullToRefresh'
 import { formatBytes } from '../maintenance'
 import { shareFile, safeFilename, canShareFiles } from '../share'
@@ -141,7 +141,6 @@ export default function Documents() {
   const [ftype, setFtype] = useState('')
   const [since, setSince] = useState('')
   const [until, setUntil] = useState('')
-  const [filters, setFilters] = useState(false)
   // '' is the default order the server calls "smart": favourites first, then
   // newest. Choosing an explicit order turns the favourites float OFF, because
   // somebody who asked for "by name" means by name.
@@ -408,68 +407,62 @@ export default function Documents() {
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
             <input placeholder="Search files" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search files" />
           </label>
-          <button className={`doc-tool${filters || ftype || since || until || sort ? ' on' : ''}`}
-            onClick={() => setFilters((v) => !v)}>
-            Filters{(ftype ? 1 : 0) + (since || until ? 1 : 0) + (sort ? 1 : 0)
-              ? ` · ${(ftype ? 1 : 0) + (since || until ? 1 : 0) + (sort ? 1 : 0)}` : ''}
-          </button>
-          {(ftype || since || until || sort) && (
-            <button className="doc-tool" onClick={() => { setFtype(''); setSince(''); setUntil(''); setSort('') }}>Clear</button>
+          {/* Every filter is a coloured dropdown, so they share one line. */}
+          <Dropdown tone="#16a34a" active={!!cat || recent}
+            label={recent ? 'Recent' : cat ? (cats.find((c) => c.key === cat)?.label || 'Category') : 'Category'}>
+            {(close) => <>
+              <button className={`dd-item${!cat && !recent ? ' on' : ''}`} onClick={() => { setCat(''); setRecent(false); close() }}>All files</button>
+              {/* Recent is a view, not a category — it cuts across all of them. */}
+              <button className={`dd-item${recent ? ' on' : ''}`} onClick={() => { setRecent(true); setCat(''); close() }}>Recent</button>
+              {cats.map((c) => {
+                const n = data?.counts?.[c.key] || 0
+                return (
+                  <button key={c.key} className={`dd-item row${cat === c.key ? ' on' : ''}`} onClick={() => { setCat(c.key); setRecent(false); close() }}>
+                    <span>{c.emoji} {c.label}</span>{n ? <em>{n}</em> : null}
+                  </button>
+                )
+              })}
+            </>}
+          </Dropdown>
+          <Dropdown tone="#7c3aed" active={!!ftype} label={ftype ? (FILE_TYPES.find((t) => t.key === ftype)?.label || 'Type') : 'Type'}>
+            {(close) => <>
+              <button className={`dd-item${!ftype ? ' on' : ''}`} onClick={() => { setFtype(''); close() }}>Any type</button>
+              {FILE_TYPES.map((t) => (
+                <button key={t.key} className={`dd-item${ftype === t.key ? ' on' : ''}`} onClick={() => { setFtype(t.key); close() }}>{t.emoji} {t.label}</button>
+              ))}
+            </>}
+          </Dropdown>
+          <Dropdown tone="#0284c7" active={!!sort} label={SORTS.find((o) => o.key === sort)?.label || 'Sort'}>
+            {(close) => <>{SORTS.map((o) => (
+              <button key={o.key} className={`dd-item${sort === o.key ? ' on' : ''}`} onClick={() => { setSort(o.key); close() }}>{o.label}</button>
+            ))}</>}
+          </Dropdown>
+          <Dropdown tone="#ea580c" active={!!(since || until)} label={since || until ? 'Dates set' : 'Date'}>
+            {(close) => (
+              <div className="dd-form">
+                <label>From<input className="inp" type="date" value={since} onChange={(e) => setSince(e.target.value)} /></label>
+                <label>To<input className="inp" type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></label>
+                <div className="dd-form-acts">
+                  <button className="dd-item" onClick={() => { setSince(''); setUntil(''); close() }}>Clear dates</button>
+                  <button className="dd-item on" onClick={close}>Done</button>
+                </div>
+              </div>
+            )}
+          </Dropdown>
+          {(ftype || since || until || sort || cat || recent) && (
+            <button className="doc-tool" onClick={() => { setFtype(''); setSince(''); setUntil(''); setSort(''); setCat(''); setRecent(false) }}>Clear all</button>
           )}
-          <div className="doc-viewsw" role="group" aria-label="Layout">
-            <button className={layout === 'list' ? 'on' : ''} onClick={() => setLayoutSaved('list')} aria-label="List" title="List">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>
-            </button>
-            <button className={layout === 'grid' ? 'on' : ''} onClick={() => setLayoutSaved('grid')} aria-label="Grid" title="Grid">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" /></svg>
-            </button>
-          </div>
+          <Dropdown tone="#0d9488" label={layout === 'list' ? 'List' : 'Grid'}
+            icon={layout === 'list'
+              ? <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>
+              : <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" /></svg>}>
+            {(close) => <>
+              <button className={`dd-item${layout === 'list' ? ' on' : ''}`} onClick={() => { setLayoutSaved('list'); close() }}>List<small>Name, modified, size</small></button>
+              <button className={`dd-item${layout === 'grid' ? ' on' : ''}`} onClick={() => { setLayoutSaved('grid'); close() }}>Grid<small>Thumbnails</small></button>
+            </>}
+          </Dropdown>
         </div>
       </div>
-
-      <div className="doc-cats one-line">
-        <button className={`chip${cat === '' && !recent ? ' on' : ''}`}
-          onClick={() => { setCat(''); setRecent(false) }}>All</button>
-        {/* Recent is a view, not a category — it cuts across all of them, which
-            is why it sits here rather than in the folder tree. */}
-        <button className={`chip${recent ? ' on' : ''}`}
-          onClick={() => { setRecent((v) => !v); setCat('') }}>Recent</button>
-        {cats.map((c) => {
-          const n = data?.counts?.[c.key] || 0
-          return (
-            <button key={c.key} className={`chip${cat === c.key ? ' on' : ''}`} onClick={() => setCat(c.key)}>
-              {c.emoji} {c.label}{n ? ` ${n}` : ''}
-            </button>
-          )
-        })}
-      </div>
-
-      {filters && (
-        <div className="doc-filters">
-          <div className="doc-types">
-            {FILE_TYPES.map((t) => (
-              <button key={t.key} className={`chip${ftype === t.key ? ' on' : ''}`}
-                onClick={() => setFtype((v) => (v === t.key ? '' : t.key))}>
-                {t.emoji} {t.label}
-              </button>
-            ))}
-          </div>
-          <div className="doc-dates">
-            <label>Sort
-              <select className="inp rule-sel" value={sort}
-                onChange={(e) => setSort(e.target.value)}>
-                {SORTS.map((o) => (
-                  <option key={o.key} value={o.key}>{o.label}</option>
-                ))}
-              </select>
-            </label>
-            <label>From <input className="inp" type="date" value={since}
-              onChange={(e) => setSince(e.target.value)} /></label>
-            <label>To <input className="inp" type="date" value={until}
-              onChange={(e) => setUntil(e.target.value)} /></label>
-          </div>
-        </div>
-      )}
 
       <PullToRefresh onRefresh={() => load(true)}>
         {!data ? <Spinner />

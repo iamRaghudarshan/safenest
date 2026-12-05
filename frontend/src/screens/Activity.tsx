@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import { useNav } from '../nav'
-import { TopBar, Spinner, Empty } from '../ui'
+import { TopBar, Spinner, Empty, Dropdown } from '../ui'
 import { PullToRefresh } from '../PullToRefresh'
 import { fmtDate, fmtDateTime, fmtTime, istDayISO, todayISO } from '../format'
 import type { ActivityRow, ActivitySummary } from '../types'
@@ -146,9 +146,13 @@ export default function Activity() {
             </div>
           )}
 
-          <div className="seg4">
+          <div className="pg-bar">
+          <div className="ph-tabs" role="tablist">
             {(['all', 'data', 'security'] as Kind[]).map((k) => (
-              <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>
+              <button key={k} role="tab" aria-selected={kind === k}
+                className={`ph-tab${kind === k ? ' on' : ''}`}
+                style={{ '--tc': k === 'all' ? '#2563eb' : k === 'data' ? '#16a34a' : '#7c3aed' } as React.CSSProperties}
+                onClick={() => setKind(k)}>
                 {k === 'all' ? 'Everything' : k === 'data' ? 'My records' : 'Account'}
               </button>
             ))}
@@ -157,18 +161,20 @@ export default function Activity() {
           {/* Narrow to one part of the app. Only modules that have actually been
               used are listed, so the row doesn't fill with empty options. */}
           {!!sum?.modules.length && (
-            <div className="act-mods">
-              <button className={`chip${module ? '' : ' on'}`} onClick={() => setModule('')}>
-                All
-              </button>
-              {sum.modules.map((m) => (
-                <button key={m.key} className={`chip${module === m.key ? ' on' : ''}`}
-                  onClick={() => setModule(module === m.key ? '' : m.key)}>
-                  {m.label} <span className="act-mod-n">{m.count.toLocaleString()}</span>
-                </button>
-              ))}
-            </div>
+            <Dropdown tone="#ea580c" active={!!module}
+              label={module ? (sum.modules.find((m) => m.key === module)?.label || 'Section') : 'All sections'}>
+              {(close) => <>
+                <button className={`dd-item${module ? '' : ' on'}`} onClick={() => { setModule(''); close() }}>All sections</button>
+                {sum.modules.map((m) => (
+                  <button key={m.key} className={`dd-item row${module === m.key ? ' on' : ''}`}
+                    onClick={() => { setModule(m.key); close() }}>
+                    <span>{m.label}</span><em>{m.count.toLocaleString()}</em>
+                  </button>
+                ))}
+              </>}
+            </Dropdown>
           )}
+          </div>
 
           <div className="searchbar">
             <span className="searchbar-ic" aria-hidden="true">🔍</span>
