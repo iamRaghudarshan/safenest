@@ -2160,6 +2160,42 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
 .ne-bar { display: flex; align-items: center; gap: 2px; margin: 6px -4px 0; padding-top: 6px; border-top: 1px solid rgba(31, 41, 55, .08); }
 .ne-close { font-weight: 700; }
 
+
+/* ================================================= Notes: lists like Keep, nothing out of the box */
+.ne-item { align-items: flex-start; }
+.ne-item textarea { flex: 1; min-width: 0; resize: none; overflow: hidden; border: 0; outline: none; background: transparent; font: inherit;
+  font-size: 15px; line-height: 1.45; color: #1f2937; padding: 4px 0; box-sizing: border-box; overflow-wrap: anywhere; }
+.ne-item.done textarea { text-decoration: line-through; opacity: .6; }
+.ne-item .nt-box { margin-top: 5px; }
+.ne-item .ne-x { margin-top: 1px; }
+.ne-grip { flex: none; width: 16px; height: 28px; display: grid; place-items: center; color: rgba(31, 41, 55, .35); cursor: grab; opacity: 0; margin-left: -4px; }
+.ne-item:hover .ne-grip, .ne-item:focus-within .ne-grip { opacity: 1; }
+.ne-grip:active { cursor: grabbing; }
+.ne-item.done { padding-left: 12px; }
+.ne-item.drop { border-top: 2px solid #ca8a04; }
+@media (hover: none) { .ne-grip { opacity: 1; } .ne-x { opacity: 1; } }
+
+/* Long words, links and titles wrap inside the note instead of running out of it. */
+.nt-card, .nt-title, .nt-body, .nt-item span, .ne, .ne-title, .ne-body { overflow-wrap: anywhere; word-break: break-word; }
+.nt-card { min-width: 0; overflow: hidden; }
+.nt-card:has(.dd-pop) { overflow: visible; }
+.ne { overflow: hidden; }
+.ne:has(.dd-pop) { overflow: visible; }
+.ne-body { overflow-y: hidden; resize: none; }
+.nt-tags { min-width: 0; }
+.nt-label, .nt-rem { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ne-bar { flex-wrap: wrap; }
+.dd-item:disabled { opacity: .45; cursor: default; }
+/* The editor's bottom bar opens its menus upward, inside the dialog, not under its edge. */
+.nt-tool .dd-pop, .nt-seldd .dd-pop, .nt-sub .dd-pop { min-width: max-content !important; }
+.nt-tool .mm-row, .nt-sub .mm-row { white-space: nowrap; }
+.ne-bar .dd-pop { top: auto; bottom: calc(100% + 6px); max-height: min(420px, 60vh); }
+/* No app-style box around the note's own text: in Keep the note IS the field. */
+.sheet .ne :is(.ne-title, .ne-body, textarea, .ne-item textarea),
+.sheet.toned .ne :is(.ne-title, .ne-body, textarea):focus { border: 0 !important; box-shadow: none !important; background: transparent !important; border-radius: 0; }
+.ne-item:focus-within { background: rgba(31, 41, 55, .04); border-radius: 6px; }
+.dd-item:disabled:hover { background: none; }
+
 /* ---------------------------------------------------------------- sign in */
 /* One screen, never a scroll on a computer: an indigo panel (brand, promise,
    a photo collage, what the app keeps) beside the sign-in card. On a phone the

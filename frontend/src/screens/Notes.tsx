@@ -207,6 +207,7 @@ export default function Notes() {
     onCopy: copy, onColour: setColour, onTick: tick, labels,
     onLabel: (n: Note, ls: string[]) => update(n.id, { labels: ls }),
     onRemind: (n: Note, at: string | null) => update(n.id, { reminder_at: at }),
+    onItems: (n: Note, items: NoteItem[]) => { patchLocal(n.id, { items }); update(n.id, { items }, true) },
   }
   // A plain function, not a component: a component declared in here would be
   // a new type on every render and remount every card (closing open menus).
@@ -421,12 +422,13 @@ function Tool({ icon, label, children, tone = '#475569', align = 'left' }: {
   )
 }
 
-function NoteCard({ n, bucket, selecting, sel, onToggle, onOpen, onAct, onDel, onCopy, onColour, onTick, onLabel, onRemind, labels }: {
+function NoteCard({ n, bucket, selecting, sel, onToggle, onOpen, onAct, onDel, onCopy, onColour, onTick, onLabel, onRemind, onItems, labels }: {
   n: Note; bucket: Bucket; selecting: boolean; sel: Set<number>; labels: string[]
   onToggle: (id: number) => void; onOpen: (n: Note) => void
   onAct: (id: number, p: 'pin' | 'archive' | 'trash' | 'restore') => void; onDel: (id: number) => void
   onCopy: (id: number) => void; onColour: (n: Note, c: string) => void; onTick: (n: Note, i: number) => void
   onLabel: (n: Note, ls: string[]) => void; onRemind: (n: Note, at: string | null) => void
+  onItems: (n: Note, items: NoteItem[]) => void
 }) {
   const bg = bgOf(n.color)
   const picked = sel.has(n.id)
@@ -487,6 +489,10 @@ function NoteCard({ n, bucket, selecting, sel, onToggle, onOpen, onAct, onDel, o
                 onToggle={(l) => onLabel(n, n.labels.includes(l) ? n.labels.filter((x) => x !== l) : [...n.labels, l])} />}
             </Dropdown>
             <button className="dd-item mm-item" onClick={() => { close(); onCopy(n.id) }}><span className="mm-row">{ActIc.copy}<span>Make a copy</span></span></button>
+            {n.kind === 'checklist' && ticked > 0 && <>
+              <button className="dd-item mm-item" onClick={() => { close(); onItems(n, n.items.map((it) => ({ ...it, checked: false }))) }}><span className="mm-row">{ActIc.restore}<span>Uncheck all items</span></span></button>
+              <button className="dd-item mm-item" onClick={() => { close(); onItems(n, n.items.filter((it) => !it.checked)) }}><span className="mm-row">{ActIc.trash}<span>Delete checked items</span></span></button>
+            </>}
           </>}</Tool>
         </>}
       </div>
@@ -541,6 +547,8 @@ function NoteEditor({ note, startKind, allLabels, onSave, onClose, onAct, onDel,
   const [pinned, setPinned] = useState(!!note?.pinned)
   const [reminder, setReminder] = useState<string | null>(note?.reminder_at || null)
   const [showTicked, setShowTicked] = useState(false)
+  const [dragFrom, setDragFrom] = useState<number | null>(null)
+  const [dragOver, setDragOver] = useState<number | null>(null)
   const bg = bgOf(color)
 
   const empty = !title.trim() && !body.trim() && !items.some((i) => i.text.trim())
@@ -556,7 +564,16 @@ function NoteEditor({ note, startKind, allLabels, onSave, onClose, onAct, onDel,
   function setItem(i: number, patch: Partial<NoteItem>) { setItems((xs) => xs.map((it, j) => (j === i ? { ...it, ...patch } : it))) }
   function addItemAfter(i: number) {
     setItems((xs) => [...xs.slice(0, i + 1), { text: '', checked: false }, ...xs.slice(i + 1)])
-    setTimeout(() => (document.querySelectorAll<HTMLInputElement>('.ne-item input')[i + 1])?.focus(), 0)
+    setTimeout(() => (document.querySelectorAll<HTMLTextAreaElement>('.ne-item textarea')[openIdxAfter(i)])?.focus(), 0)
+  }
+  /** Position, among the unticked rows, of the row just added after `i`. */
+  const openIdxAfter = (i: number) => items.slice(0, i + 1).filter((it) => !it.checked).length
+  /** Keep's list options. */
+  const uncheckAll = () => setItems((xs) => xs.map((it) => ({ ...it, checked: false })))
+  const deleteChecked = () => setItems((xs) => { const left = xs.filter((it) => !it.checked); return left.length ? left : [{ text: '', checked: false }] })
+  function moveItem(from: number, to: number) {
+    if (from === to) return
+    setItems((xs) => { const a = [...xs]; const [m] = a.splice(from, 1); a.splice(to, 0, m); return a })
   }
   function toChecklist() {
     const lines = body.split('\n').map((s) => s.trim()).filter(Boolean)
@@ -574,12 +591,25 @@ function NoteEditor({ note, startKind, allLabels, onSave, onClose, onAct, onDel,
   const row = (i: number) => {
     const it = items[i]
     return (
-      <div key={i} className={`ne-item${it.checked ? ' done' : ''}`}>
+      <div key={i} className={`ne-item${it.checked ? ' done' : ''}${dragOver === i && dragFrom !== null && dragFrom !== i ? ' drop' : ''}`}
+        onDragOver={(e) => { if (dragFrom !== null) { e.preventDefault(); setDragOver(i) } }}
+        onDrop={(e) => { e.preventDefault(); if (dragFrom !== null) moveItem(dragFrom, i); setDragFrom(null); setDragOver(null) }}>
+        {!it.checked && (
+          <span className="ne-grip" draggable title="Drag to reorder" aria-hidden="true"
+            onDragStart={(e) => { setDragFrom(i); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i)) }}
+            onDragEnd={() => { setDragFrom(null); setDragOver(null) }}>
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" /><circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" /><circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" /></svg>
+          </span>
+        )}
         <button className={`nt-box${it.checked ? ' on' : ''}`} aria-label={it.checked ? 'Untick' : 'Tick'}
           onClick={() => setItem(i, { checked: !it.checked })}>{it.checked && Ico.check}</button>
-        <input value={it.text} placeholder="List item" onChange={(e) => setItem(i, { text: e.target.value })}
+        {/* A textarea that grows with its text, so a long item wraps inside the
+            note instead of scrolling sideways out of sight. */}
+        <textarea rows={1} value={it.text} placeholder="List item"
+          ref={(el) => { if (el) { el.style.height = 'auto'; el.style.height = `${el.scrollHeight}px` } }}
+          onChange={(e) => setItem(i, { text: e.target.value.replace(/\n/g, ' ') })}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') { e.preventDefault(); addItemAfter(i) }
+            if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addItemAfter(i) }
             if (e.key === 'Backspace' && !it.text && items.length > 1) { e.preventDefault(); setItems((xs) => xs.filter((_, j) => j !== i)) }
           }} />
         <button className="ne-x" aria-label="Remove item" onClick={() => setItems((xs) => (xs.length > 1 ? xs.filter((_, j) => j !== i) : [{ text: '', checked: false }]))}>{ActIc.close}</button>
@@ -595,7 +625,8 @@ function NoteEditor({ note, startKind, allLabels, onSave, onClose, onAct, onDel,
           <button className={`nt-pinb static${pinned ? ' on' : ''}`} title={pinned ? 'Unpin' : 'Pin'} aria-label={pinned ? 'Unpin' : 'Pin'} onClick={() => setPinned(!pinned)}>{ActIc.pin}</button>
         </div>
         {kind === 'note' ? (
-          <textarea className="ne-body" rows={7} value={body} placeholder="Take a note…" onChange={(e) => setBody(e.target.value)} />
+          <textarea className="ne-body" rows={5} value={body} placeholder="Take a note…" onChange={(e) => setBody(e.target.value)}
+            ref={(el) => { if (el) { el.style.height = 'auto'; el.style.height = `${Math.max(120, el.scrollHeight)}px` } }} />
         ) : (
           <div className="ne-items">
             {openIdx.map(row)}
@@ -626,12 +657,17 @@ function NoteEditor({ note, startKind, allLabels, onSave, onClose, onAct, onDel,
           <button className="nt-tbtn" title={kind === 'note' ? 'Show checkboxes' : 'Hide checkboxes'} aria-label="Switch note or list"
             onClick={() => (kind === 'note' ? toChecklist() : toNote())}>{kind === 'note' ? Ico.checklist : NameIc.text}</button>
           {note && <button className="nt-tbtn" title={note.archived ? 'Unarchive' : 'Archive'} aria-label="Archive" onClick={() => onAct(note.id, 'archive')}>{ActIc.archive}</button>}
-          {note && (
-            <Tool icon={Ico.dots} label="More" align="left">{(c) => <>
-              <button className="dd-item mm-item" onClick={() => { c(); onCopy(note.id) }}><span className="mm-row">{ActIc.copy}<span>Make a copy</span></span></button>
-              <button className="dd-item mm-item danger" onClick={() => { c(); note.is_trashed ? onDel(note.id) : onAct(note.id, 'trash') }}><span className="mm-row">{ActIc.trash}<span>{note.is_trashed ? 'Delete for good' : 'Delete note'}</span></span></button>
-            </>}</Tool>
-          )}
+          <Tool icon={Ico.dots} label="More" align="left">{(c) => <>
+            {kind === 'checklist' && <>
+              <button className="dd-item mm-item" disabled={!tickedIdx.length} onClick={() => { c(); uncheckAll() }}><span className="mm-row">{ActIc.restore}<span>Uncheck all items</span></span></button>
+              <button className="dd-item mm-item" disabled={!tickedIdx.length} onClick={() => { c(); deleteChecked() }}><span className="mm-row">{ActIc.trash}<span>Delete checked items</span></span></button>
+              <button className="dd-item mm-item" onClick={() => { c(); toNote() }}><span className="mm-row">{NameIc.text}<span>Hide checkboxes</span></span></button>
+            </>}
+            {kind === 'note' && <button className="dd-item mm-item" onClick={() => { c(); toChecklist() }}><span className="mm-row">{Ico.checklist}<span>Show checkboxes</span></span></button>}
+            {note && <button className="dd-item mm-item" onClick={() => { c(); onCopy(note.id) }}><span className="mm-row">{ActIc.copy}<span>Make a copy</span></span></button>}
+            {note && <button className="dd-item mm-item danger" onClick={() => { c(); note.is_trashed ? onDel(note.id) : onAct(note.id, 'trash') }}><span className="mm-row">{ActIc.trash}<span>{note.is_trashed ? 'Delete for good' : 'Delete note'}</span></span></button>}
+            {!note && <button className="dd-item mm-item danger" onClick={() => { c(); onClose() }}><span className="mm-row">{ActIc.trash}<span>Discard</span></span></button>}
+          </>}</Tool>
           <span style={{ flex: 1 }} />
           <button className="btn ghost sm ne-close" onClick={close}>Close</button>
         </div>
