@@ -122,8 +122,9 @@ export default function Dashboard() {
 
       <div className="hg">
         {can('gallery') && (
-          <section className="hc">
-            <div className="hc-h"><h2>Recent media</h2><button className="hc-link" onClick={() => go('gallery')}>Open Media</button></div>
+          <section className="hc" style={{ '--hc': '#2563eb' } as React.CSSProperties}>
+            <HcHead icon={<IcImage />} title="Recent media" sub={photos.length ? 'Latest photos and videos' : 'Nothing backed up yet'}
+              link="Open Media" onLink={() => go('gallery')} />
             {photos.length > 0
               ? <div className="hc-photos">
                   {photos.slice(0, 16).map((p) => (
@@ -135,8 +136,9 @@ export default function Dashboard() {
               : <p className="hc-empty">Back up your phone's photos and they appear here.</p>}
           </section>
         )}
-        <section className="hc">
-          <div className="hc-h"><h2>Coming up</h2><button className="hc-link" onClick={() => go('reminders')}>All reminders</button></div>
+        <section className="hc" style={{ '--hc': '#db2777' } as React.CSSProperties}>
+          <HcHead icon={<IcBell />} title="Coming up" sub={dues.length ? `${dues.length} due soon` : 'All clear'}
+            link="All reminders" onLink={() => go('reminders')} count={dues.length || undefined} />
           {dues.length > 0
             ? dues.slice(0, 6).map((d) => <DueRow key={d.module + d.kind + d.id} d={d} onPay={payDue} onOpen={() => go(d.module)} />)
             : <p className="hc-empty">Nothing due. Bills paid, tasks done.</p>}
@@ -189,6 +191,23 @@ export default function Dashboard() {
           today's habits, the snapshot), not a launcher — the Modules tab is the
           launcher. */}
      </PullToRefresh>
+    </div>
+  )
+}
+
+/** A Home card's heading: a coloured icon, the title with a short line under
+ *  it, an optional count, and the "open" link as a pill. The colour comes from
+ *  the card's --hc. */
+function HcHead({ icon, title, sub, link, onLink, count }: {
+  icon: React.ReactNode; title: string; sub?: string; link: string; onLink: () => void; count?: number
+}) {
+  return (
+    <div className="hc-h">
+      <span className="hc-ic">{icon}</span>
+      <div className="hc-tt"><h2>{title}{count ? <em>{count}</em> : null}</h2>{sub && <span>{sub}</span>}</div>
+      <button className="hc-link" onClick={onLink}>{link}
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+      </button>
     </div>
   )
 }
@@ -246,8 +265,8 @@ function RecentFiles({ go }: { go: (k: string) => void }) {
     api<DocumentsData>('/api/documents').then((r) => setDocs(r.items.slice(0, 5))).catch(() => { })
   }, [])
   return (
-    <section className="hc">
-      <div className="hc-h"><h2>Recent files</h2><button className="hc-link" onClick={() => go('documents')}>Open Files</button></div>
+    <section className="hc" style={{ '--hc': '#16a34a' } as React.CSSProperties}>
+      <HcHead icon={<IcDoc />} title="Recent files" sub="Added or changed lately" link="Open Files" onLink={() => go('documents')} />
       {docs.length > 0
         ? docs.map((d) => (
             <button key={d.id} className="hf" onClick={() => go('documents')}>
