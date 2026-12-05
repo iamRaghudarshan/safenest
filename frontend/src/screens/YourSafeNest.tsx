@@ -12,6 +12,7 @@ import { api } from '../api'
 import { useAuth } from '../auth'
 import { formatBytes } from '../maintenance'
 import type { HostReport, LicenceStatus, StorageReport } from '../types'
+import { HcHead, HcVeil, useMask } from './homeCard'
 
 export function YourSafeNest({ go }: { go: (k: string) => void }) {
   const { user } = useAuth()
@@ -19,6 +20,7 @@ export function YourSafeNest({ go }: { go: (k: string) => void }) {
   const [sto, setSto] = useState<StorageReport | null | undefined>(undefined)
   const [host, setHost] = useState<HostReport | null | undefined>(undefined)
   const [version, setVersion] = useState('')
+  const [hide, toggle] = useMask('system')
 
   useEffect(() => {
     api<LicenceStatus>('/api/licence/status').then(setLic).catch(() => setLic(null))
@@ -28,15 +30,12 @@ export function YourSafeNest({ go }: { go: (k: string) => void }) {
   }, [])
 
   return (
-    <section className="hc ysn" style={{ '--hc': '#7c3aed' } as React.CSSProperties}>
+    <section className={`hc ysn${hide ? ' masked' : ''}`} style={{ '--hc': '#7c3aed' } as React.CSSProperties}>
       {/* Same coloured heading band as the other Home cards. */}
-      <div className="hc-h">
-        <span className="hc-ic"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" /></svg></span>
-        <div className="hc-tt"><h2>Your SafeNest</h2><span>Licence, storage and the computer it runs on</span></div>
-        <button className="hc-link" onClick={() => go('profile')}>Settings
-          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
-        </button>
-      </div>
+      <HcHead title="Your SafeNest" sub="Licence, storage and the computer it runs on"
+        icon={<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" /></svg>}
+        link="Settings" onLink={() => go('profile')} masked={hide} onMask={toggle} />
+      {hide && <HcVeil title="Your SafeNest" onShow={toggle} />}
       <div className="ysn-grid">
         <LicenceCard lic={lic} onOpen={() => go('profile')} />
         <StorageCard sto={sto} admin={user?.role === 'admin'} />

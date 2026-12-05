@@ -12,6 +12,7 @@ import type { DashboardData, BriefingData, BriefingDue, ModuleKey, Habit, Photo,
 import { MODULES } from '../modules'
 import { IcImage, IcDoc, IcWallet, IcBell } from '../icons'
 import { YourSafeNest } from './YourSafeNest'
+import { HcHead, HcVeil, useMask } from './homeCard'
 
 export default function Dashboard() {
   const { user, can } = useAuth()
@@ -22,6 +23,8 @@ export default function Dashboard() {
   const [brief, setBrief] = useState<BriefingData | null>(null)
 
   const [photos, setPhotos] = useState<Photo[]>([])
+  const [hideMedia, toggleMedia] = useMask('media')
+  const [hideDue, toggleDue] = useMask('due')
   const canGallery = can('gallery')
 
   const load = useCallback(async () => {
@@ -29,7 +32,7 @@ export default function Dashboard() {
     try { setBrief(await api<BriefingData>('/api/briefing')) } catch { /* keep */ }
     // The Photos tile and Memories both draw from this one request.
     if (canGallery) {
-      try { setPhotos((await api<{ items: Photo[] }>('/api/gallery')).items.slice(0, 12)) } catch { /* keep */ }
+      try { setPhotos((await api<{ items: Photo[] }>('/api/gallery')).items.slice(0, 21)) } catch { /* keep */ }
     }
   }, [canGallery])
   useEffect(() => { load() }, [load])
@@ -122,12 +125,13 @@ export default function Dashboard() {
 
       <div className="hg">
         {can('gallery') && (
-          <section className="hc" style={{ '--hc': '#2563eb' } as React.CSSProperties}>
+          <section className={`hc${hideMedia ? ' masked' : ''}`} style={{ '--hc': '#2563eb' } as React.CSSProperties}>
             <HcHead icon={<IcImage />} title="Recent media" sub={photos.length ? 'Latest photos and videos' : 'Nothing backed up yet'}
-              link="Open Media" onLink={() => go('gallery')} />
+              link="Open Media" onLink={() => go('gallery')} masked={hideMedia} onMask={toggleMedia} />
+            {hideMedia && <HcVeil title="Recent media" onShow={toggleMedia} />}
             {photos.length > 0
-              ? <div className="hc-photos">
-                  {photos.slice(0, 16).map((p) => (
+              ? <div className="hc-photos mosaic">
+                  {photos.slice(0, 21).map((p) => (
                     <button key={p.id} onClick={() => go('gallery')} aria-label={p.caption || 'Open photo'}>
                       <img src={p.thumb_url || p.url} alt="" loading="lazy" />
                     </button>
@@ -136,11 +140,12 @@ export default function Dashboard() {
               : <p className="hc-empty">Back up your phone's photos and they appear here.</p>}
           </section>
         )}
-        <section className="hc" style={{ '--hc': '#db2777' } as React.CSSProperties}>
+        <section className={`hc${hideDue ? ' masked' : ''}`} style={{ '--hc': '#db2777' } as React.CSSProperties}>
           <HcHead icon={<IcBell />} title="Coming up" sub={dues.length ? `${dues.length} due soon` : 'All clear'}
-            link="All reminders" onLink={() => go('reminders')} count={dues.length || undefined} />
+            link="All reminders" onLink={() => go('reminders')} count={dues.length || undefined} masked={hideDue} onMask={toggleDue} />
+          {hideDue && <HcVeil title="Coming up" onShow={toggleDue} />}
           {dues.length > 0
-            ? dues.slice(0, 6).map((d) => <DueRow key={d.module + d.kind + d.id} d={d} onPay={payDue} onOpen={() => go(d.module)} />)
+            ? dues.slice(0, 8).map((d) => <DueRow key={d.module + d.kind + d.id} d={d} onPay={payDue} onOpen={() => go(d.module)} />)
             : <p className="hc-empty">Nothing due. Bills paid, tasks done.</p>}
         </section>
       </div>
@@ -195,23 +200,6 @@ export default function Dashboard() {
   )
 }
 
-/** A Home card's heading: a coloured icon, the title with a short line under
- *  it, an optional count, and the "open" link as a pill. The colour comes from
- *  the card's --hc. */
-function HcHead({ icon, title, sub, link, onLink, count }: {
-  icon: React.ReactNode; title: string; sub?: string; link: string; onLink: () => void; count?: number
-}) {
-  return (
-    <div className="hc-h">
-      <span className="hc-ic">{icon}</span>
-      <div className="hc-tt"><h2>{title}{count ? <em>{count}</em> : null}</h2>{sub && <span>{sub}</span>}</div>
-      <button className="hc-link" onClick={onLink}>{link}
-        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
-      </button>
-    </div>
-  )
-}
-
 /** The tap-to-tick strip of today's habits, on the home page. */
 function HabitsToday({ go }: { go: (k: string) => void }) {
   const [habits, setHabits] = useState<Habit[]>([])
@@ -261,12 +249,15 @@ const count = (n: number) => n.toLocaleString('en-IN')
 /** The newest documents, as compact rows. */
 function RecentFiles({ go }: { go: (k: string) => void }) {
   const [docs, setDocs] = useState<DocumentItem[]>([])
+  const [hide, toggle] = useMask('files')
   useEffect(() => {
     api<DocumentsData>('/api/documents').then((r) => setDocs(r.items.slice(0, 5))).catch(() => { })
   }, [])
   return (
-    <section className="hc" style={{ '--hc': '#16a34a' } as React.CSSProperties}>
-      <HcHead icon={<IcDoc />} title="Recent files" sub="Added or changed lately" link="Open Files" onLink={() => go('documents')} />
+    <section className={`hc${hide ? ' masked' : ''}`} style={{ '--hc': '#16a34a' } as React.CSSProperties}>
+      <HcHead icon={<IcDoc />} title="Recent files" sub="Added or changed lately" link="Open Files" onLink={() => go('documents')}
+        masked={hide} onMask={toggle} />
+      {hide && <HcVeil title="Recent files" onShow={toggle} />}
       {docs.length > 0
         ? docs.map((d) => (
             <button key={d.id} className="hf" onClick={() => go('documents')}>
