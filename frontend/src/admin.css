@@ -1,0 +1,191 @@
+/* Administration screens (adminKit.tsx). Same grammar as the Files/Media
+   banner: coloured band, icon tile, white search, count chips. Colours come
+   from the theme tokens so dark mode follows; tints use color-mix with a
+   plain fallback first. */
+
+.adm { display: flex; flex-direction: column; gap: 14px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.adm-mini-btn svg { width: 15px; height: 15px; vertical-align: -3px; }
+
+/* ------------------------------------------------------------- band */
+.adm-band { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-wrap: wrap; align-items: center;
+  gap: 12px 14px; padding: 16px 18px; border-radius: 16px; color: #fff; }
+.adm-band::before { content: ''; position: absolute; right: -40px; top: -80px; width: 190px; height: 190px; border-radius: 50%;
+  background: rgba(255, 255, 255, .1); z-index: -1; pointer-events: none; }
+.adm-band::after { content: ''; position: absolute; right: 180px; bottom: -100px; width: 170px; height: 170px; border-radius: 50%;
+  background: rgba(255, 255, 255, .07); z-index: -1; pointer-events: none; }
+.adm-band-ic { width: 38px; height: 38px; border-radius: 11px; background: rgba(255, 255, 255, .2); display: grid; place-items: center; flex: none; }
+.adm-band-ic svg { width: 20px; height: 20px; color: #fff; }
+.adm-band-t { min-width: 170px; display: flex; flex-direction: column; }
+.screen .adm-band h1 { margin: 0; font-size: 20px; line-height: 1.15; font-weight: 800; letter-spacing: -.02em; color: #fff; }
+.adm-band-t span { font-size: 12.5px; opacity: .92; }
+.adm-search { flex: 1 1 280px; min-width: 200px; display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px;
+  border-radius: 10px; background: #fff; color: #64748b; box-shadow: 0 6px 18px rgba(0, 0, 0, .12); }
+.adm-search svg { width: 17px; height: 17px; flex: none; }
+.adm-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font: inherit; font-size: 14px; color: #0f172a; }
+.adm-search:focus-within { box-shadow: 0 0 0 3px rgba(255, 255, 255, .55), 0 6px 18px rgba(0, 0, 0, .12); }
+.adm-search-x { border: 0; background: #f1f5f9; color: #475569; width: 24px; height: 24px; border-radius: 50%; cursor: pointer; font-size: 11px; }
+.adm-band-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.adm-btn { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 14px; border: 0; border-radius: 10px;
+  font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; white-space: nowrap; background: #fff; color: #0f172a; }
+.adm-btn:hover { filter: brightness(.97); }
+.adm-btn.glass { background: rgba(255, 255, 255, .18); color: #fff; }
+.adm-btn.glass:hover { background: rgba(255, 255, 255, .26); }
+.adm-pill { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: 999px; background: #fff;
+  font-size: 13px; font-weight: 700; color: #15803d; }
+.adm-pill.off { color: #b45309; }
+.adm-pill i { width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+
+/* ------------------------------------------------------------- chips */
+.adm-chips { --ac: #2549E0; display: flex; gap: 6px; flex-wrap: wrap; }
+.adm-chip { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 6px 0 12px; border: 0; border-radius: 999px;
+  cursor: pointer; font: inherit; font-size: 13px; font-weight: 700; white-space: nowrap;
+  background: #eef2f7; background: color-mix(in srgb, var(--ac) 12%, var(--card)); color: var(--ink-soft); }
+.adm-chip:hover { background: color-mix(in srgb, var(--ac) 18%, var(--card)); }
+.adm-chip.on { background: var(--ac); color: #fff; }
+.adm-chip-n { min-width: 22px; text-align: center; padding: 1px 7px; border-radius: 999px; font-size: 12px; background: var(--card); color: var(--ink-soft); }
+.adm-chip.on .adm-chip-n { background: rgba(255, 255, 255, .25); color: #fff; }
+.adm-chip:not(:has(.adm-chip-n)) { padding-right: 12px; }
+
+/* ------------------------------------------------------------- cards */
+.adm-card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; min-width: 0; }
+.adm-card > h2, .adm-h2 { margin: 0 0 10px; font-size: 15px; font-weight: 800; color: var(--ink); }
+.adm-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+.adm-card-head h2 { margin: 0; font-size: 15px; font-weight: 800; }
+.adm-hint { font-size: 12.5px; color: var(--ink-faint); margin: 2px 0 0; }
+.adm-row { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.adm-main { flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.adm-side { flex: 1 1 300px; min-width: 0; }
+.adm-link { border: 0; background: none; padding: 0; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; color: var(--ac, var(--brand)); white-space: nowrap; }
+
+/* ------------------------------------------------- overview: attention */
+.adm-attn { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.adm-att { --tc: #ea580c; display: flex; align-items: center; gap: 12px; background: var(--card); border-radius: 14px; padding: 13px 15px;
+  border: 1px solid color-mix(in srgb, var(--tc) 35%, var(--line)); text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
+.adm-att:hover { box-shadow: 0 10px 24px -16px var(--tc); }
+.adm-att-ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: none;
+  background: color-mix(in srgb, var(--tc) 12%, var(--card)); color: var(--tc); }
+.adm-att-ic svg { width: 20px; height: 20px; }
+.adm-att-t { flex: 1; min-width: 0; }
+.adm-att-t b { display: block; font-size: 14.5px; }
+.adm-att-t span { display: block; font-size: 12.5px; color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.adm-att-go { font-size: 13px; font-weight: 700; color: var(--tc); white-space: nowrap; }
+
+/* ------------------------------------------------- overview: numbers */
+.adm-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.adm-kpi { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 13px 15px; text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
+.adm-kpi:hover, .adm-kpi.on { border-color: var(--kc); box-shadow: 0 0 0 1px var(--kc) inset; }
+.adm-kpi small { display: block; font-size: 12px; font-weight: 600; color: var(--ink-faint); }
+.adm-kpi b { display: block; font-size: 28px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; color: var(--kc); font-variant-numeric: tabular-nums; }
+.adm-kpi span { display: block; font-size: 12px; color: var(--ink-faint); }
+
+/* ------------------------------------------------- overview: tiles */
+.adm-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.adm-tile { display: flex; flex-direction: column; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+  padding: 15px; text-align: left; font: inherit; color: var(--ink); cursor: pointer; transition: transform .18s, box-shadow .18s, border-color .18s; }
+.adm-tile:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--tc) 45%, var(--line)); box-shadow: 0 12px 24px -16px var(--tc); }
+.adm-tile-ic { width: 38px; height: 38px; border-radius: 11px; background: var(--tc); display: grid; place-items: center; }
+.adm-tile-ic svg { width: 19px; height: 19px; color: #fff; }
+.adm-tile b { font-size: 14.5px; display: flex; align-items: center; gap: 8px; }
+.adm-tile span { font-size: 12.5px; line-height: 1.4; color: var(--ink-faint); }
+.adm-badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: #ffedd5; color: #c2410c; }
+
+/* ------------------------------------------------- feed (today / log) */
+.adm-feed { display: flex; flex-direction: column; }
+.adm-feed-i { display: flex; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.adm-feed-i:last-child { border-bottom: 0; }
+.adm-feed-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; flex: none; }
+.adm-feed-i b { display: block; font-size: 13.5px; font-weight: 600; }
+.adm-feed-i small { display: block; font-size: 12px; color: var(--ink-faint); }
+.adm-feed-ok { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex: none; margin-top: 1px; font-size: 11px; font-weight: 800; }
+
+/* ------------------------------------------------- users table */
+.adm-table-wrap { overflow-x: auto; }
+.adm-table { width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 640px; }
+.adm-table th { text-align: left; padding: 10px 12px; font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--ink-faint); background: color-mix(in srgb, var(--ink) 3%, var(--card)); }
+.adm-table td { padding: 11px 12px; border-top: 1px solid var(--line); vertical-align: middle; }
+.adm-table th:first-child, .adm-table td:first-child { padding-left: 16px; }
+.adm-table tr.sel td { background: color-mix(in srgb, #7c3aed 7%, var(--card)); }
+.adm-table tbody tr:hover td { background: color-mix(in srgb, var(--ink) 3%, var(--card)); }
+.adm-person { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.adm-avatar { width: 34px; height: 34px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 13px; display: grid; place-items: center; flex: none; }
+.adm-person b { font-weight: 700; }
+.adm-person small { display: block; font-size: 12.5px; color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.adm-tag { display: inline-block; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; white-space: nowrap;
+  background: color-mix(in srgb, var(--tg, #64748b) 14%, var(--card)); color: var(--tg, #475569); }
+.adm-status { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--tg, #15803d); white-space: nowrap; }
+.adm-status i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.adm-mini-btn { height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--ac, #7c3aed) 30%, var(--line));
+  background: var(--card); color: var(--ac, #7c3aed); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.adm-mini-btn:hover { background: color-mix(in srgb, var(--ac, #7c3aed) 8%, var(--card)); }
+.adm-mini-btn.danger { --ac: #dc2626; }
+
+/* ------------------------------------------------- support inbox */
+.adm-inbox { display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch; }
+.adm-tlist { flex: 1 1 300px; min-width: 0; max-height: 72vh; overflow-y: auto; padding: 0; }
+.adm-ti { display: block; width: 100%; text-align: left; font: inherit; color: var(--ink); background: var(--card); border: 0;
+  border-left: 4px solid transparent; border-bottom: 1px solid var(--line); padding: 13px 15px; cursor: pointer; }
+.adm-ti:hover { background: color-mix(in srgb, #db2777 4%, var(--card)); }
+.adm-ti.on { border-left-color: #db2777; background: color-mix(in srgb, #db2777 8%, var(--card)); }
+.adm-ti-top { display: flex; justify-content: space-between; gap: 8px; }
+.adm-ti-top b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adm-ti-top small { font-size: 12px; color: var(--ink-faint); white-space: nowrap; }
+.adm-ti-who { font-size: 12.5px; color: var(--ink-faint); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adm-ti-tags { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.adm-convo { flex: 999 1 460px; min-width: 0; padding: 0; display: flex; flex-direction: column; }
+.adm-convo-h { padding: 15px 18px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.adm-convo-h > div { flex: 1; min-width: 220px; }
+.adm-convo-h h2 { margin: 0; font-size: 17px; font-weight: 800; }
+.adm-convo-h small { font-size: 12.5px; color: var(--ink-faint); }
+.adm-msgs { flex: 1; padding: 18px; display: flex; flex-direction: column; gap: 12px; background: color-mix(in srgb, var(--ink) 2%, var(--card)); min-height: 200px; }
+.adm-msg { display: flex; gap: 10px; max-width: 82%; }
+.adm-msg.me { align-self: flex-end; flex-direction: row-reverse; }
+.adm-bub { background: var(--card); border: 1px solid var(--line); border-radius: 4px 14px 14px 14px; padding: 10px 14px; min-width: 0; }
+.adm-msg.me .adm-bub { border-radius: 14px 4px 14px 14px; background: color-mix(in srgb, #db2777 9%, var(--card)); border-color: color-mix(in srgb, #db2777 25%, var(--line)); }
+.adm-bub small { display: block; font-size: 12px; color: var(--ink-faint); margin-bottom: 3px; }
+.adm-bub p { margin: 0; font-size: 14px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+.adm-compose { padding: 14px 18px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+.adm-compose label { font-size: 12.5px; font-weight: 700; color: var(--ink-soft); }
+.adm-compose textarea { min-height: 90px; border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; font: inherit; font-size: 14px;
+  resize: vertical; background: var(--card); color: var(--ink); }
+.adm-compose textarea:focus { outline: none; border-color: #db2777; }
+.adm-compose-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.adm-compose-foot small { font-size: 12px; color: var(--ink-faint); }
+.adm-solid { height: 38px; padding: 0 18px; border: 0; border-radius: 10px; background: var(--ac, #2549E0); color: #fff; font: inherit;
+  font-size: 14px; font-weight: 700; cursor: pointer; }
+.adm-solid:disabled { opacity: .55; cursor: default; }
+.adm-outline { height: 38px; padding: 0 16px; border-radius: 10px; border: 1.5px solid color-mix(in srgb, var(--ac, #2549E0) 35%, var(--line));
+  background: var(--card); color: var(--ac, #2549E0); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.adm-empty { padding: 40px 20px; text-align: center; color: var(--ink-faint); font-size: 14px; }
+
+/* ------------------------------------------------- email settings */
+.adm-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.adm-f { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; font-weight: 700; color: var(--ink-soft); }
+.adm-f input, .adm-f select { height: 38px; border: 1.5px solid var(--line); border-radius: 10px; padding: 0 12px; font: inherit; font-size: 14px;
+  font-weight: 500; color: var(--ink); background: var(--card); min-width: 0; }
+.adm-f input:focus, .adm-f select:focus { outline: none; border-color: var(--ac, #0284c7); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ac, #0284c7) 18%, transparent); }
+.adm-f em { font-style: normal; font-weight: 500; font-size: 12px; color: var(--ink-faint); }
+.adm-seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.adm-seg button { height: 34px; padding: 0 14px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--card); color: var(--ink-soft);
+  font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.adm-seg button.on { border: 2px solid var(--ac, #0284c7); background: color-mix(in srgb, var(--ac, #0284c7) 9%, var(--card)); color: var(--ac, #0284c7); }
+.adm-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; cursor: pointer; }
+.adm-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 40px; border: 1.5px solid var(--line); border-radius: 10px;
+  padding: 4px 8px; background: var(--card); }
+.adm-tags:focus-within { border-color: var(--ac, #0284c7); }
+.adm-tags input { flex: 1; min-width: 140px; border: 0; outline: none; font: inherit; font-size: 14px; background: transparent; color: var(--ink); height: 30px; }
+.adm-tagchip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; border-radius: 999px; padding: 4px 5px 4px 10px;
+  background: color-mix(in srgb, var(--ac, #0284c7) 13%, var(--card)); color: var(--ink); max-width: 100%; overflow: hidden; }
+.adm-tagchip button { width: 18px; height: 18px; border: 0; border-radius: 50%; cursor: pointer; font-size: 10px; flex: none;
+  background: color-mix(in srgb, var(--ac, #0284c7) 25%, var(--card)); color: var(--ink); }
+.adm-label { font-size: 12.5px; font-weight: 700; color: var(--ink-soft); display: block; margin-bottom: 6px; }
+.adm-label em { font-style: normal; font-weight: 500; color: var(--ink-faint); }
+.adm-details summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--ac, #0284c7); }
+
+@media (max-width: 600px) {
+  .adm-band { padding: 14px; border-radius: 14px; }
+  .adm-band-acts { margin-left: 0; width: 100%; }
+  .adm-band-acts .adm-btn { flex: 1 1 auto; justify-content: center; }
+  .adm-msg { max-width: 100%; }
+}

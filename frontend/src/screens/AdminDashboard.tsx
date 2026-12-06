@@ -9,6 +9,9 @@ import { useToast } from '../toast'
 import { useNav } from '../nav'
 import { useAuth } from '../auth'
 import type { Licence, LicenceList, ActivityRow, ActivitySummary } from '../types'
+import { ADM, AdmIc, AdminBand } from '../adminKit'
+
+interface MailState { enabled: boolean; from_addr: string; alert_to?: string; lastSent: string | null; lastFailed: boolean }
 
 interface Req { id: number; name: string; email: string; message: string | null; platform: string | null; status: string; created_at: string | null }
 interface Usr { id: number; name: string; email: string; role: string; status: string }
@@ -72,8 +75,18 @@ export default function AdminDashboard() {
   const [ticketsOpen, setTicketsOpen] = useState<number | null>(null)
   const [drill, setDrill] = useState<Drill>('customers')
   const [busy, setBusy] = useState(0)
+  const [mail, setMail] = useState<MailState | null>(null)
 
   const load = useCallback(async () => {
+    // Mail status is a nice-to-have on this screen: fetched on the side so a
+    // missing route (a copy that is not the publisher) never blocks the rest.
+    Promise.all([
+      api<{ enabled: boolean; from_addr: string; alert_to?: string }>('/api/admin/mail'),
+      api<{ items: { status: string; sent_at: string | null; at: string }[] }>('/api/admin/mail/log').catch(() => ({ items: [] })),
+    ]).then(([m, lg]) => {
+      const last = lg.items.find((i) => i.status !== 'queued')
+      setMail({ ...m, lastSent: last ? (last.sent_at || last.at) : null, lastFailed: last?.status === 'failed' })
+    }).catch(() => setMail(null))
     try {
       const [l, r, u, sm, ac, rl, st, tk] = await Promise.all([
         api<LicenceList>('/api/licences'),
@@ -139,48 +152,110 @@ export default function AdminDashboard() {
     { n: pending.length, l: 'Requests waiting', t: 'var(--c-reminders)', d: 'requests' },
     { n: users.length, l: 'User accounts', t: 'var(--ink-soft)', d: 'users' },
   ]
-  const quick: { ic: string; l: string; go: () => void }[] = [
-    { ic: '🎫', l: 'Issue a licence', go: () => go('licences') },
-    { ic: '📣', l: 'Broadcast', go: () => go('licences') },
-    { ic: '⬆️', l: 'Release a version', go: () => go('licences') },
-    { ic: '👤', l: 'Add a user', go: () => go('admin') },
-    { ic: '📥', l: 'Review requests', go: () => setDrill('requests') },
-    { ic: '💬', l: ticketsOpen ? `Support (${ticketsOpen})` : 'Support', go: () => go('tickets') },
-    { ic: '✉️', l: 'Email / SMTP', go: () => go('mail') },
-    { ic: '🗂️', l: 'Masters', go: () => go('masters') },
-    { ic: '🕓', l: 'Activity log', go: () => go('activity') },
+  // Scroll the analytics half into view (the drill-down table lives there).
+  const toAnalytics = (d?: Drill) => {
+    if (d) setDrill(d)
+    requestAnimationFrame(() => document.getElementById('adm-analytics')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
+  const tiles: { k: keyof typeof AdmIc; c: string; l: string; d: string; badge?: string; go: () => void }[] = [
+    { k: 'users', c: ADM.users, l: 'Users & access', d: 'Who can sign in, and what each person can open', go: () => go('admin') },
+    { k: 'licences', c: ADM.licences, l: 'Licences', d: 'Issue keys, approve requests, renew and withdraw', badge: pending.length ? `${pending.length} new` : undefined, go: () => go('licences') },
+    { k: 'support', c: ADM.support, l: 'Support', d: 'Read website messages and reply by email', badge: ticketsOpen ? `${ticketsOpen} open` : undefined, go: () => go('tickets') },
+    { k: 'mail', c: ADM.mail, l: 'Email / SMTP', d: 'The mail account, and who gets alerts', go: () => go('mail') },
+    { k: 'broadcast', c: ADM.broadcast, l: 'Broadcast', d: 'Send a notice to every customer', go: () => go('licences') },
+    { k: 'release', c: ADM.release, l: 'Release a version', d: 'Upload an update for computers and phones', go: () => go('licences') },
+    { k: 'lists', c: ADM.lists, l: 'Lists', d: 'Categories, banks and other dropdown choices', go: () => go('masters') },
+    { k: 'activity', c: ADM.activity, l: 'Activity', d: 'Everything added, changed or deleted', go: () => go('activity') },
+    { k: 'chart', c: '#2563EB', l: 'Analytics', d: 'Licences by state, platform and version', go: () => toAnalytics() },
   ]
+  const hour = new Date().getHours()
+  const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
+  const todo = (pending.length ? 1 : 0) + (ticketsOpen ? 1 : 0) + (renewals.length ? 1 : 0) + (mail && (!mail.enabled || mail.lastFailed) ? 1 : 0)
+  const mailOk = !!mail && mail.enabled && !mail.lastFailed
   const visitBars = (site?.days || []).slice(-10).map((d, i) => ({ label: d.day.slice(5), value: d.visits, color: PALETTE[i % PALETTE.length] }))
 
   const licRows = drill === 'active' ? active : drill === 'renewals' ? renewals : drill === 'lapsed' ? lapsed : lic
   const Pill = ({ st }: { st: string }) => <span className="tag" style={{ color: STATE_COLOR[st], borderColor: STATE_COLOR[st] }}>{STATE_LABEL[st] || st}</span>
 
   return (
-    <div className="screen">
-      <div className="dash-head">
-        <div>
-          <h1 className="dash-title">Admin console</h1>
-          <p className="dash-sub">Welcome back{user?.name ? `, ${user.name}` : ''} — click any figure to drill in and act.</p>
-        </div>
-        <button className="btn ghost sm" onClick={() => go('licences')}>Manage licences →</button>
+    <div className="screen adm">
+      <AdminBand color={ADM.overview} icon={AdmIc.overview} title="Admin console"
+        sub={`${greet}${user?.name ? `, ${user.name}` : ''}. ${todo === 0 ? 'Nothing needs you right now.' : todo === 1 ? 'One thing needs you.' : `${todo} things need you.`}`}>
+        <button className="adm-btn" style={{ color: ADM.overview }} onClick={() => go('licences')}>+ Issue a licence</button>
+      </AdminBand>
+
+      {/* Needs attention: only what actually needs acting on, each one click away. */}
+      <section className="adm-attn" aria-label="Needs attention">
+        {pending.length > 0 && (
+          <button className="adm-att" style={{ ['--tc' as string]: '#EA580C' }} onClick={() => go('licences')}>
+            <span className="adm-att-ic">{AdmIc.licences}</span>
+            <span className="adm-att-t"><b>{pending.length} licence request{pending.length === 1 ? '' : 's'} waiting</b><span>Asked for from the website</span></span>
+            <span className="adm-att-go">Review →</span>
+          </button>
+        )}
+        {!!ticketsOpen && (
+          <button className="adm-att" style={{ ['--tc' as string]: ADM.support }} onClick={() => go('tickets')}>
+            <span className="adm-att-ic">{AdmIc.support}</span>
+            <span className="adm-att-t"><b>{ticketsOpen} support ticket{ticketsOpen === 1 ? '' : 's'} open</b><span>Replies go to the customer by email</span></span>
+            <span className="adm-att-go">Open inbox →</span>
+          </button>
+        )}
+        {renewals.length > 0 && (
+          <button className="adm-att" style={{ ['--tc' as string]: '#D97706' }} onClick={() => toAnalytics('renewals')}>
+            <span className="adm-att-ic">{AdmIc.activity}</span>
+            <span className="adm-att-t"><b>{renewals.length} licence{renewals.length === 1 ? '' : 's'} renewing within 30 days</b><span>Extend them before they lapse</span></span>
+            <span className="adm-att-go">See them →</span>
+          </button>
+        )}
+        {mail && (
+          <button className="adm-att" style={{ ['--tc' as string]: mailOk ? '#16A34A' : '#DC2626' }} onClick={() => go('mail')}>
+            <span className="adm-att-ic">{mailOk ? AdmIc.check : AdmIc.mail}</span>
+            <span className="adm-att-t">
+              <b>{!mail.enabled ? 'Email is switched off' : mail.lastFailed ? 'The last email failed' : 'Email alerts working'}</b>
+              <span>{mail.enabled ? `${mail.lastSent ? `Last sent ${mail.lastSent} · ` : ''}to ${mail.alert_to || mail.from_addr}` : 'Alerts and licence keys are not being sent'}</span>
+            </span>
+            <span className="adm-att-go">Settings →</span>
+          </button>
+        )}
+      </section>
+
+      <section className="adm-kpis" aria-label="Key numbers">
+        {kpis.map((k) => (
+          <button className={`adm-kpi${drill === k.d ? ' on' : ''}`} key={k.l} style={{ ['--kc' as string]: k.t }} onClick={() => toAnalytics(k.d)}>
+            <small>{k.l}</small><b>{k.n}</b>
+          </button>
+        ))}
+      </section>
+
+      <div className="adm-row">
+        <section className="adm-main" aria-label="Manage">
+          <div className="adm-tiles">
+            {tiles.map((t) => (
+              <button key={t.l} className="adm-tile" style={{ ['--tc' as string]: t.c }} onClick={t.go}>
+                <span className="adm-tile-ic">{AdmIc[t.k]}</span>
+                <b>{t.l}{t.badge && <span className="adm-badge">{t.badge}</span>}</b>
+                <span>{t.d}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+        <section className="adm-side adm-card" aria-label="Recent activity" style={{ ['--ac' as string]: ADM.activity }}>
+          <div className="adm-card-head"><h2>Latest activity</h2><button className="adm-link" onClick={() => go('activity')}>All activity</button></div>
+          {recent.length === 0 ? <p className="adm-hint">Nothing recorded yet.</p> : (
+            <div className="adm-feed">
+              {recent.slice(0, 6).map((a) => (
+                <div className="adm-feed-i" key={a.id}>
+                  <span className="adm-feed-dot" style={{ background: TONE[a.tone] || 'var(--ink-faint)' }} />
+                  <div style={{ minWidth: 0 }}><b>{a.verb} {a.entity_label}{a.label ? ` · ${a.label}` : ''}</b><small>{a.by} · {fmtDateTime(a.at) || a.at}</small></div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       </div>
 
+      <h2 id="adm-analytics" className="adm-h2" style={{ marginTop: 8, scrollMarginTop: 80 }}>Analytics</h2>
       <div className="admin-dash">
-        <div className="kpi-grid">
-          {kpis.map((k) => (
-            <button className={`kpi click${drill === k.d ? ' on' : ''}`} key={k.l} onClick={() => setDrill(k.d)}>
-              <span className="kpi-n" style={{ color: k.t }}>{k.n}</span><span className="kpi-l">{k.l}</span>
-            </button>
-          ))}
-        </div>
-
-        <div className="qa-grid">
-          {quick.map((q) => (
-            <button className="qa" key={q.l} onClick={q.go}>
-              <span className="qa-ic">{q.ic}</span><span className="qa-l">{q.l}</span>
-            </button>
-          ))}
-        </div>
 
         <div className="dash-cards">
           <section className="dash-card"><h3 className="dash-card-h">Licences by state</h3>
@@ -227,24 +302,6 @@ export default function AdminDashboard() {
             <div className="rep-stat"><span>Total received</span><b>{reqs.length}</b></div>
             <button className="btn ghost sm" style={{ marginTop: 12 }} onClick={() => setDrill('requests')}>Review requests →</button></section>
         </div>
-
-        <section className="dash-card">
-          <h3 className="dash-card-h">Recent activity</h3>
-          {recent.length === 0 ? <p className="dash-empty">Nothing recorded yet.</p> : (
-            <div className="act-list">
-              {recent.map((a) => (
-                <div className="act-item" key={a.id}>
-                  <span className="act-dot" style={{ background: TONE[a.tone] || 'var(--ink-faint)' }} />
-                  <div className="act-main">
-                    <div className="act-title">{a.verb} {a.entity_label}{a.label ? ` · ${a.label}` : ''}</div>
-                    <div className="act-meta">{a.by} · {a.at}{a.security ? ' · security' : ''}</div>
-                  </div>
-                </div>
-              ))}
-              <button className="btn ghost sm" style={{ marginTop: 12 }} onClick={() => go('activity')}>Full activity log →</button>
-            </div>
-          )}
-        </section>
 
         {/* Drill-down: driven by whichever KPI is selected. */}
         <section className="dash-card">

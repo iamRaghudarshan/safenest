@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useNav } from '../nav'
 import { useToast } from '../toast'
-import { TopBar, Spinner, Empty, Sheet, Field, Dropdown, ActionIcon, ActIc } from '../ui'
+import { Spinner, Empty, Sheet, Field, Dropdown, ActionIcon, ActIc } from '../ui'
+import { ADM, AdmIc, AdminBand } from '../adminKit'
 import type { MasterItem, MasterTypeMeta } from '../types'
 
 const EMOJI_SUGGEST = ['🪪', '💳', '🛡️', '🚗', '🏠', '🏥', '🎓', '📄', '✈️', '🏦', '🧾', '🔑', '📁', '⭐', '🩺', '📜']
@@ -57,18 +58,18 @@ export default function Masters() {
     setItems((xs) => xs?.filter((x) => x.id !== m.id) ?? null); toast('Removed')
   }
 
-  const headerRight = type
-    ? <button className="btn sm" onClick={() => setAddOpen(true)}>＋ Add item</button>
-    : undefined
-
   return (
-    <div className="screen">
-      <TopBar title="Manage lists" sub="Categories, banks & more" onBack={canBack ? back : undefined} right={headerRight} />
+    <div className="screen adm" style={{ ['--ac' as string]: ADM.lists }}>
+      {canBack && <button className="adm-link" style={{ alignSelf: 'flex-start' }} onClick={back}>‹ Back</button>}
+      <AdminBand color={ADM.lists} icon={AdmIc.lists} title="Lists"
+        sub={type ? `${type.label}${items ? ` · ${items.length} entr${items.length === 1 ? 'y' : 'ies'}` : ''}` : 'Categories, banks and the other choices in dropdowns'}>
+        {type && <button className="adm-btn" style={{ color: '#A16207' }} onClick={() => setAddOpen(true)}>+ Add an entry</button>}
+      </AdminBand>
 
       {!types ? <Spinner /> : (
         <>
           <div className="pg-bar">
-            <Dropdown tone="#2563eb" align="left" active
+            <Dropdown tone={ADM.lists} align="left" active
               label={type ? `${type.icon ? type.icon + ' ' : ''}${type.label}` : 'Choose a list'}>
               {(close) => <>{types.map((t) => (
                 <button key={t.type} className={`dd-item${type?.type === t.type ? ' on' : ''}`} onClick={() => { setType(t); close() }}>

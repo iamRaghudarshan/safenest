@@ -7,7 +7,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import { useNav } from '../nav'
-import { TopBar, Spinner, Empty, Dropdown } from '../ui'
+import { Spinner, Empty, Dropdown } from '../ui'
+import { ADM, AdmIc, AdminBand } from '../adminKit'
 import { PullToRefresh } from '../PullToRefresh'
 import { fmtDate, fmtDateTime, fmtTime, istDayISO, todayISO } from '../format'
 import type { ActivityRow, ActivitySummary } from '../types'
@@ -120,9 +121,11 @@ export default function Activity() {
   }
 
   return (
-    <div className="screen">
-      <TopBar title="Activity" onBack={canBack ? back : undefined}
-        sub={total ? `${total.toLocaleString()} record${total === 1 ? '' : 's'}` : undefined} />
+    <div className="screen adm" style={{ ['--ac' as string]: ADM.activity }}>
+      {canBack && <button className="adm-link" style={{ alignSelf: 'flex-start' }} onClick={back}>‹ Back</button>}
+      <AdminBand color={ADM.activity} icon={AdmIc.activity} title="Activity"
+        sub={total ? `${total.toLocaleString()} record${total === 1 ? '' : 's'} of what was added, changed or deleted` : 'What was added, changed or deleted'}
+        search={focus ? undefined : { value: typed, onChange: setTyped, placeholder: 'Search the log', label: 'Search activity' }} />
 
       {/* Focused on one record: the counters and tabs describe the whole log, so
           they'd be misleading here. A chip says what's being shown and undoes it. */}
@@ -174,13 +177,6 @@ export default function Activity() {
               </>}
             </Dropdown>
           )}
-          </div>
-
-          <div className="searchbar">
-            <span className="searchbar-ic" aria-hidden="true">🔍</span>
-            <input value={typed} onChange={(e) => setTyped(e.target.value)} type="search"
-              autoComplete="off" placeholder="Search the log" aria-label="Search activity" />
-            {!!typed && <button className="searchbar-x" onClick={() => setTyped('')} aria-label="Clear search">✕</button>}
           </div>
         </>
       )}

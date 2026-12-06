@@ -8,7 +8,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { fmtDateTime } from '../format'
 import { api, errorMessage } from '../api'
 import { useToast } from '../toast'
-import { TopBar, Sheet, Field } from '../ui'
+import { Sheet, Field } from '../ui'
+import { ADM, AdmIc, AdminBand } from '../adminKit'
 import { SettingsGroup, SettingsRow, SettingsBlock } from '../settings'
 import type { BroadcastItem, Licence, LicenceList, LicenceState } from '../types'
 import { appName } from '../branding'
@@ -92,8 +93,13 @@ export default function Licences() {
     && (l.state === 'expired' || (l.days_left != null && l.days_left <= 30)))
 
   return (
-    <div className="screen">
-      <TopBar title="Licences" />
+    <div className="screen adm" style={{ ['--ac' as string]: ADM.licences }}>
+      <AdminBand color={ADM.licences} icon={AdmIc.licences} title="Licences"
+        sub={data ? `${data.licences.length} issued${pending.length ? ` · ${pending.length} request${pending.length === 1 ? '' : 's'} waiting` : ''}${dueSoon.length ? ` · ${dueSoon.length} due for renewal` : ''}` : 'Loading…'}>
+        <button className="adm-btn" style={{ color: ADM.licences }} onClick={() => setNewOpen(true)}>+ Issue a licence</button>
+        <button className="adm-btn glass" onClick={() => setNews(true)}>Broadcast</button>
+        <button className="adm-btn glass" onClick={() => setRel(true)}>Release</button>
+      </AdminBand>
 
       {data && <LicStats licences={data.licences} pending={pending.length} />}
 

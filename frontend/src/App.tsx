@@ -145,11 +145,11 @@ function Sidebar() {
         {group('Money', MONEY.filter((k) => can(k)).map((k) => Item(k, MODULES[k].label, MODULES[k].Icon, MODULES[k].color)))}
         {group('Day to day', DAILY.filter((k) => can(k)).map((k) => Item(k, MODULES[k].label, MODULES[k].Icon, MODULES[k].color)))}
         {user?.can_admin && group('Administration', [
-          Item('analytics', 'Analytics', IcTrend, '#2563EB'),
-          Item('admin', 'Users & Admin', IcShield, '#7C3AED'),
+          Item('analytics', 'Overview', IcTrend, '#2549E0'),
+          Item('admin', 'Users & access', IcShield, '#7C3AED'),
           Item('licences', 'Licences', IcLock, '#0D9488'),
           Item('tickets', 'Support', IcTicket, '#DB2777'),
-          Item('masters', 'Masters', IcDoc, '#CA8A04'),
+          Item('masters', 'Lists', IcDoc, '#CA8A04'),
           Item('mail', 'Email / SMTP', IcMail, '#0284C7'),
           Item('activity', 'Activity', IcCheck, '#16A34A'),
         ])}
@@ -358,11 +358,11 @@ function TopNav() {
       {group('Money', '#ea580c', mods(MONEY))}
       {group('Day to day', '#7c3aed', mods(DAILY))}
       {user?.can_admin && group('Administration', '#334155', [
-        { key: 'analytics', label: 'Analytics', Icon: IcTrend, color: '#2563EB' },
-        { key: 'admin', label: 'Users & Admin', Icon: IcShield, color: '#7C3AED' },
+        { key: 'analytics', label: 'Overview', Icon: IcTrend, color: '#2549E0' },
+        { key: 'admin', label: 'Users & access', Icon: IcShield, color: '#7C3AED' },
         { key: 'licences', label: 'Licences', Icon: IcLock, color: '#0D9488' },
         { key: 'tickets', label: 'Support', Icon: IcTicket, color: '#DB2777' },
-        { key: 'masters', label: 'Masters', Icon: IcDoc, color: '#CA8A04' },
+        { key: 'masters', label: 'Lists', Icon: IcDoc, color: '#CA8A04' },
         { key: 'mail', label: 'Email / SMTP', Icon: IcMail, color: '#0284C7' },
         { key: 'activity', label: 'Activity', Icon: IcCheck, color: '#16A34A' },
       ])}

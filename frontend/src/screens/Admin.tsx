@@ -1,18 +1,23 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
-import { useNav } from '../nav'
 import { useToast } from '../toast'
-import { TopBar, Sheet, Field, Segment, Spinner, ActIc, ActionIcon } from '../ui'
+import { useAuth } from '../auth'
+import { Sheet, Field, Segment, Spinner, ActIc } from '../ui'
 import { MODULES } from '../modules'
+import { ADM, AdmIc, AdminBand, AdmChips } from '../adminKit'
 import type { AdminUser, ModuleKey } from '../types'
+
+const AVATAR = ['#0EA5E9', '#14A04A', '#F06A1D', '#DD2A7B', '#0D9488', '#CA8A04']
 
 type Matrix = Record<string, { view: boolean; create: boolean; edit: boolean; delete: boolean }>
 
 const MIN_PASSWORD_LEN = 12 // must match backend security.MIN_PASSWORD_LEN
 
 export default function Admin() {
-  const { back } = useNav()
   const toast = useToast()
+  const { user: me } = useAuth()
+  const [q, setQ] = useState('')
+  const [tab, setTab] = useState<'all' | 'admins' | 'people' | 'suspended'>('all')
   const [users, setUsers] = useState<AdminUser[]>([])
   const [loading, setLoading] = useState(true)
   const [edit, setEdit] = useState<AdminUser | null | 'new'>(null)
@@ -41,29 +46,63 @@ export default function Admin() {
     } catch (e) { toast(e instanceof Error ? e.message : 'Failed') }
   }
 
+  const admins = users.filter((u) => u.role === 'admin').length
+  const suspended = users.filter((u) => u.status === 'suspended').length
+  const needle = q.trim().toLowerCase()
+  const shown = users.filter((u) =>
+    (tab === 'all' || (tab === 'admins' && u.role === 'admin') || (tab === 'people' && u.role !== 'admin') || (tab === 'suspended' && u.status === 'suspended'))
+    && (!needle || u.name.toLowerCase().includes(needle) || u.email.toLowerCase().includes(needle)))
+  const totalModules = Object.keys(MODULES).length
+
   return (
-    <div className="screen">
-      <TopBar title="Users" sub={`${users.length} accounts`} onBack={back}
-        right={<button className="btn sm" onClick={() => setEdit('new')}>＋ New user</button>} />
+    <div className="screen adm" style={{ ['--ac' as string]: ADM.users }}>
+      <AdminBand color={ADM.users} icon={AdmIc.users} title="Users & access"
+        sub={`${users.length} account${users.length === 1 ? '' : 's'}. Only people you add here can sign in.`}
+        search={{ value: q, onChange: setQ, placeholder: 'Search by name or email', label: 'Search users' }}>
+        <button className="adm-btn" style={{ color: ADM.users }} onClick={() => setEdit('new')}>+ Add a person</button>
+      </AdminBand>
+
+      <AdmChips color={ADM.users} label="Filter users" value={tab} onChange={setTab} items={[
+        { key: 'all', label: 'All', n: users.length },
+        { key: 'admins', label: 'Admins', n: admins },
+        { key: 'people', label: 'People', n: users.length - admins },
+        { key: 'suspended', label: 'Suspended', n: suspended },
+      ]} />
+
       {loading ? <Spinner /> : (
-        <div className="list">
-          {users.map((u) => (
-            <div key={u.id} className="card" style={{ padding: 14 }}>
-              <div className="rowitem">
-                <div className="avatar" style={{ background: u.role === 'admin' ? 'linear-gradient(135deg,#334155,#0f172a)' : undefined }}>{u.initials}</div>
-                <div className="main">
-                  <div className="t">{u.name} {u.status === 'suspended' && <span className="pill danger" style={{ marginLeft: 4 }}>Suspended</span>}</div>
-                  <div className="s">{u.email} · {u.role === 'admin' ? 'All access' : `${u.modules_granted} modules`}</div>
-                </div>
-              </div>
-              <div className="adm-acts">
-                <button className="bin-restore" onClick={() => setEdit(u)}>{ActIc.edit} Edit</button>
-                {u.role !== 'admin' && <button className="bin-restore" onClick={() => setPerms(u)}>{ActIc.eye} Permissions</button>}
-                <ActionIcon label={`Delete ${u.name}`} danger onClick={() => setConfirmDel(u)}>{ActIc.trash}</ActionIcon>
-              </div>
+        <section className="adm-card" style={{ padding: 0, overflow: 'hidden' }} aria-label="People">
+          {shown.length === 0 ? <div className="adm-empty">{needle ? `No one matches “${q}”.` : 'No one here.'}</div> : (
+            <div className="adm-table-wrap">
+              <table className="adm-table">
+                <thead><tr><th>Person</th><th>Role</th><th>Can open</th><th>Last sign-in</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
+                <tbody>
+                  {shown.map((u, i) => (
+                    <tr key={u.id}>
+                      <td><div className="adm-person">
+                        <span className="adm-avatar" style={{ background: u.role === 'admin' ? ADM.users : AVATAR[i % AVATAR.length] }}>{u.initials || '?'}</span>
+                        <div style={{ minWidth: 0 }}><b>{u.name}</b>{me?.id === u.id && <span style={{ fontSize: 11.5, fontWeight: 700, color: ADM.users }}> · you</span>}<small>{u.email}</small></div>
+                      </div></td>
+                      <td><span className="adm-tag" style={{ ['--tg' as string]: u.role === 'admin' ? ADM.users : '#475569' }}>{u.role === 'admin' ? 'Admin' : 'Person'}</span></td>
+                      <td style={{ color: 'var(--ink-soft)' }}>{u.role === 'admin' ? 'Everything' : `${u.modules_granted} of ${totalModules} sections`}</td>
+                      <td style={{ color: 'var(--ink-faint)', whiteSpace: 'nowrap' }}>{u.last_login || 'Never'}</td>
+                      <td>{u.status === 'suspended'
+                        ? <span className="adm-status" style={{ ['--tg' as string]: '#dc2626' }}><i />Suspended</span>
+                        : <span className="adm-status"><i />Active</span>}</td>
+                      <td><div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+                        <button className="adm-mini-btn" onClick={() => setEdit(u)}>Edit</button>
+                        {u.role !== 'admin' && <button className="adm-mini-btn" onClick={() => setPerms(u)}>Access</button>}
+                        {me?.id !== u.id && <button className="adm-mini-btn danger" aria-label={`Delete ${u.name}`} title="Delete" onClick={() => setConfirmDel(u)}>{ActIc.trash}</button>}
+                      </div></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          ))}
-        </div>
+          )}
+          <p className="adm-hint" style={{ padding: '12px 16px', margin: 0, borderTop: '1px solid var(--line)' }}>
+            Each person sees only their own records. Deleting someone erases their records and files for good, after you confirm.
+          </p>
+        </section>
       )}
       {edit && <UserForm initial={edit === 'new' ? null : edit} onSave={save} onClose={() => setEdit(null)} />}
       {perms && <PermSheet user={perms} onClose={() => setPerms(null)} onChange={load} />}
