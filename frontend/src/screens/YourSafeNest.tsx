@@ -118,7 +118,7 @@ function StorageCard({ sto, admin }: { sto: StorageReport | null | undefined; ad
   if (!sto) return <article className="ysn-card ysn-sto"><p className="ysn-none">Storage details are not available right now.</p></article>
   const use = (admin && sto.server) || sto.mine
   const db = admin ? sto.database || 0 : 0
-  const disk = admin ? sto.disk : null
+  const disk = sto.disk
   const appBytes = (use?.bytes || 0) + db
   const total = disk?.total || 0
   const free = disk?.free || 0
@@ -142,8 +142,8 @@ function StorageCard({ sto, admin }: { sto: StorageReport | null | undefined; ad
       <div className="ysn-sto-ring">
         <div className="ysn-ring big" style={{ background: ring }}>
           <div className="ysn-ring-in">
-            <strong>{total ? `${usedPct}%` : formatBytes(appBytes)}</strong>
-            <small>{total ? 'of disk used' : 'in SafeNest'}</small>
+            <strong>{total ? formatBytes(free) : formatBytes(appBytes)}</strong>
+            <small>{total ? `available · ${usedPct}% used` : 'in SafeNest'}</small>
           </div>
         </div>
         {health && <span className={`ysn-health ${health.c}`}>{health.t}</span>}
@@ -160,7 +160,7 @@ function StorageCard({ sto, admin }: { sto: StorageReport | null | undefined; ad
         })}
         {admin && db > 0 && <div className="ysn-row"><i style={{ background: '#c4b5fd' }} /><span className="n">Records</span><span className="m">database</span><b>{formatBytes(db)}</b></div>}
         {total > 0 && <div className="ysn-row"><i style={{ background: 'rgba(255,255,255,.6)' }} /><span className="n">Other on this drive</span><b>{formatBytes(other)}</b></div>}
-        {total > 0 && <div className="ysn-row"><i className="free" /><span className="n">Free</span><b className="ok">{formatBytes(free)}</b></div>}
+        {total > 0 && <div className="ysn-row"><i className="free" /><span className="n">Available</span><b className="ok">{formatBytes(free)}</b></div>}
         {room > 0 && <span className="ysn-note">Room for about {room.toLocaleString()} more photos at your usual size.</span>}
       </div>
     </article>

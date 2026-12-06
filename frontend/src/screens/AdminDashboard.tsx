@@ -178,7 +178,7 @@ export default function AdminDashboard() {
   const Pill = ({ st }: { st: string }) => <span className="tag" style={{ color: STATE_COLOR[st], borderColor: STATE_COLOR[st] }}>{STATE_LABEL[st] || st}</span>
 
   return (
-    <div className="screen adm">
+    <div className="screen adm" style={{ ['--ac' as string]: ADM.overview }}>
       <AdminBand color={ADM.overview} icon={AdmIc.overview} title="Admin console"
         sub={`${greet}${user?.name ? `, ${user.name}` : ''}. ${todo === 0 ? 'Nothing needs you right now.' : todo === 1 ? 'One thing needs you.' : `${todo} things need you.`}`}>
         <button className="adm-btn" style={{ color: ADM.overview }} onClick={() => go('licences')}>+ Issue a licence</button>

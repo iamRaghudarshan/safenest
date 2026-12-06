@@ -10,6 +10,12 @@ export const ADM = {
   mail: '#0284C7', lists: '#CA8A04', activity: '#16A34A', broadcast: '#EA580C', release: '#4F46E5',
 } as const
 
+/** Each band fades from its own colour into a partner hue, so no two read alike. */
+const PARTNER: Record<string, string> = {
+  [ADM.overview]: '#7C3AED', [ADM.users]: '#DB2777', [ADM.licences]: '#0EA5E9', [ADM.support]: '#F97316',
+  [ADM.mail]: '#6366F1', [ADM.lists]: '#EA580C', [ADM.activity]: '#0D9488', [ADM.broadcast]: '#E11D48', [ADM.release]: '#0EA5E9',
+}
+
 const S = { fill: 'none', stroke: 'currentColor', strokeWidth: 2.2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
 export const AdmIc = {
   overview: <svg viewBox="0 0 24 24" {...S} aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.5" /></svg>,
@@ -33,7 +39,8 @@ export function AdminBand({ color, icon, title, sub, search, children }: {
   children?: ReactNode
 }) {
   return (
-    <section className="adm-band" style={{ background: color }}>
+    <section className="adm-band"
+      style={{ background: `linear-gradient(120deg, ${color} 0%, ${color} 35%, ${PARTNER[color] || color} 100%)` }}>
       <span className="adm-band-ic">{icon}</span>
       <div className="adm-band-t">
         <h1>{title}</h1>

@@ -183,6 +183,75 @@
 .adm-label em { font-style: normal; font-weight: 500; color: var(--ink-faint); }
 .adm-details summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--ac, #0284c7); }
 
+/* ------------------------------------------------- colour layer
+   Every section carries its own colour: tinted tiles, coloured headings,
+   a different hue per analytics card and per stat. */
+.screen.adm { background: linear-gradient(180deg, color-mix(in srgb, var(--ac, #2549E0) 7%, transparent) 0, transparent 420px); }
+.adm-band { box-shadow: 0 14px 30px -18px var(--ac, #2549E0); }
+.adm-band-ic { background: rgba(255, 255, 255, .24); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35); }
+
+.adm-h2 { display: flex; align-items: center; gap: 8px; }
+.adm-h2::before, .adm-card-head h2::before { content: ''; width: 10px; height: 10px; border-radius: 3px; flex: none;
+  background: linear-gradient(135deg, var(--ac, #2549E0), color-mix(in srgb, var(--ac, #2549E0) 50%, #fff)); }
+.adm-card-head h2 { display: flex; align-items: center; gap: 8px; }
+.adm-card { box-shadow: 0 10px 26px -22px var(--ac, #2549E0); border-color: color-mix(in srgb, var(--ac, #2549E0) 18%, var(--line)); }
+
+.adm-kpi { background: linear-gradient(160deg, color-mix(in srgb, var(--kc) 16%, var(--card)) 0%, var(--card) 75%);
+  border-color: color-mix(in srgb, var(--kc) 30%, var(--line)); position: relative; overflow: hidden; }
+.adm-kpi::after { content: ''; position: absolute; right: -18px; top: -18px; width: 64px; height: 64px; border-radius: 50%;
+  background: color-mix(in srgb, var(--kc) 14%, transparent); }
+.adm-kpi small { color: color-mix(in srgb, var(--kc) 70%, var(--ink)); }
+
+.adm-att { background: linear-gradient(110deg, color-mix(in srgb, var(--tc) 11%, var(--card)), var(--card) 70%); }
+.adm-att-ic { background: var(--tc); color: #fff; box-shadow: 0 6px 14px -6px var(--tc); }
+
+.adm-tile { background: linear-gradient(165deg, color-mix(in srgb, var(--tc) 12%, var(--card)) 0%, var(--card) 70%);
+  border-color: color-mix(in srgb, var(--tc) 26%, var(--line)); }
+.adm-tile-ic { background: linear-gradient(135deg, var(--tc), color-mix(in srgb, var(--tc) 60%, #fff)); box-shadow: 0 8px 16px -8px var(--tc); }
+.adm-tile b { color: color-mix(in srgb, var(--tc) 75%, var(--ink)); }
+
+/* Overview analytics: one hue per card. */
+.adm .dash-card { --dc: #2549E0; border-color: color-mix(in srgb, var(--dc) 22%, var(--line));
+  background: linear-gradient(175deg, color-mix(in srgb, var(--dc) 9%, var(--card)) 0, var(--card) 140px); }
+.adm .dash-cards .dash-card:nth-child(1) { --dc: #7C3AED; }
+.adm .dash-cards .dash-card:nth-child(2) { --dc: #0D9488; }
+.adm .dash-cards .dash-card:nth-child(3) { --dc: #EA580C; }
+.adm .dash-cards:nth-of-type(2) .dash-card:nth-child(1) { --dc: #2549E0; }
+.adm .dash-cards:nth-of-type(2) .dash-card:nth-child(2) { --dc: #16A34A; }
+.adm .dash-cards:nth-of-type(2) .dash-card:nth-child(3) { --dc: #4F46E5; }
+.adm .dash-cards:nth-of-type(3) .dash-card:nth-child(1) { --dc: #0284C7; }
+.adm .dash-cards:nth-of-type(3) .dash-card:nth-child(2) { --dc: #DB2777; }
+.adm .dash-cards:nth-of-type(3) .dash-card:nth-child(3) { --dc: #CA8A04; }
+.adm .dash-card-h { display: flex; align-items: center; gap: 8px; color: color-mix(in srgb, var(--dc) 80%, var(--ink)); }
+.adm .dash-card-h::before { content: ''; width: 10px; height: 10px; border-radius: 3px; background: var(--dc); flex: none; }
+.adm .dash-card .rep-stat b { color: color-mix(in srgb, var(--dc) 85%, var(--ink)); }
+
+/* Activity: coloured counters, day headings and tone stripes. */
+.adm .act-stat { --sc: #16A34A; background: linear-gradient(160deg, color-mix(in srgb, var(--sc) 15%, var(--card)), var(--card));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sc) 28%, var(--line)); }
+.adm .act-stat:nth-child(2) { --sc: #2549E0; }
+.adm .act-stat:nth-child(3) { --sc: #DC2626; }
+.adm .act-stat:nth-child(4) { --sc: #7C3AED; }
+.adm .act-stat b { color: var(--sc); font-size: 20px; }
+.adm .act-stat span { color: color-mix(in srgb, var(--sc) 70%, var(--ink)); font-weight: 700; }
+.adm .section-title { color: var(--ac, #2549E0); display: flex; align-items: center; gap: 8px; }
+.adm .section-title::after { content: ''; flex: 1; height: 1px; background: color-mix(in srgb, var(--ac, #2549E0) 25%, transparent); }
+
+/* Licences: coloured counters and section labels. */
+.adm .lic-stat { --sc: #0D9488; background: linear-gradient(160deg, color-mix(in srgb, var(--sc) 15%, var(--card)), var(--card));
+  border-color: color-mix(in srgb, var(--sc) 30%, var(--line)); }
+.adm .lic-stat:nth-child(2) { --sc: #2549E0; }
+.adm .lic-stat:nth-child(3) { --sc: #EA580C; }
+.adm .lic-stat-n { color: var(--sc); }
+.adm .lic-list-h { color: var(--ac, #0D9488); }
+
+/* Tables and inbox pick up the screen colour. */
+.adm-table th { background: color-mix(in srgb, var(--ac, #2549E0) 10%, var(--card)); color: color-mix(in srgb, var(--ac, #2549E0) 80%, var(--ink)); }
+.adm-table tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--ac, #2549E0) 3%, var(--card)); }
+.adm-table tbody tr:hover td { background: color-mix(in srgb, var(--ac, #2549E0) 7%, var(--card)); }
+.adm-convo-h { background: linear-gradient(110deg, color-mix(in srgb, var(--ac, #DB2777) 10%, var(--card)), var(--card) 70%); }
+.adm-compose .adm-solid, .adm-solid { background: linear-gradient(120deg, var(--ac, #2549E0), color-mix(in srgb, var(--ac, #2549E0) 65%, #7C3AED)); }
+
 @media (max-width: 600px) {
   .adm-band { padding: 14px; border-radius: 14px; }
   .adm-band-acts { margin-left: 0; width: 100%; }

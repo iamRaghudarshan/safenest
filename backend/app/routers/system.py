@@ -90,16 +90,15 @@ def _database_bytes(db: Session) -> int:
 def storage_usage(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """How much room the app is taking on the computer that runs it.
 
-    Everyone sees their own total. Admins additionally see the whole server and
-    what's left on the drive — the number that decides whether the next batch of
-    photos will fit.
+    Everyone sees their own total and what's left on the drive — the number
+    that decides whether their next batch of photos will fit, so a household
+    member needs it as much as the admin. Only admins see everyone's usage.
     """
     mine = storage.usage_for(user.id)
-    out = {"mine": mine, "server": None, "database": None, "disk": None}
+    out = {"mine": mine, "server": None, "database": None, "disk": storage.disk_space()}
     if user.role == "admin":
         out["server"] = storage.usage_everyone()
         out["database"] = _database_bytes(db)
-        out["disk"] = storage.disk_space()
     return out
 
 
