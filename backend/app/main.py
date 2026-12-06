@@ -18,7 +18,7 @@ from .models import (Album, AlbumPhoto, AppHost, Branding, Broadcast, AutoImport
                      DocumentFolder, DocumentVersion, Master, MasterList, Note,
                      NoteItem, PhotoLabel, Notification, NotificationPref, PhotoVector, PushSubscription, SiteStat, SyncOp, Ticket, TicketMessage,
                      UserModule, User)
-from .routers import (activity, admin, auth, branding, autoimports, dashboard, devices, documents, habits, hosting, household, masters, briefing, cards, releases,
+from .routers import (activity, admin, auth, branding, autoimports, connect, dashboard, devices, documents, habits, hosting, household, masters, briefing, cards, releases,
                       expenses, gallery, licences, loans, mail, memories, notes, notifications, people, reminders,
                       track,
                       resources, search, sheets, mobile, storage, storefront, support, sync, system, todos, vault)
@@ -973,6 +973,9 @@ _CSP_HTTPS = _CSP + "; upgrade-insecure-requests"
 # expiry date to quote when renewing, and cannot install the replacement licence —
 # a dead end that generates a support call for every renewal.
 _LICENCE_OPEN = ("/api/health", "/api/auth/login", "/api/auth/me",
+                 # Proves this is the household's own computer before a phone on
+                 # home Wi-Fi sends it a token; reveals nothing, rate limited.
+                 "/api/connect/prove",
                  "/api/licence/status", "/api/licence/activate",
                  # The lapsed-licence screen still has to say the app's own name
                  # and show its icon, so reading the branding stays open. It is a
@@ -1359,6 +1362,7 @@ app.include_router(storage.router)   # /api/storage — recovery when the record
 app.include_router(releases.public)   # /api/licence/update, /download
 app.include_router(household.updater) # /api/update — the customer half
 app.include_router(mobile.router)     # /api/mobile/... — the phone's own updates
+app.include_router(connect.router)    # /api/connect/... — direct on home Wi-Fi
 # The storefront exists ONLY on the publisher — the box that holds the signing
 # key and issues licences. Registering it behind is_publisher means a customer
 # copy never even has these routes, on top of the admin+publisher gates inside.
