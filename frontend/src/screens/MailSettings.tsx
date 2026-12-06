@@ -9,9 +9,10 @@ import { TopBar, Field } from '../ui'
 interface Mail {
   enabled: boolean; host: string; port: number; username: string
   from_addr: string; from_name: string; security: string; has_password: boolean
+  alert_to: string; alert_cc: string; alert_bcc: string
 }
 
-interface LogItem { id: number; to: string; subject: string; kind: string; status: string; error: string | null; at: string; sent_at: string | null }
+interface LogItem { id: number; to: string; cc?: string; bcc?: string; subject: string; kind: string; status: string; error: string | null; at: string; sent_at: string | null }
 const MLOG_C: Record<string, string> = { sent: 'var(--ok)', queued: 'var(--warn)', failed: 'var(--danger)' }
 
 export default function MailSettings() {
@@ -58,7 +59,7 @@ export default function MailSettings() {
       <div style={{ maxWidth: 560, margin: '0 auto' }}>
         <label className="lic-check" style={{ marginBottom: 8 }}>
           <input type="checkbox" checked={f.enabled} onChange={(e) => set('enabled', e.target.checked)} />
-          <span>Send emails to customers (licence keys &amp; announcements)</span>
+          <span>Send email: alerts to you, licence keys and sign-in codes to people</span>
         </label>
 
         <Field label="SMTP host">
@@ -86,6 +87,29 @@ export default function MailSettings() {
         <div className="row2">
           <Field label="From name"><input className="input" value={f.from_name} onChange={(e) => set('from_name', e.target.value)} placeholder="SafeNest" /></Field>
           <Field label="From address"><input className="input" type="email" value={f.from_addr} onChange={(e) => set('from_addr', e.target.value)} placeholder="noreply@yourdomain.com" autoCapitalize="off" /></Field>
+        </div>
+
+        <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--line)' }}>
+          <b>Website alerts</b>
+          <p className="form-hint" style={{ marginTop: 4 }}>
+            Who is emailed when someone uses the website's contact form or asks for a licence.
+            Separate several addresses with commas.
+          </p>
+          <Field label="Send alerts to">
+            <input className="input" value={f.alert_to ?? ''} onChange={(e) => set('alert_to', e.target.value)}
+              placeholder={f.from_addr || 'you@example.com'} autoCapitalize="off" autoComplete="off" />
+          </Field>
+          <p className="form-hint" style={{ marginTop: -6 }}>
+            Left empty, alerts go to the From address{f.from_addr ? <> (<b>{f.from_addr}</b>)</> : null}.
+          </p>
+          <Field label="CC">
+            <input className="input" value={f.alert_cc ?? ''} onChange={(e) => set('alert_cc', e.target.value)}
+              placeholder="Copies, visible to everyone on the email" autoCapitalize="off" autoComplete="off" />
+          </Field>
+          <Field label="BCC">
+            <input className="input" value={f.alert_bcc ?? ''} onChange={(e) => set('alert_bcc', e.target.value)}
+              placeholder="Hidden copies, nobody sees these addresses" autoCapitalize="off" autoComplete="off" />
+          </Field>
         </div>
 
         <button className="btn block" disabled={busy === 'save'} onClick={save}>{busy === 'save' ? 'Saving…' : 'Save settings'}</button>
@@ -117,7 +141,7 @@ export default function MailSettings() {
                 <div className="mlog-main">
                   <div className="ellipsis"><b>{m.subject}</b></div>
                   <div className="mlog-sub ellipsis">
-                    {m.to} · {m.status}{m.sent_at ? ` · ${m.sent_at}` : ` · ${m.at}`}{m.error ? ` · ${m.error}` : ''}
+                    {m.to}{m.cc ? ` · cc ${m.cc}` : ''}{m.bcc ? ` · bcc ${m.bcc}` : ''} · {m.status}{m.sent_at ? ` · ${m.sent_at}` : ` · ${m.at}`}{m.error ? ` · ${m.error}` : ''}
                   </div>
                 </div>
               </div>

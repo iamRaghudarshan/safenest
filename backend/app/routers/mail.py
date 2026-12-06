@@ -27,7 +27,25 @@ def _row(m: MailSettings | None) -> dict:
         "security": (m.security if m else "tls") or "tls",
         # Never send the password back — only whether one is stored.
         "has_password": bool(m and m.password_enc),
+        # Website alerts: who gets them. Empty alert_to means the From address.
+        "alert_to": (getattr(m, "alert_to", None) if m else "") or "",
+        "alert_cc": (getattr(m, "alert_cc", None) if m else "") or "",
+        "alert_bcc": (getattr(m, "alert_bcc", None) if m else "") or "",
     }
+
+
+def _addresses(body: dict, key: str, label: str) -> str | None:
+    """Validate one comma-separated address field; None when left empty."""
+    try:
+        addrs = mailer.parse_addresses(body.get(key))
+    except ValueError as bad:
+        raise HTTPException(422, f"{label}: \"{str(bad)[:80]}\" is not an email address")
+    if len(addrs) > 10:
+        raise HTTPException(422, f"{label}: at most 10 addresses")
+    joined = ", ".join(addrs)
+    if len(joined) > 500:
+        raise HTTPException(422, f"{label}: too long")
+    return joined or None
 
 
 @router.get("")
@@ -54,6 +72,14 @@ def set_mail(request: Request, body: dict = Body(...),
     m.from_name = (body.get("from_name") or "").strip()[:120]
     m.security = body.get("security") if body.get("security") in ("tls", "ssl", "none") else "tls"
     m.enabled = 1 if body.get("enabled") else 0
+    # Only touch the alert fields when the screen sent them, so an older client
+    # saving the SMTP part cannot wipe who receives alerts.
+    if "alert_to" in body:
+        m.alert_to = _addresses(body, "alert_to", "Send alerts to")
+    if "alert_cc" in body:
+        m.alert_cc = _addresses(body, "alert_cc", "CC")
+    if "alert_bcc" in body:
+        m.alert_bcc = _addresses(body, "alert_bcc", "BCC")
     # Only overwrite the password when a new one is supplied — a blank field means
     # "keep the stored one", since the browser is never given it to round-trip.
     pw = body.get("password")
@@ -76,7 +102,8 @@ def mail_log(admin: User = Depends(require_admin), db: Session = Depends(get_db)
     rows = db.query(MailLog).order_by(MailLog.id.desc()).limit(60).all()
     queued = db.query(MailLog).filter(MailLog.status == "queued").count()
     return {"queued": queued, "items": [{
-        "id": r.id, "to": r.to_addr, "subject": r.subject, "kind": r.kind,
+        "id": r.id, "to": r.to_addr, "cc": r.cc_addrs or "", "bcc": r.bcc_addrs or "",
+        "subject": r.subject, "kind": r.kind,
         "status": r.status, "error": r.error, "at": ist.fmt(r.created_at),
         "sent_at": ist.fmt(r.sent_at)} for r in rows]}
 

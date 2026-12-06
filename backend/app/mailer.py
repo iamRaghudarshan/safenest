@@ -49,8 +49,41 @@ def _connect(m):
     return srv
 
 
-def send(db, to: str, subject: str, body: str, html: str | None = None) -> tuple[bool, str]:
-    """Send one email. Returns (ok, message). Never raises."""
+def parse_addresses(raw: str | None) -> list[str]:
+    """'a@x.com, b@y.com; c@z.com' -> ['a@x.com', 'b@y.com', 'c@z.com'].
+
+    Accepts commas, semicolons, spaces and new lines between addresses, drops
+    duplicates (case-insensitive) and keeps the order typed. Raises ValueError
+    naming the first entry that is not an email address, so the settings screen
+    can say which one is wrong instead of silently dropping it."""
+    import re
+    from .licensing import looks_like_email
+    out, seen = [], set()
+    for part in re.split(r"[,;\s]+", raw or ""):
+        a = part.strip().strip("<>")
+        if not a:
+            continue
+        if not looks_like_email(a):
+            raise ValueError(a)
+        if a.lower() not in seen:
+            seen.add(a.lower())
+            out.append(a)
+    return out
+
+
+def _join(addrs) -> str:
+    if isinstance(addrs, str):
+        return addrs.strip()
+    return ", ".join(a for a in (addrs or []) if a)
+
+
+def send(db, to: str, subject: str, body: str, html: str | None = None,
+         cc: str | None = None, bcc: str | None = None) -> tuple[bool, str]:
+    """Send one email. Returns (ok, message). Never raises.
+
+    `to`, `cc` and `bcc` are comma-separated strings. BCC goes on the message
+    only so smtplib's send_message picks the addresses up as recipients; it
+    strips the Bcc header before transmitting, so nobody sees those names."""
     m = settings_row(db)
     if not (m and m.host and m.from_addr):
         return False, "Email is not configured."
@@ -60,6 +93,10 @@ def send(db, to: str, subject: str, body: str, html: str | None = None) -> tuple
     msg["Subject"] = subject
     msg["From"] = f"{m.from_name} <{m.from_addr}>" if m.from_name else m.from_addr
     msg["To"] = to.strip()
+    if (cc or "").strip():
+        msg["Cc"] = cc.strip()
+    if (bcc or "").strip():
+        msg["Bcc"] = bcc.strip()
     msg.set_content(body)
     if html:
         msg.add_alternative(html, subtype="html")
@@ -160,17 +197,44 @@ def alert_html(db, *, title: str, intro: str,
 
 # ---------------------------------------------------------------- queued sending
 def enqueue(db, to: str, subject: str, body: str, kind: str = "broadcast",
-            html: str | None = None) -> int:
+            html: str | None = None, cc: str | None = None,
+            bcc: str | None = None) -> int:
     """Add one email to the queue (a mail_log row). A background worker sends it
     one at a time, so a bulk send never blocks the request that started it. An
     optional HTML part rides alongside the plain-text body."""
-    row = MailLog(to_addr=(to or "").strip()[:255], subject=(subject or "")[:255],
+    row = MailLog(to_addr=_join(to)[:255], subject=(subject or "")[:255],
                   body=body or "", html=html, kind=kind, status="queued",
-                  attempts=0, created_at=ist.now())
+                  attempts=0, created_at=ist.now(),
+                  cc_addrs=_join(cc)[:500] or None, bcc_addrs=_join(bcc)[:500] or None)
     db.add(row)
     db.commit()
     _wake.set()
     return row.id
+
+
+def alert_recipients(m) -> tuple[str, str, str]:
+    """(to, cc, bcc) for website alerts. `to` falls back to the From address, so
+    a copy set up before these fields existed keeps alerting where it did."""
+    def safe(raw):
+        try:
+            return _join(parse_addresses(raw))
+        except ValueError:      # saved before validation existed: keep the good ones
+            return _join([a for a in (raw or "").replace(";", ",").split(",")
+                          if "@" in a])
+    to = safe(getattr(m, "alert_to", None)) or (m.from_addr or "")
+    return to, safe(getattr(m, "alert_cc", None)), safe(getattr(m, "alert_bcc", None))
+
+
+def enqueue_alert(db, subject: str, body: str, kind: str) -> int | None:
+    """Queue a website alert (new contact message, new licence request) to the
+    recipients set on the Email / SMTP screen. None when mail is not set up."""
+    m = settings_row(db)
+    if not (is_configured(db) and m):
+        return None
+    to, cc, bcc = alert_recipients(m)
+    if not to:
+        return None
+    return enqueue(db, to, subject, body, kind=kind, cc=cc or None, bcc=bcc or None)
 
 
 def _worker_loop() -> None:
@@ -187,7 +251,7 @@ def _worker_loop() -> None:
                     _wake.wait(timeout=30); _wake.clear(); continue
                 for row in pending:
                     ok, msg = send(db, row.to_addr, row.subject, row.body,
-                                   html=row.html)
+                                   html=row.html, cc=row.cc_addrs, bcc=row.bcc_addrs)
                     row.attempts = (row.attempts or 0) + 1
                     row.status = "sent" if ok else "failed"
                     row.error = None if ok else msg[:300]

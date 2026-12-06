@@ -149,13 +149,12 @@ def request_licence(request: Request, body: dict = Body(...),
             created_at=ist.now()))
         db.commit()
         # Tell the publisher a new request came in, to the configured 'from' inbox.
-        m = mailer.settings_row(db)
-        if mailer.is_configured(db) and m and m.from_addr:
-            mailer.enqueue(db, m.from_addr, f"New licence request - {name}",
-                f"{name} <{email}> requested a licence"
-                + (f" (platform: {platform})" if platform else "") + ".\n"
-                + (f"\nMessage:\n{message}\n" if message else "")
-                + "\nReview and approve it in the app under Licences.", kind="request")
+        # To / CC / BCC come from Administration -> Email / SMTP.
+        mailer.enqueue_alert(db, f"New licence request - {name}",
+            f"{name} <{email}> requested a licence"
+            + (f" (platform: {platform})" if platform else "") + ".\n"
+            + (f"\nMessage:\n{message}\n" if message else "")
+            + "\nReview and approve it in the app under Licences.", kind="request")
     return {"ok": True, "queued": True}
 
 

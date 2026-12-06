@@ -1007,6 +1007,12 @@ class MailSettings(Base):
     security = Column(String(8), default="tls")            # tls / ssl / none
     enabled = Column(Integer, default=0)
     updated_at = Column(FlexDateTime)
+    # Who gets the website alerts (new contact message, new licence request).
+    # Comma-separated addresses; an empty `alert_to` means the From address.
+    # Added Dec 2026 — accounts.ensure_security_columns adds them on MySQL.
+    alert_to = Column(String(500))
+    alert_cc = Column(String(500))
+    alert_bcc = Column(String(500))
 
 
 class MailLog(Base):
@@ -1027,6 +1033,8 @@ class MailLog(Base):
     attempts = Column(Integer, default=0)
     created_at = Column(FlexDateTime)
     sent_at = Column(FlexDateTime)
+    cc_addrs = Column(String(500))                         # comma-separated, Dec 2026
+    bcc_addrs = Column(String(500))
 
 
 class SiteStat(Base):

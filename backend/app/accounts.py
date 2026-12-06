@@ -222,7 +222,13 @@ def ensure_security_columns(engine) -> list[str]:
 
     wanted = [("users", "totp_last_step", "INT NULL"),
               # Email codes as a second factor (email_mfa.py).
-              ("users", "mfa_email_enabled", "INT NULL DEFAULT 0")]
+              ("users", "mfa_email_enabled", "INT NULL DEFAULT 0"),
+              # Who gets the website alerts, and CC/BCC on queued mail (mailer.py).
+              ("mail_settings", "alert_to", "VARCHAR(500) NULL"),
+              ("mail_settings", "alert_cc", "VARCHAR(500) NULL"),
+              ("mail_settings", "alert_bcc", "VARCHAR(500) NULL"),
+              ("mail_log", "cc_addrs", "VARCHAR(500) NULL"),
+              ("mail_log", "bcc_addrs", "VARCHAR(500) NULL")]
     added = []
     insp = inspect(engine)
     for table, column, kind in wanted:

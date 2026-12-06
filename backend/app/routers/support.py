@@ -33,11 +33,10 @@ def _row(t: Ticket, messages=None) -> dict:
 
 
 def _notify_admin(db: Session, t: Ticket, body: str) -> None:
-    m = mailer.settings_row(db)
-    if mailer.is_configured(db) and m and m.from_addr:
-        mailer.enqueue(db, m.from_addr, f"Support: {t.subject}",
-            f"{t.name} <{t.email}> ({t.source}):\n\n{body}\n\n"
-            f"Reply in the app under Administration -> Support.", kind="ticket")
+    # To / CC / BCC come from Administration -> Email / SMTP.
+    mailer.enqueue_alert(db, f"Support: {t.subject}",
+        f"{t.name} <{t.email}> ({t.source}):\n\n{body}\n\n"
+        f"Reply in the app under Administration -> Support.", kind="ticket")
 
 
 def _notify_customer(db: Session, t: Ticket, body: str) -> None:
