@@ -24,11 +24,11 @@ python-dotenv==1.2.2
 PyJWT==2.15.0            # 2.13.0 carried PYSEC-2026-4140..4151/4183 (pip-audit, Dec 2026)
 passlib==1.7.4
 bcrypt==5.0.0
-cryptography==49.0.0
+cryptography==50.0.2     # 49.0.0 carried 2 advisories (pip-audit, Dec 2026); vault AES-GCM tokens from 49 decrypt unchanged
 
 # --- images (gallery, documents, scanning) ---
-pillow==12.3.0
-pillow-heif==1.5.0      # reads iPhone HEIC/HEIF photos
+pillow==13.0.0           # 12.3.0 carried 42 advisories (pip-audit, Dec 2026)
+pillow-heif==1.5.0      # reads iPhone HEIC/HEIF photos; verified against pillow 13
 
 # --- push notifications ---
 pywebpush==2.3.0
@@ -67,3 +67,17 @@ pypdf==6.21.4            # 6.19.0 carried 17 parser CVEs (pip-audit, Dec 2026); 
 # round trip, where getting the styles table right is a few thousand lines of
 # spec that this has done correctly for fifteen years.
 openpyxl==3.1.5
+
+# --- XML parsing of untrusted input ---
+defusedxml==0.7.1
+
+# --- security floors for TRANSITIVE dependencies ---
+# Not used directly. Pinned because `pip install -r` never upgrades a transitive
+# package that is already installed, so an existing venv would keep these
+# vulnerable versions forever (pip-audit, Dec 2026). Safe to drop once the
+# parents above require these versions themselves.
+aiohttp==3.14.5          # via pywebpush; 3.14.3 carried 17 advisories
+multidict==7.2.1         # via aiohttp/yarl; 6.8.0 carried 1
+filelock==4.3.3          # via huggingface_hub (transformers); 3.32.7 carried 40
+certifi==2026.11.20      # via requests; 2026.7.22 carried 2
+setuptools==84.2.1       # 84.0.0 carried GHSA-xmj3-9gf7-h52w
