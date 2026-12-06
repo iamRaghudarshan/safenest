@@ -135,8 +135,12 @@ def create_2fa_challenge(user: User) -> str:
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
-def read_2fa_challenge(token: str) -> tuple[int, int] | None:
+def read_2fa_challenge(token: str, *, count: bool = True) -> tuple[int, int] | None:
     """The (user id, token_version) inside a live challenge, or None.
+
+    `count=False` checks the challenge without spending one of its tries — for
+    "email me a code", which is not a guess, and would otherwise use up the
+    tries meant for typing the code that arrives.
 
     Counts the attempt. A challenge is allowed a few tries, because people mistype
     six digits and forcing a full re-login for one typo teaches them to turn the
@@ -168,7 +172,8 @@ def read_2fa_challenge(token: str) -> tuple[int, int] | None:
         seen = _used_2fa.setdefault(jti, {"tries": 0, "spent": False, "until": exp})
         if seen["spent"] or seen["tries"] >= _2FA_MAX_ATTEMPTS:
             return None
-        seen["tries"] += 1
+        if count:
+            seen["tries"] += 1
     return uid, ver
 
 

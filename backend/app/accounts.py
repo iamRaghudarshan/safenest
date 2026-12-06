@@ -220,7 +220,9 @@ def ensure_security_columns(engine) -> list[str]:
     """
     from sqlalchemy import inspect, text
 
-    wanted = [("users", "totp_last_step", "INT NULL")]
+    wanted = [("users", "totp_last_step", "INT NULL"),
+              # Email codes as a second factor (email_mfa.py).
+              ("users", "mfa_email_enabled", "INT NULL DEFAULT 0")]
     added = []
     insp = inspect(engine)
     for table, column, kind in wanted:

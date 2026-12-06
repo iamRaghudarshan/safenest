@@ -15,7 +15,7 @@ from PIL import Image
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from .. import crypto, ist, totp
+from .. import crypto, email_mfa, ist, totp
 from .. import storage
 from ..database import get_db
 from ..helpers import audit
@@ -124,7 +124,7 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     # "this password was right, now prove the other thing". Handing out the real
     # token and checking the code afterwards would make the second factor
     # decorative: anyone who could read the response already had the session.
-    if user.two_factor_enabled and user.totp_secret_enc:
+    if _needs_second_factor(db, user):
         # failed_logins is NOT reset here. It is the one counter shared by both
         # steps, and zeroing it on every correct password meant somebody holding
         # the password could alternate "password, four wrong codes, password,
@@ -135,14 +135,23 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
         user.locked_until = None
         db.commit()
         audit(db, user.id, "login_2fa_challenge", "user", user.id, request=request)
-        return {
+        # Named so the screen can offer the right thing, and so somebody who has
+        # lost their phone is not left guessing that a recovery code goes in the
+        # same box.
+        methods = _methods(db, user)
+        out = {
             "two_factor": True,
             "challenge": create_2fa_challenge(user),
-            # Named so the screen can offer the right thing, and so somebody
-            # who has lost their phone is not left guessing that a recovery
-            # code goes in the same box.
-            "methods": ["totp", "recovery"],
+            "methods": methods,
         }
+        if "email" in methods:
+            out["email_hint"] = email_mfa.mask(user.email)
+        elif email_mfa.enabled(db, user):
+            # Email codes are on for the account but this server can no longer
+            # send mail. Said out loud so the screen can explain why only the
+            # recovery codes are offered, instead of the option just vanishing.
+            out["email_unavailable"] = True
+        return out
 
     user.failed_logins = 0
     user.locked_until = None
@@ -165,8 +174,15 @@ def login_2fa(body: dict = Body(...), request: Request = None,
     rate_limit(request, "login-2fa", limit=8, window=300)
     challenge = str(body.get("challenge") or "")
     code = str(body.get("code") or "")
+    # Optional: "totp" | "email" | "recovery". Without it every method the
+    # account has is tried in turn, which is what clients from before email
+    # codes send.
+    method = body.get("method") or None
+    if method not in (None, "totp", "email", "recovery"):
+        raise HTTPException(422, "Unknown sign-in method.")
     invalid = HTTPException(status.HTTP_401_UNAUTHORIZED,
-                            "That code is not right. Try the next one.")
+                            "That code is not right. Try the next one."
+                            if method != "email" else "That code is not right.")
 
     seen = read_2fa_challenge(challenge)
     if not seen:
@@ -174,7 +190,7 @@ def login_2fa(body: dict = Body(...), request: Request = None,
                             "That sign-in expired. Enter your password again.")
     uid, ver = seen
     user = db.query(User).filter(User.id == uid).first()
-    if not user or not user.two_factor_enabled or not user.totp_secret_enc:
+    if not user or not _needs_second_factor(db, user):
         raise invalid
     # A challenge outlives a password change by up to five minutes otherwise.
     # Everything else keyed to token_version dies the moment it is bumped; this
@@ -190,7 +206,7 @@ def login_2fa(body: dict = Body(...), request: Request = None,
         audit(db, user.id, "login_locked", "user", user.id, request=request)
         raise HTTPException(status.HTTP_423_LOCKED, f"Account locked. Try again in {mins} min.")
 
-    if _consume_second_factor(db, user, code):
+    if _consume_second_factor(db, user, code, method):
         # Burn it BEFORE handing back a session, so a correct code plus a
         # captured challenge cannot be replayed into a second one.
         spend_2fa_challenge(challenge)
@@ -210,6 +226,84 @@ def login_2fa(body: dict = Body(...), request: Request = None,
     db.commit()
     audit(db, user.id, "login_2fa_failed", "user", user.id, request=request)
     raise invalid
+
+
+@router.post("/login/2fa/email")
+def login_2fa_email(body: dict = Body(...), request: Request = None,
+                    db: Session = Depends(get_db)):
+    """Email a sign-in code to an account that has email codes on.
+
+    Needs a live challenge — i.e. the password was right a moment ago — so this
+    cannot be used to fill a stranger's inbox by knowing their address. Asking
+    does not spend one of the challenge's tries (it is not a guess). Limited to
+    one email a minute and five an hour per account (email_mfa.send_code), plus
+    a per-address limit here for the endpoint itself.
+    """
+    rate_limit(request, "login-2fa-email", limit=10, window=300)
+    expired = HTTPException(status.HTTP_401_UNAUTHORIZED,
+                            "That sign-in expired. Enter your password again.")
+    seen = read_2fa_challenge(str(body.get("challenge") or ""), count=False)
+    if not seen:
+        raise expired
+    uid, ver = seen
+    user = db.query(User).filter(User.id == uid).first()
+    if not user or int(user.token_version or 0) != ver:
+        raise expired
+    if user.locked_until and user.locked_until > ist.now():
+        mins = int((user.locked_until - ist.now()).total_seconds() // 60) + 1
+        raise HTTPException(status.HTTP_423_LOCKED, f"Account locked. Try again in {mins} min.")
+    if not email_mfa.enabled(db, user):
+        raise HTTPException(409, "Email codes are not turned on for this account.")
+    if not email_mfa.available(db):
+        raise HTTPException(409, "This server cannot send email right now. "
+                                 "Use a recovery code instead.")
+    out = email_mfa.send_code(db, user, email_mfa.LOGIN)
+    audit(db, user.id, "login_2fa_email_sent", "user", user.id, request=request)
+    return out
+
+
+def _totp_on(user: User) -> bool:
+    return bool(user.two_factor_enabled and user.totp_secret_enc)
+
+
+def _needs_second_factor(db: Session, user: User) -> bool:
+    """Does signing in to this account need more than the password?
+
+    Email codes count even when the server can no longer send mail — see
+    email_mfa's docstring: failing open there would let "switch the mail server
+    off" remove every account's second factor.
+    """
+    return _totp_on(user) or email_mfa.enabled(db, user)
+
+
+def _methods(db: Session, user: User) -> list[str]:
+    """What the sign-in screen may offer, in the order it should offer them."""
+    out = []
+    if _totp_on(user):
+        out.append("totp")
+    if email_mfa.enabled(db, user) and email_mfa.available(db):
+        out.append("email")
+    out.append("recovery")
+    return out
+
+
+def _require_password(db: Session, user: User, body: dict, request: Request,
+                      action: str) -> None:
+    """Changing how this account signs in needs the PASSWORD, not just a session.
+
+    403 rather than 401 on purpose: the web client treats any 401 on an
+    authenticated call as "the session died" and signs the tab out, so a typo
+    in this box used to throw the owner back to the login screen.
+    """
+    if not verify_password(str(body.get("password") or ""), user.password_hash):
+        audit(db, user.id, f"{action}_bad_password", "user", user.id, request=request)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "That password is not right.")
+
+
+def _issue_recovery_codes(user: User) -> list[str]:
+    codes = totp.new_recovery_codes()
+    user.recovery_codes = json.dumps([totp.hash_recovery(c) for c in codes])
+    return codes
 
 
 # Last TOTP step accepted per account, in memory. The database column
@@ -281,18 +375,32 @@ def _client_adopts_token(body: dict) -> bool:
     return bool(body.get("adopt_token"))
 
 
-def _consume_second_factor(db: Session, user: User, code: str) -> bool:
-    """True if `code` is a valid, UNUSED TOTP or an unused recovery code.
+def _consume_second_factor(db: Session, user: User, code: str,
+                           method: str | None = None) -> bool:
+    """True if `code` is a valid, UNUSED TOTP, emailed code or recovery code.
 
     A recovery code is REMOVED as it is accepted — that is what makes it single
     use, and it is the difference between a spare key and a copied one. A TOTP
     is single use too: its time step is recorded and that step, and every one
-    before it, is refused from then on.
-    """
-    secret = crypto.decrypt(user.totp_secret_enc) if user.totp_secret_enc else ""
-    if secret and _accept_totp(db, user, secret, code):
-        return True
+    before it, is refused from then on. An emailed code is dropped on use and
+    after five wrong guesses (email_mfa.verify).
 
+    `method` narrows it to one kind; None tries every kind the account has on.
+    TOTP is only accepted while it is ENABLED: /2fa/setup stores a secret before
+    it is switched on, and an account protected by email codes alone must not
+    be enterable with codes from a secret a stolen session just set up.
+    """
+    if method in (None, "totp") and _totp_on(user):
+        secret = crypto.decrypt(user.totp_secret_enc)
+        if secret and _accept_totp(db, user, secret, code):
+            return True
+
+    if method in (None, "email") and email_mfa.enabled(db, user):
+        if email_mfa.verify(user.id, email_mfa.LOGIN, code):
+            return True
+
+    if method not in (None, "recovery"):
+        return False
     stored = json.loads(user.recovery_codes or "[]")
     wanted = totp.hash_recovery(code)
     # compare_digest against each, rather than `in`, so the check does not leak
@@ -492,19 +600,47 @@ def change_password(body: ChangePwIn, request: Request,
     return {"ok": True, "token": create_token(user)}
 
 
+
 # ------------------------------------------------------------ two-factor ---
 #
 # Turned on by the account holder, for their own account, and never by an
 # administrator for somebody else: a second factor somebody else set up is a
 # second factor somebody else holds.
+#
+# Two methods, either or both: an authenticator app (TOTP) and codes sent by
+# email. One set of recovery codes covers both. Every change — turning either
+# on or off, replacing the recovery codes — asks for the PASSWORD as well as
+# the session. Turning one ON used to need only the session, which let a stolen
+# session switch on a second factor the owner did not hold and lock them out of
+# their own account.
+
+
+def _last_method_gone(db: Session, user: User) -> None:
+    """Called after a method is switched off: with none left, the recovery
+    codes and the "on since" date mean nothing and go too."""
+    if not _totp_on(user) and not email_mfa.enabled(db, user):
+        user.recovery_codes = None
+        user.two_factor_at = None
 
 
 @router.get("/2fa")
-def two_factor_status(user: User = Depends(get_current_user)):
-    """Whether it is on, and how many recovery codes are left."""
+def two_factor_status(user: User = Depends(get_current_user),
+                      db: Session = Depends(get_db)):
+    """Which methods are on, whether email is possible here, recovery codes left.
+
+    `enabled` keeps its old meaning — the authenticator app — for clients that
+    predate email codes; `totp` says the same thing by name.
+    """
     left = len(json.loads(user.recovery_codes or "[]"))
+    totp_on = _totp_on(user)
+    email_on = email_mfa.enabled(db, user)
     return {
-        "enabled": bool(user.two_factor_enabled),
+        "enabled": totp_on,
+        "totp": totp_on,
+        "email": email_on,
+        "email_available": email_mfa.available(db),
+        "email_hint": email_mfa.mask(user.email),
+        "any": totp_on or email_on,
         "recovery_left": left,
         "since": user.two_factor_at.isoformat() if user.two_factor_at else None,
     }
@@ -518,7 +654,8 @@ def two_factor_setup(request: Request, user: User = Depends(get_current_user),
     NOT enabled yet. The secret is stored so the code they type next can be
     checked against it, but two_factor_enabled stays 0 until they prove the app
     is actually working — otherwise a mistyped setup locks somebody out of
-    their own records with no way back in.
+    their own records with no way back in. A stored-but-not-enabled secret is
+    never accepted at sign-in (_consume_second_factor checks _totp_on).
     """
     rate_limit(request, f"2fa-setup:{user.id}", limit=10, window=600)
     if user.two_factor_enabled:
@@ -541,10 +678,14 @@ def two_factor_setup(request: Request, user: User = Depends(get_current_user),
 def two_factor_enable(body: dict = Body(...), request: Request = None,
                       user: User = Depends(get_current_user),
                       db: Session = Depends(get_db)):
-    """Prove the app works, then turn it on and hand over the recovery codes."""
+    """Prove the app works AND the password, then turn it on and hand over
+    a fresh set of recovery codes."""
     rate_limit(request, f"2fa-enable:{user.id}", limit=10, window=600)
+    if user.two_factor_enabled:
+        raise HTTPException(409, "Two-step sign-in is already on for this account.")
     if not user.totp_secret_enc:
         raise HTTPException(409, "Start the setup first.")
+    _require_password(db, user, body, request, "2fa_enable")
     secret = crypto.decrypt(user.totp_secret_enc)
     # Through the same single-use check as sign-in, so the code typed here
     # cannot then be replayed into a sign-in in the same 90 seconds.
@@ -552,10 +693,9 @@ def two_factor_enable(body: dict = Body(...), request: Request = None,
         raise HTTPException(422, "That code is not right. Check the time on your "
                                  "phone is set automatically, then try the next one.")
 
-    codes = totp.new_recovery_codes()
-    user.recovery_codes = json.dumps([totp.hash_recovery(c) for c in codes])
+    codes = _issue_recovery_codes(user)
     user.two_factor_enabled = 1
-    user.two_factor_at = ist.now()
+    user.two_factor_at = user.two_factor_at or ist.now()
     # Every other session was signed in with the password alone. Turning the
     # second factor on is pointless if a session stolen before it stays open,
     # so they are retired; this one carries on with the token handed back.
@@ -576,19 +716,18 @@ def two_factor_enable(body: dict = Body(...), request: Request = None,
 def two_factor_disable(body: dict = Body(...), request: Request = None,
                        user: User = Depends(get_current_user),
                        db: Session = Depends(get_db)):
-    """Turn it off — and ask for the PASSWORD to do it.
+    """Turn the authenticator app off — and ask for the PASSWORD to do it.
 
     A session token is enough for most things and deliberately not for this: an
     unlocked phone left on a table should not be able to remove the second
-    factor from an account.
+    factor from an account. Email codes, if on, stay on — and so do the
+    recovery codes, which cover them too.
     """
     rate_limit(request, f"2fa-disable:{user.id}", limit=6, window=600)
-    if not verify_password(str(body.get("password") or ""), user.password_hash):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "That password is not right.")
+    _require_password(db, user, body, request, "2fa_disable")
     user.two_factor_enabled = 0
     user.totp_secret_enc = None
-    user.recovery_codes = None
-    user.two_factor_at = None
+    _last_method_gone(db, user)
     _bump_sessions(user)
     db.commit()
     audit(db, user.id, "2fa_disabled", "user", user.id, request=request)
@@ -606,12 +745,10 @@ def two_factor_new_recovery(body: dict = Body(...), request: Request = None,
     changing the lock.
     """
     rate_limit(request, f"2fa-recovery:{user.id}", limit=6, window=600)
-    if not user.two_factor_enabled:
+    if not _needs_second_factor(db, user):
         raise HTTPException(409, "Two-step sign-in is not on for this account.")
-    if not verify_password(str(body.get("password") or ""), user.password_hash):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "That password is not right.")
-    codes = totp.new_recovery_codes()
-    user.recovery_codes = json.dumps([totp.hash_recovery(c) for c in codes])
+    _require_password(db, user, body, request, "2fa_recovery")
+    codes = _issue_recovery_codes(user)
     # Replacing the codes usually means somebody saw the old ones — and could
     # have used one to sign in already. Retire those sessions too.
     adopt = _client_adopts_token(body)
@@ -623,3 +760,76 @@ def two_factor_new_recovery(body: dict = Body(...), request: Request = None,
     if adopt:
         out["token"] = create_token(user)
     return out
+
+
+# ------------------------------------------------------------ email codes ---
+
+@router.post("/2fa/email/start")
+def email_mfa_start(body: dict = Body(...), request: Request = None,
+                    user: User = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    """Step one of turning email codes on: check the password, send a code.
+
+    The code goes to the account's own address, and the next step needs it —
+    so turning this on proves both that the person knows the password and that
+    the inbox is really theirs and really receiving. Turning on a factor for an
+    address that never gets the mail is a lockout with extra steps.
+    """
+    rate_limit(request, f"2fa-email-start:{user.id}", limit=6, window=600)
+    if email_mfa.enabled(db, user):
+        raise HTTPException(409, "Email codes are already on for this account.")
+    if not email_mfa.available(db):
+        raise HTTPException(409, "This server is not set up to send email, so email "
+                                 "codes cannot be turned on. Use an authenticator app instead.")
+    _require_password(db, user, body, request, "2fa_email_start")
+    out = email_mfa.send_code(db, user, email_mfa.ENABLE)
+    audit(db, user.id, "2fa_email_code_sent", "user", user.id, request=request)
+    return out
+
+
+@router.post("/2fa/email/enable")
+def email_mfa_enable(body: dict = Body(...), request: Request = None,
+                     user: User = Depends(get_current_user),
+                     db: Session = Depends(get_db)):
+    """Step two: the code that arrived. Turns email codes on and hands over a
+    fresh set of recovery codes, shown once."""
+    rate_limit(request, f"2fa-email-enable:{user.id}", limit=10, window=600)
+    if email_mfa.enabled(db, user):
+        raise HTTPException(409, "Email codes are already on for this account.")
+    if not email_mfa.pending(user.id, email_mfa.ENABLE):
+        raise HTTPException(409, "That code has expired. Ask for a new one.")
+    if not email_mfa.verify(user.id, email_mfa.ENABLE, str(body.get("code") or "")):
+        raise HTTPException(422, "That code is not right. Check the latest email we sent.")
+
+    email_mfa.set_enabled(db, user, True)
+    codes = _issue_recovery_codes(user)
+    user.two_factor_at = user.two_factor_at or ist.now()
+    adopt = _client_adopts_token(body)
+    if adopt:
+        _bump_sessions(user)
+    db.commit()
+    audit(db, user.id, "2fa_email_enabled", "user", user.id, request=request)
+    out = {"email": True, "recovery_codes": codes}
+    if adopt:
+        out["token"] = create_token(user)
+    return out
+
+
+@router.post("/2fa/email/disable")
+def email_mfa_disable(body: dict = Body(...), request: Request = None,
+                      user: User = Depends(get_current_user),
+                      db: Session = Depends(get_db)):
+    """Turn email codes off. Password required, other sessions retired — the
+    same rules as switching the authenticator app off."""
+    rate_limit(request, f"2fa-email-disable:{user.id}", limit=6, window=600)
+    if not email_mfa.enabled(db, user):
+        raise HTTPException(409, "Email codes are not on for this account.")
+    _require_password(db, user, body, request, "2fa_email_disable")
+    email_mfa.set_enabled(db, user, False)
+    email_mfa.discard(user.id)
+    db.flush()
+    _last_method_gone(db, user)
+    _bump_sessions(user)
+    db.commit()
+    audit(db, user.id, "2fa_email_disabled", "user", user.id, request=request)
+    return {"email": False, "token": create_token(user)}

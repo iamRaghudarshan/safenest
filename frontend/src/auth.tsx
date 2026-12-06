@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { api, tokenStore, onUnauthorized, onLicenceBlocked, onStorageBlocked,
          type LicenceBlock, type StorageBlock } from './api'
 import { uploadDB } from './uploadDB'
-import type { ModuleKey, Session, TwoFactorChallenge, User } from './types'
+import type { ModuleKey, Session, TwoFactorChallenge, TwoFactorMethod, User } from './types'
 
 // Signing out has to remove the DATA too, not just the token. The service worker
 // caches every /api response and IndexedDB holds queued photo blobs — both survive
@@ -33,8 +33,8 @@ interface AuthState {
   /** Resolves to a challenge when the account has a second factor, and to null
    *  when the password alone was enough and the session is already live. */
   login: (email: string, password: string) => Promise<TwoFactorChallenge | null>
-  /** Exchange a challenge plus a code (authenticator or recovery) for a session. */
-  completeTwoFactor: (challenge: string, code: string) => Promise<void>
+  /** Exchange a challenge plus a code (authenticator, emailed or recovery) for a session. */
+  completeTwoFactor: (challenge: string, code: string, method?: TwoFactorMethod) => Promise<void>
   logout: () => void
   /** Re-pull the signed-in user after a profile change (name, avatar). */
   refreshUser: () => Promise<void>
@@ -67,6 +67,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .finally(() => setReady(true))
   }, [])
 
+  // Sliding renewal. Sessions last 30 days (backend security.MAX_SESSION_MINUTES),
+  // so a tab renews its token when the app loads and once a day while it stays
+  // open, and somebody who uses the app never meets a sign-in screen. Errors
+  // are ignored: a dropped connection just means trying again tomorrow, and a
+  // genuinely dead token is already handled by api()'s 401 path.
+  const userId = user?.id
+  useEffect(() => {
+    if (userId == null) return
+    const renew = () => {
+      const sent = tokenStore.get()
+      if (!sent) return
+      api<{ token?: string }>('/api/auth/refresh', { method: 'POST' })
+        .then((r) => {
+          // Only if nothing replaced the token meanwhile (a 2FA change hands
+          // back a newer one; a renewal answered late must not overwrite it).
+          if (r?.token && tokenStore.get() === sent) tokenStore.set(r.token)
+        })
+        .catch(() => { })
+    }
+    renew()
+    const id = window.setInterval(renew, 24 * 60 * 60 * 1000)
+    return () => window.clearInterval(id)
+  }, [userId])
+
   function begin(s: Session) {
     tokenStore.set(s.token)
     setUser(s.user)
@@ -88,9 +112,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return null
   }
 
-  async function completeTwoFactor(challenge: string, code: string) {
+  async function completeTwoFactor(challenge: string, code: string, method?: TwoFactorMethod) {
     const s = await api<Session>('/api/auth/login/2fa',
-      { method: 'POST', body: { challenge, code }, auth: false })
+      { method: 'POST', body: { challenge, code, method }, auth: false })
     begin(s)
   }
 

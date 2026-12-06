@@ -89,6 +89,11 @@ class User(Base):
     # SELECT: on a database whose migration has not run yet, every User query
     # would otherwise fail with "unknown column" (accounts.ensure_security_columns).
     totp_last_step = deferred(Column(Integer, nullable=True))
+    # Email codes as a second factor (email_mfa.py). Independent of the
+    # authenticator app: either, both or neither may be on. Deferred for the
+    # same reason as totp_last_step — read through email_mfa.enabled(), which
+    # treats a not-yet-migrated database as "off" instead of failing.
+    mfa_email_enabled = deferred(Column(Integer, nullable=True, default=0))
     vault_recovery_hash = Column(String(255))
     # Bumped whenever every existing session must die (password change, admin reset).
     # Tokens carry the value they were minted with and are rejected once it moves on.

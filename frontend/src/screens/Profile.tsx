@@ -15,7 +15,7 @@ import { PhotoIndexCard } from '../PhotoIndex'
 import {
   BUILD_ID, checkForUpdate, clearAppCache, formatBytes, storageInfo, type StorageInfo,
 } from '../maintenance'
-import type { AppHost, HostReport, StorageReport, LicenceStatus, TwoFactorStatus } from '../types'
+import type { AppHost, EmailCodeSent, HostReport, StorageReport, LicenceStatus, TwoFactorStatus } from '../types'
 import {
   blockedReason, disable as disablePush, enable as enablePush, getSettings, isStandalone,
   saveSettings, sendTest, syncSubscription, type DeviceState, type PushSettings,
@@ -3130,28 +3130,34 @@ function AlwaysOnRow({ onOpenWeb }: { onOpenWeb: () => void }) {
 
 
 // ------------------------------------------------------------ two-step sign-in
-/** Turn a second factor on and off.
+/** Turn a second factor on and off — an authenticator app, email codes, or both.
  *
  *  The server has had a complete, careful implementation of this for a long
- *  time — six routes, a single-use challenge, recovery codes hashed at rest, the
- *  disable path gated on the password rather than the session — and NOTHING in
- *  the app called any of it. So the feature existed, could not be used, and the
- *  one account that most needed it (an admin reachable from the public internet,
- *  holding the licence signing key) was protected by a password alone.
+ *  time — a single-use challenge, recovery codes hashed at rest, the disable
+ *  path gated on the password rather than the session — and for a long while
+ *  NOTHING in the app called any of it.
  *
- *  Three rules the screen has to respect, all of them decided by the server:
+ *  Rules the screen has to respect, all of them decided by the server:
  *
  *   - Setup does not enable. /2fa/setup stores a secret and stops; the code has
- *     to verify before two_factor_enabled is set, because a mistyped setup that
- *     switched it on would lock somebody out of their own records with nothing
- *     to type.
+ *     to verify before the app is switched on, and email codes only switch on
+ *     once a code sent to the inbox comes back — a mistyped setup that switched
+ *     it on would lock somebody out of their own records.
  *   - The recovery codes are shown exactly once. They are stored hashed, so the
- *     response to /2fa/enable is the only time they are readable, and the screen
- *     has to say so plainly instead of offering a reassuring "you can see these
- *     later".
- *   - Turning it OFF asks for the password, not just the session. An unlocked
- *     phone on a table should not be able to remove the second factor.
+ *     response that carries them is the only time they are readable. One set
+ *     covers both methods, and turning either on issues a fresh set.
+ *   - EVERY change asks for the password, not just the session — turning a
+ *     method off, but also turning one ON: a stolen session that could switch
+ *     on a second factor the owner does not hold would lock the owner out.
+ *   - Every change retires the account's other sessions and hands back a fresh
+ *     token. This screen sends adopt_token and stores what comes back
+ *     (adoptToken below), or the very next call — the status refresh — would
+ *     come back 401 and sign this tab out with the codes still on screen.
  */
+function adoptToken(r: { token?: string } | null | undefined) {
+  if (r?.token) tokenStore.set(r.token)
+}
+
 function TwoFactorRow() {
   const toast = useToast()
   const [st, setSt] = useState<TwoFactorStatus | null>(null)
@@ -3166,17 +3172,21 @@ function TwoFactorRow() {
   // older server, or a build without it.
   if (!st) return null
 
-  const low = st.enabled && st.recovery_left > 0 && st.recovery_left <= 2
+  const totpOn = st.totp ?? st.enabled
+  const emailOn = !!st.email
+  const on = totpOn || emailOn
+  const which = totpOn && emailOn ? 'App and email' : totpOn ? 'Authenticator app' : 'Email codes'
+  const low = on && st.recovery_left > 0 && st.recovery_left <= 2
   return (
     <>
-      <SettingsRow icon="🔐" tint={st.enabled ? 'var(--ok)' : 'var(--ink-faint)'}
+      <SettingsRow icon="🔐" tint={on ? 'var(--ok)' : 'var(--ink-faint)'}
         label="Two-step sign-in"
-        sub={st.enabled
+        sub={on
           ? (st.recovery_left === 0
-              ? 'On — no recovery codes left'
-              : `On — ${st.recovery_left} recovery code${st.recovery_left === 1 ? '' : 's'} left`)
-          : 'Ask for a code from your phone as well as a password'}
-        value={st.enabled ? (low ? '⚠️ On' : 'On') : 'Off'}
+              ? `${which} — no recovery codes left`
+              : `${which} — ${st.recovery_left} recovery code${st.recovery_left === 1 ? '' : 's'} left`)
+          : 'Ask for a code as well as your password'}
+        value={on ? (low ? '⚠️ On' : 'On') : 'Off'}
         onClick={() => setOpen(true)} />
       {open && <TwoFactorSheet st={st} onClose={() => setOpen(false)}
         onChanged={load} toast={toast} />}
@@ -3184,171 +3194,367 @@ function TwoFactorRow() {
   )
 }
 
+type TwoFactorDialog = null | 'totp-on' | 'totp-off' | 'email-on' | 'email-off' | 'regen'
+
 function TwoFactorSheet({ st, onClose, onChanged, toast }: {
   st: TwoFactorStatus
   onClose: () => void
   onChanged: () => void
   toast: (m: string) => void
 }) {
-  const [step, setStep] = useState<'idle' | 'scan' | 'codes'>('idle')
+  const [dialog, setDialog] = useState<TwoFactorDialog>(null)
+  const [codes, setCodes] = useState<string[]>([])
+  const back = useCallback(() => setDialog(null), [])
+
+  const totpOn = st.totp ?? st.enabled
+  const emailOn = !!st.email
+  const any = totpOn || emailOn
+  const hint = st.email_hint || 'your email'
+
+  // New recovery codes replace whatever was on screen — shown once, no way back.
+  const showCodes = (c: string[]) => { setCodes(c); setDialog(null); onChanged() }
+
+  if (codes.length) return <RecoveryCodesSheet codes={codes} onClose={onClose} toast={toast} />
+
+  if (dialog === 'totp-on') return <TotpSetupSheet onClose={back} onCodes={showCodes} toast={toast} />
+  if (dialog === 'email-on') return <EmailEnableDialog hint={hint} onClose={back} onCodes={showCodes} />
+  if (dialog === 'totp-off') {
+    return (
+      <PasswordDialog title="Turn off the authenticator app" cta="Turn off" danger icon="📱"
+        hint={emailOn ? 'Email codes stay on.' : 'Signing in will need only your password.'}
+        onClose={back}
+        onConfirm={async (password) => {
+          adoptToken(await api<{ token?: string }>('/api/auth/2fa/disable',
+            { method: 'POST', body: { password, adopt_token: true } }))
+          toast('Authenticator app is off'); onChanged(); back()
+        }} />
+    )
+  }
+  if (dialog === 'email-off') {
+    return (
+      <PasswordDialog title="Turn off email codes" cta="Turn off" danger icon="✉️"
+        hint={totpOn ? 'The authenticator app stays on.' : 'Signing in will need only your password.'}
+        onClose={back}
+        onConfirm={async (password) => {
+          adoptToken(await api<{ token?: string }>('/api/auth/2fa/email/disable',
+            { method: 'POST', body: { password, adopt_token: true } }))
+          toast('Email codes are off'); onChanged(); back()
+        }} />
+    )
+  }
+  if (dialog === 'regen') {
+    return (
+      <PasswordDialog title="Make new recovery codes" cta="Make new codes" icon="🔑"
+        hint="The old codes stop working."
+        onClose={back}
+        onConfirm={async (password) => {
+          const r = await api<{ recovery_codes: string[]; token?: string }>('/api/auth/2fa/recovery/new',
+            { method: 'POST', body: { password, adopt_token: true } })
+          adoptToken(r); showCodes(r.recovery_codes)
+        }} />
+    )
+  }
+
+  const emailBlocked = !emailOn && st.email_available === false
+  return (
+    <Sheet title="Two-step sign-in" onClose={onClose}>
+      <p className="muted" style={{ fontSize: 13.5, marginTop: 0 }}>
+        Signing in asks for a code as well as your password, so a stolen password
+        is not enough on its own. Use either method, or both.
+      </p>
+      <div className="card" style={{ padding: '4px 14px', marginBottom: 14 }}>
+        <MfaMethodRow icon="📱" label="Authenticator app" on={totpOn}
+          sub={totpOn ? 'Codes from the app on your phone'
+                      : 'Google Authenticator, Authy, 1Password or your phone’s built-in one'}
+          action={totpOn ? 'Turn off' : 'Set up'} danger={totpOn}
+          onClick={() => setDialog(totpOn ? 'totp-off' : 'totp-on')} />
+        <div style={{ borderTop: '1px solid var(--line)' }} />
+        <MfaMethodRow icon="✉️" label="Email" on={emailOn}
+          sub={emailOn ? `Codes sent to ${hint}`
+               : emailBlocked ? 'This server is not set up to send email'
+               : `A code sent to ${hint} each time you sign in`}
+          action={emailOn ? 'Turn off' : 'Turn on'} danger={emailOn} disabled={emailBlocked}
+          onClick={() => setDialog(emailOn ? 'email-off' : 'email-on')} />
+      </div>
+      {any && (
+        <>
+          <p className="muted" style={{ fontSize: 13.5 }}>
+            On since {st.since ? fmtDateTime(st.since) : 'recently'}.{' '}
+            {st.recovery_left === 0
+              ? 'You have no recovery codes left — make new ones now, or losing your phone or inbox means losing the account.'
+              : `${st.recovery_left} recovery code${st.recovery_left === 1 ? '' : 's'} left.`}
+          </p>
+          <button className="btn ghost block" onClick={() => setDialog('regen')}>
+            Make new recovery codes
+          </button>
+        </>
+      )}
+      <p className="form-hint" style={{ marginBottom: 0 }}>
+        Every change here asks for your password: a session alone should not be
+        able to change how the account it is signed in to is protected.
+      </p>
+    </Sheet>
+  )
+}
+
+function MfaMethodRow({ icon, label, sub, on, action, danger, disabled, onClick }: {
+  icon: string; label: string; sub: string; on: boolean
+  action: string; danger?: boolean; disabled?: boolean; onClick: () => void
+}) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 0' }}>
+      <span aria-hidden="true" style={{
+        width: 38, height: 38, borderRadius: 11, display: 'grid', placeItems: 'center', flex: 'none',
+        background: on ? 'color-mix(in srgb, var(--ok) 16%, transparent)' : 'var(--line)', fontSize: 18,
+      }}>{icon}</span>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontWeight: 700, fontSize: 14.5 }}>
+          {label}{' '}
+          <span style={{ fontSize: 12, fontWeight: 700, color: on ? 'var(--ok)' : 'var(--ink-faint)' }}>
+            {on ? 'On' : 'Off'}
+          </span>
+        </div>
+        <div className="muted" style={{ fontSize: 12.5 }}>{sub}</div>
+      </div>
+      <button className={`btn sm${danger ? ' ghost' : ''}`} disabled={disabled} onClick={onClick}
+        style={danger ? { color: '#dc2626' } : undefined}>{action}</button>
+    </div>
+  )
+}
+
+/** The one small "confirm with your password" dialog every 2FA change uses. */
+function PasswordDialog({ title, cta, hint, icon, danger, onConfirm, onClose }: {
+  title: string; cta: string; hint?: string; icon: string; danger?: boolean
+  onConfirm: (password: string) => Promise<void>
+  onClose: () => void
+}) {
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  async function submit() {
+    if (!password || busy) return
+    setErr(''); setBusy(true)
+    try { await onConfirm(password) } catch (e) { setErr(errorMessage(e, 'That did not work')); setBusy(false) }
+  }
+  return (
+    <Sheet title={title} onClose={onClose} size="sm">
+      <form className="nf-form" onSubmit={(e) => { e.preventDefault(); submit() }}>
+        <div className="nf-row">
+          <span className="nf-ic" style={{ background: danger ? '#fee2e2' : '#e0e7ff', fontSize: 20 }} aria-hidden="true">{icon}</span>
+          <label className="nf-field">
+            <span>Your password</span>
+            <input className="input" type="password" autoFocus value={password}
+              autoComplete="current-password" placeholder="••••••••"
+              onChange={(e) => setPassword(e.target.value)} />
+          </label>
+        </div>
+        {hint && <p className="nf-where flush" style={{ whiteSpace: 'normal' }}>{hint}</p>}
+        {err && <p className="form-hint warn" style={{ margin: 0 }}>{err}</p>}
+        <div className="nf-acts">
+          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+          <button type="submit" className={`btn${danger ? ' danger' : ''}`} disabled={!password || busy}>
+            {busy ? 'Checking…' : cta}
+          </button>
+        </div>
+      </form>
+    </Sheet>
+  )
+}
+
+/** Turning email codes on: password → a code sent to the inbox → that code. */
+function EmailEnableDialog({ hint, onClose, onCodes }: {
+  hint: string
+  onClose: () => void
+  onCodes: (codes: string[]) => void
+}) {
+  const [step, setStep] = useState<'password' | 'code'>('password')
+  const [password, setPassword] = useState('')
+  const [code, setCode] = useState('')
+  const [sentTo, setSentTo] = useState(hint)
+  const [resendIn, setResendIn] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+
+  useEffect(() => {
+    if (resendIn <= 0) return
+    const id = window.setTimeout(() => setResendIn((s) => s - 1), 1000)
+    return () => window.clearTimeout(id)
+  }, [resendIn])
+
+  async function send() {
+    setErr(''); setBusy(true)
+    try {
+      const r = await api<EmailCodeSent>('/api/auth/2fa/email/start',
+        { method: 'POST', body: { password } })
+      setSentTo(r.email_hint); setResendIn(r.resend_in || 60); setStep('code'); setCode('')
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 429) {
+        const m = /(\d+)\s*s\b/.exec(e.message)
+        setResendIn(m ? Number(m[1]) : 60)
+      }
+      setErr(errorMessage(e, 'Could not send the code'))
+    } finally { setBusy(false) }
+  }
+
+  async function verify() {
+    setErr(''); setBusy(true)
+    try {
+      const r = await api<{ recovery_codes: string[]; token?: string }>('/api/auth/2fa/email/enable',
+        { method: 'POST', body: { code: code.trim(), adopt_token: true } })
+      adoptToken(r); onCodes(r.recovery_codes)
+    } catch (e) { setErr(errorMessage(e, 'That code was not accepted')); setBusy(false) }
+  }
+
+  return (
+    <Sheet title="Turn on email codes" onClose={onClose} size="sm">
+      <form className="nf-form" onSubmit={(e) => { e.preventDefault(); if (step === 'password') send(); else verify() }}>
+        <div className="nf-row">
+          <span className="nf-ic" style={{ background: '#e0e7ff', fontSize: 20 }} aria-hidden="true">✉️</span>
+          {step === 'password' ? (
+            <label className="nf-field">
+              <span>Your password</span>
+              <input className="input" type="password" autoFocus value={password}
+                autoComplete="current-password" placeholder="••••••••"
+                onChange={(e) => setPassword(e.target.value)} />
+            </label>
+          ) : (
+            <label className="nf-field">
+              <span>Code sent to {sentTo}</span>
+              <input className="input" autoFocus value={code} inputMode="numeric" maxLength={6}
+                autoComplete="one-time-code" placeholder="000000"
+                onChange={(e) => setCode(e.target.value)}
+                style={{ letterSpacing: '0.35em', textAlign: 'center' }} />
+            </label>
+          )}
+        </div>
+        <p className="nf-where flush" style={{ whiteSpace: 'normal' }}>
+          {step === 'password'
+            ? `We will email a code to ${sentTo} to check it reaches you. Nothing changes until it comes back.`
+            : <>The code expires in 10 minutes.{' '}
+                <button type="button" className="btn ghost sm" style={{ marginLeft: 4 }}
+                  disabled={busy || resendIn > 0} onClick={send}>
+                  {resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend'}
+                </button></>}
+        </p>
+        {err && <p className="form-hint warn" style={{ margin: 0 }}>{err}</p>}
+        <div className="nf-acts">
+          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+          {step === 'password'
+            ? <button type="submit" className="btn" disabled={!password || busy}>{busy ? 'Sending…' : 'Send code'}</button>
+            : <button type="submit" className="btn" disabled={code.trim().length < 6 || busy}>{busy ? 'Checking…' : 'Turn on'}</button>}
+        </div>
+      </form>
+    </Sheet>
+  )
+}
+
+/** Turning the authenticator app on: a key to add, then its code AND the password. */
+function TotpSetupSheet({ onClose, onCodes, toast }: {
+  onClose: () => void
+  onCodes: (codes: string[]) => void
+  toast: (m: string) => void
+}) {
   const [secret, setSecret] = useState('')
   const [uri, setUri] = useState('')
   const [code, setCode] = useState('')
   const [password, setPassword] = useState('')
-  const [codes, setCodes] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
 
-  async function begin() {
-    setErr(''); setBusy(true)
-    try {
-      const r = await api<{ secret: string; uri: string }>('/api/auth/2fa/setup', { method: 'POST' })
-      setSecret(r.secret); setUri(r.uri); setStep('scan')
-    } catch (e) { setErr(errorMessage(e, 'Could not start the setup')) }
-    finally { setBusy(false) }
-  }
+  useEffect(() => {
+    let live = true
+    api<{ secret: string; uri: string }>('/api/auth/2fa/setup', { method: 'POST' })
+      .then((r) => { if (live) { setSecret(r.secret); setUri(r.uri) } })
+      .catch((e) => { if (live) setErr(errorMessage(e, 'Could not start the setup')) })
+    return () => { live = false }
+  }, [])
 
   async function enable() {
     setErr(''); setBusy(true)
     try {
-      const r = await api<{ recovery_codes: string[] }>('/api/auth/2fa/enable',
-        { method: 'POST', body: { code: code.trim() } })
-      setCodes(r.recovery_codes); setStep('codes'); onChanged()
-    } catch (e) { setErr(errorMessage(e, 'That code was not accepted')) }
-    finally { setBusy(false) }
+      const r = await api<{ recovery_codes: string[]; token?: string }>('/api/auth/2fa/enable',
+        { method: 'POST', body: { code: code.trim(), password, adopt_token: true } })
+      adoptToken(r); onCodes(r.recovery_codes)
+    } catch (e) { setErr(errorMessage(e, 'That code was not accepted')); setBusy(false) }
   }
 
-  async function disable() {
-    setErr(''); setBusy(true)
-    try {
-      await api('/api/auth/2fa/disable', { method: 'POST', body: { password } })
-      toast('Two-step sign-in is off'); onChanged(); onClose()
-    } catch (e) { setErr(errorMessage(e, 'Could not turn it off')) }
-    finally { setBusy(false) }
-  }
-
-  async function regenerate() {
-    setErr(''); setBusy(true)
-    try {
-      const r = await api<{ recovery_codes: string[] }>('/api/auth/2fa/recovery/new',
-        { method: 'POST', body: { password } })
-      setCodes(r.recovery_codes); setStep('codes'); onChanged()
-    } catch (e) { setErr(errorMessage(e, 'Could not make new codes')) }
-    finally { setBusy(false) }
-  }
-
-  const copyCodes = () => {
-    navigator.clipboard?.writeText(codes.join('\n'))
-      .then(() => toast('Copied — paste them somewhere safe')).catch(() => { })
-  }
-
-  // The codes screen has no cancel, and closing it is the only way out. That is
-  // deliberate: these are readable exactly once, and an X in the corner beside
-  // them invites exactly the mistake the warning is about.
-  if (step === 'codes') {
-    return (
-      <Sheet title="Save these recovery codes" onClose={() => { onClose() }}>
-        <p className="form-hint warn" style={{ marginTop: 0 }}>
-          This is the only time these are shown. They are stored scrambled, so
-          nobody — including you — can read them back from this app. Each one
-          signs you in once if you lose your phone.
-        </p>
-        <div className="card" style={{ padding: 14, margin: '12px 0' }}>
-          <div style={{
-            display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8,
-            fontFamily: 'monospace', fontSize: 14, letterSpacing: '0.04em',
-          }}>
-            {codes.map((c) => <div key={c}>{c}</div>)}
-          </div>
-        </div>
-        <div style={{ display: 'flex', gap: 10 }}>
-          <button className="btn ghost block" onClick={copyCodes}>Copy all</button>
-          <button className="btn block" onClick={onClose}>I have saved them</button>
-        </div>
-      </Sheet>
-    )
-  }
-
-  if (step === 'scan') {
-    return (
-      <Sheet title="Set up two-step sign-in" onClose={onClose}>
-        <p className="muted" style={{ fontSize: 13.5, marginTop: 0 }}>
-          In an authenticator app — Google Authenticator, Authy, 1Password, or your
-          phone&rsquo;s built-in one — add an account and paste this key.
-        </p>
-        <Field label="Setup key">
-          <input className="input" value={secret} readOnly
-            onFocus={(e) => e.currentTarget.select()}
-            style={{ fontFamily: 'monospace', letterSpacing: '0.08em' }} />
-        </Field>
-        <button className="btn ghost sm" style={{ marginBottom: 14 }}
-          onClick={() => {
-            navigator.clipboard?.writeText(secret).then(() => toast('Key copied')).catch(() => { })
-          }}>Copy the key</button>
-        {/* On a phone the authenticator can take the whole thing in one tap, which
-            removes the commonest setup error: a mistyped key that produces codes
-            that never work and gives no clue why. */}
+  return (
+    <Sheet title="Set up the authenticator app" onClose={onClose}>
+      <p className="muted" style={{ fontSize: 13.5, marginTop: 0 }}>
+        In an authenticator app — Google Authenticator, Authy, 1Password, or your
+        phone&rsquo;s built-in one — add an account and paste this key.
+      </p>
+      <Field label="Setup key">
+        <input className="input" value={secret} readOnly placeholder={err ? '' : 'Making a key…'}
+          onFocus={(e) => e.currentTarget.select()}
+          style={{ fontFamily: 'monospace', letterSpacing: '0.08em' }} />
+      </Field>
+      <button className="btn ghost sm" style={{ marginBottom: 14 }} disabled={!secret}
+        onClick={() => {
+          navigator.clipboard?.writeText(secret).then(() => toast('Key copied')).catch(() => { })
+        }}>Copy the key</button>
+      {/* On a phone the authenticator can take the whole thing in one tap, which
+          removes the commonest setup error: a mistyped key that produces codes
+          that never work and gives no clue why. */}
+      {uri && (
         <p style={{ fontSize: 13, margin: '0 0 16px' }}>
           <a href={uri} style={{ color: 'var(--brand)', fontWeight: 700 }}>
             Open it in my authenticator app →
           </a>
         </p>
+      )}
+      <form onSubmit={(e) => { e.preventDefault(); if (!busy && code.trim().length >= 6 && password) enable() }}>
         <Field label="Now type the 6-digit code it shows">
           <input className="input" value={code} onChange={(e) => setCode(e.target.value)}
-            inputMode="numeric" maxLength={6} placeholder="000000" autoFocus
+            inputMode="numeric" maxLength={6} placeholder="000000" autoComplete="one-time-code"
             style={{ letterSpacing: '0.35em', textAlign: 'center', fontSize: '1.15rem' }} />
         </Field>
+        <Field label="Your password">
+          <input className="input" type="password" value={password} autoComplete="current-password"
+            onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
+        </Field>
         {err && <p className="form-hint warn">{err}</p>}
-        <button className="btn block" disabled={busy || code.trim().length < 6} onClick={enable}>
+        <button className="btn block" disabled={busy || !secret || code.trim().length < 6 || !password}>
           {busy ? 'Checking…' : 'Turn it on'}
         </button>
-        <p className="form-hint" style={{ marginBottom: 0 }}>
-          It is not on yet. Nothing changes until that code is accepted.
-        </p>
-      </Sheet>
-    )
-  }
+      </form>
+      <p className="form-hint" style={{ marginBottom: 0 }}>
+        It is not on yet. Nothing changes until that code and your password are accepted.
+      </p>
+    </Sheet>
+  )
+}
 
-  if (!st.enabled) {
-    return (
-      <Sheet title="Two-step sign-in" onClose={onClose}>
-        <p className="muted" style={{ fontSize: 13.5, marginTop: 0 }}>
-          With this on, signing in asks for a code from your phone as well as your
-          password — so a stolen password is not enough on its own. You will also
-          get recovery codes for the day you lose the phone.
-        </p>
-        {err && <p className="form-hint warn">{err}</p>}
-        <button className="btn block" disabled={busy} onClick={begin}>
-          {busy ? 'Starting…' : 'Set it up'}
-        </button>
-      </Sheet>
-    )
+/** The codes screen has no cancel, and closing it is the only way out. That is
+ *  deliberate: these are readable exactly once, and an X in the corner beside
+ *  them invites exactly the mistake the warning is about. */
+function RecoveryCodesSheet({ codes, onClose, toast }: {
+  codes: string[]; onClose: () => void; toast: (m: string) => void
+}) {
+  const copyCodes = () => {
+    navigator.clipboard?.writeText(codes.join('\n'))
+      .then(() => toast('Copied — paste them somewhere safe')).catch(() => { })
   }
-
   return (
-    <Sheet title="Two-step sign-in" onClose={onClose}>
-      <p className="muted" style={{ fontSize: 13.5, marginTop: 0 }}>
-        On since {st.since ? fmtDateTime(st.since) : 'recently'}.{' '}
-        {st.recovery_left === 0
-          ? 'You have no recovery codes left — make new ones now, or losing your phone means losing the account.'
-          : `${st.recovery_left} recovery code${st.recovery_left === 1 ? '' : 's'} left.`}
+    <Sheet title="Save these recovery codes" onClose={onClose}>
+      <p className="form-hint warn" style={{ marginTop: 0 }}>
+        This is the only time these are shown. They are stored scrambled, so
+        nobody — including you — can read them back from this app. Each one
+        signs you in once if you lose your phone or cannot get to your email.
+        Any older codes no longer work.
       </p>
-      <Field label="Your password">
-        <input className="input" type="password" value={password} autoComplete="current-password"
-          onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
-      </Field>
-      <p className="form-hint">
-        Asked for both actions below on purpose: a session alone should not be able
-        to weaken the account it is signed in to.
-      </p>
-      {err && <p className="form-hint warn">{err}</p>}
-      <button className="btn block" disabled={busy || !password} onClick={regenerate}>
-        {busy ? 'Working…' : 'Make new recovery codes'}
-      </button>
-      <button className="btn danger block" style={{ marginTop: 10 }}
-        disabled={busy || !password} onClick={disable}>
-        Turn off two-step sign-in
-      </button>
+      <div className="card" style={{ padding: 14, margin: '12px 0' }}>
+        <div style={{
+          display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8,
+          fontFamily: 'monospace', fontSize: 14, letterSpacing: '0.04em',
+        }}>
+          {codes.map((c) => <div key={c}>{c}</div>)}
+        </div>
+      </div>
+      <div style={{ display: 'flex', gap: 10 }}>
+        <button className="btn ghost block" onClick={copyCodes}>Copy all</button>
+        <button className="btn block" onClick={onClose}>I have saved them</button>
+      </div>
     </Sheet>
   )
 }

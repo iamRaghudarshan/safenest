@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../auth'
 import { ApiError, api } from '../api'
+import type { EmailCodeSent, TwoFactorChallenge, TwoFactorMethod } from '../types'
 import { useBranding } from '../branding'
 import safenestLogo from '../assets/brand/safenest-logo.png'
 import imgFamily from '../assets/signin/big-family.jpg'
@@ -125,9 +126,48 @@ export default function Login() {
   // Set when the password was right and the account wants its second factor.
   // Holding the challenge here, rather than a "signed in but not really" flag,
   // is what keeps the half-finished state impossible to mistake for a session.
-  const [challenge, setChallenge] = useState<string | null>(null)
+  const [challenge, setChallenge] = useState<TwoFactorChallenge | null>(null)
   const [code, setCode] = useState('')
-  const [useRecovery, setUseRecovery] = useState(false)
+  // Which second factor is being typed. Starts on the first one the server
+  // offers (the app if it is on, else email); recovery is always available.
+  const [method, setMethod] = useState<TwoFactorMethod>('totp')
+  const [emailSent, setEmailSent] = useState('')     // the masked address, once sent
+  const [resendIn, setResendIn] = useState(0)
+  const [sending, setSending] = useState(false)
+
+  // The resend countdown. One timer, ticking only while there is time left.
+  useEffect(() => {
+    if (resendIn <= 0) return
+    const id = window.setTimeout(() => setResendIn((s) => s - 1), 1000)
+    return () => window.clearTimeout(id)
+  }, [resendIn])
+
+  async function sendEmailCode(ch: TwoFactorChallenge) {
+    setErr(''); setSending(true)
+    try {
+      const r = await api<EmailCodeSent>('/api/auth/login/2fa/email',
+        { method: 'POST', body: { challenge: ch.challenge }, auth: false })
+      setEmailSent(r.email_hint)
+      setResendIn(r.resend_in || 60)
+    } catch (e) {
+      // 429 carries how long to wait; show the server's sentence and start the
+      // countdown from it so the button is not a dead end.
+      if (e instanceof ApiError && e.status === 429) {
+        const m = /(\d+)\s*s\b/.exec(e.message)
+        setResendIn(m ? Number(m[1]) : 60)
+      }
+      setErr(e instanceof ApiError ? e.message : 'Could not send the code')
+      if (e instanceof ApiError && /expired/i.test(e.message)) backToPassword()
+    } finally {
+      setSending(false)
+    }
+  }
+
+  function chooseMethod(m: TwoFactorMethod, ch = challenge) {
+    setMethod(m); setCode(''); setErr('')
+    // Choosing email is the request for a code — unless one was just sent.
+    if (m === 'email' && ch && !emailSent && resendIn <= 0) sendEmailCode(ch)
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -135,10 +175,14 @@ export default function Login() {
     try {
       const need2fa = await login(email.trim(), password)
       if (need2fa) {
-        setChallenge(need2fa.challenge)
+        setChallenge(need2fa)
+        setEmailSent(''); setResendIn(0)
         // The password is not needed again and should not sit in memory for the
         // length of a code-entry step.
         setPassword('')
+        const first = (need2fa.methods || ['totp', 'recovery'])[0] || 'recovery'
+        setMethod(first); setCode('')
+        if (first === 'email') sendEmailCode(need2fa)
       }
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : 'Something went wrong')
@@ -152,7 +196,7 @@ export default function Login() {
     if (!challenge) return
     setErr(''); setBusy(true)
     try {
-      await completeTwoFactor(challenge, code.trim())
+      await completeTwoFactor(challenge.challenge, code.trim(), method)
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : 'Something went wrong'
       setErr(msg)
@@ -160,9 +204,8 @@ export default function Login() {
       // A challenge is single-use and short-lived, so once the server says it
       // expired there is nothing left to retry — send them back to the password
       // rather than letting them type codes at a dead challenge.
-      if (err instanceof ApiError && /expired/i.test(err.message)) {
+      if (err instanceof ApiError && (/expired/i.test(err.message) || err.status === 423)) {
         setChallenge(null)
-        setUseRecovery(false)
       }
     } finally {
       setBusy(false)
@@ -170,8 +213,17 @@ export default function Login() {
   }
 
   function backToPassword() {
-    setChallenge(null); setCode(''); setErr(''); setUseRecovery(false)
+    setChallenge(null); setCode(''); setErr(''); setEmailSent(''); setResendIn(0)
   }
+
+  const offered = challenge?.methods || ['totp', 'recovery']
+  const band = method === 'recovery'
+    ? { t: 'Use a recovery code', s: 'One of the codes you saved. Each works once.', ic: Ic.lock }
+    : method === 'email'
+      ? { t: 'Check your email',
+          s: emailSent ? `We sent a code to ${emailSent}` : (sending ? 'Sending a code…' : `We can send a code to ${challenge?.email_hint || 'your email'}`),
+          ic: Ic.mail }
+      : { t: 'Enter your code', s: 'From your authenticator app', ic: Ic.phone }
 
   // The icon an admin uploaded (a rebranded copy shows its own), else SafeNest's.
   const logo = brand.icon_version > 0 ? brand.icons['192'] : safenestLogo
@@ -185,35 +237,58 @@ export default function Login() {
           {challenge ? (
             <form onSubmit={submitCode} className="ln-card">
               <div className="ln-card-band">
-                <span className="ln-band-ic"><Svg d={Ic.phone} size={26} /></span>
+                <span className="ln-band-ic"><Svg d={band.ic} size={26} /></span>
                 <div>
-                  <h2 className="ln-band-t">{useRecovery ? 'Use a recovery code' : 'Enter your code'}</h2>
-                  <div className="ln-band-s">{useRecovery ? 'One of the codes you saved. Each works once.' : 'From your authenticator app'}</div>
+                  <h2 className="ln-band-t">{band.t}</h2>
+                  <div className="ln-band-s">{band.s}</div>
                 </div>
               </div>
               <div className="ln-card-body">
                 <div className="ln-field">
-                  <label htmlFor="ln-code">{useRecovery ? 'Recovery code' : '6-digit code'}</label>
-                  <input id="ln-code" className="ln-input ln-code" value={code} autoFocus required
+                  <label htmlFor="ln-code">{method === 'recovery' ? 'Recovery code' : '6-digit code'}</label>
+                  <input id="ln-code" key={method} className="ln-input ln-code" value={code} autoFocus required
                     onChange={(e) => setCode(e.target.value)}
                     // A one-time code is not a password: autocomplete="one-time-code"
                     // is what lets iOS and Android offer the code from the keyboard.
-                    autoComplete={useRecovery ? 'off' : 'one-time-code'}
-                    inputMode={useRecovery ? 'text' : 'numeric'}
-                    placeholder={useRecovery ? 'xxxx-xxxx' : '000000'}
-                    maxLength={useRecovery ? 32 : 6}
-                    style={{ letterSpacing: useRecovery ? '0.08em' : '0.45em' }} />
+                    autoComplete={method === 'recovery' ? 'off' : 'one-time-code'}
+                    inputMode={method === 'recovery' ? 'text' : 'numeric'}
+                    placeholder={method === 'recovery' ? 'xxxx-xxxx' : '000000'}
+                    maxLength={method === 'recovery' ? 32 : 6}
+                    style={{ letterSpacing: method === 'recovery' ? '0.08em' : '0.45em' }} />
                 </div>
+                {method === 'email' && (
+                  <div className="ln-links" style={{ marginTop: -4 }}>
+                    <span className="ln-note">
+                      {emailSent ? 'The code expires in 10 minutes.' : ''}
+                    </span>
+                    <button type="button" className="ln-link" disabled={sending || resendIn > 0}
+                      onClick={() => challenge && sendEmailCode(challenge)}>
+                      {sending ? 'Sending…' : resendIn > 0 ? `Resend in ${resendIn}s` : (emailSent ? 'Resend code' : 'Email me a code')}
+                    </button>
+                  </div>
+                )}
+                {challenge?.email_unavailable && method === 'recovery' && (
+                  <div className="ln-note">
+                    Email codes are on for this account, but this server cannot send email right now.
+                  </div>
+                )}
                 {err && <div className="ln-err" role="alert">{err}</div>}
                 <button className="ln-btn" disabled={busy || !code.trim()}>
                   {busy ? 'Checking…' : 'Verify and sign in'}
                 </button>
-                <div className="ln-links">
+                <div className="ln-links" style={{ alignItems: 'flex-start' }}>
                   <button type="button" className="ln-link muted" onClick={backToPassword}>Back</button>
-                  <button type="button" className="ln-link"
-                    onClick={() => { setUseRecovery((r) => !r); setCode(''); setErr('') }}>
-                    {useRecovery ? 'Use the app instead' : 'Lost your phone?'}
-                  </button>
+                  <span className="ln-methods">
+                    {offered.includes('totp') && method !== 'totp' && (
+                      <button type="button" className="ln-link" onClick={() => chooseMethod('totp')}>Use the app</button>
+                    )}
+                    {offered.includes('email') && method !== 'email' && (
+                      <button type="button" className="ln-link" onClick={() => chooseMethod('email')}>Email me a code</button>
+                    )}
+                    {method !== 'recovery' && (
+                      <button type="button" className="ln-link" onClick={() => chooseMethod('recovery')}>Use a recovery code</button>
+                    )}
+                  </span>
                 </div>
               </div>
             </form>

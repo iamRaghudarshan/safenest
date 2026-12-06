@@ -355,6 +355,7 @@ that way.
 | Photos/documents | **Never** served by a static mount. `/api/gallery/media/{name}` checks an HMAC signature bound to the owner and an expiry (`signing.py`) |
 | Licences | Ed25519, verified offline on the customer's machine |
 | Rate limits | `ratelimit.py` on every public unauthenticated endpoint |
+| Two-step sign-in | Authenticator app (`totp.py`) and/or email codes (`email_mfa.py`: 6 digits, HMAC-stored in memory, 10 min, single use, 5 tries, 1/min + 5/h per account, only where SMTP is configured — an account with email codes on is never waved through when mail later breaks, it gets recovery codes). One recovery-code set covers both. Every enable/disable/regenerate needs the PASSWORD (403 on a wrong one — never 401, which signs the web tab out). Tests: `backend/tests/test_email_mfa.py` |
 | Headers | `Cache-Control: no-store` on all `/api/*`; HSTS when the forwarded scheme is https; `Server:` carries the app name and replaces uvicorn's banner |
 
 **Never re-add a `StaticFiles` mount over the media tree.** It would make every

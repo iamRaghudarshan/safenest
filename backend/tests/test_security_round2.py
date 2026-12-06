@@ -308,7 +308,7 @@ def test_the_enable_code_cannot_be_replayed_into_a_sign_in(db):
     u = _user(db)
     secret = c.post("/api/auth/2fa/setup", headers=_bearer(u)).json()["secret"]
     code = _now_code(secret)
-    r = c.post("/api/auth/2fa/enable", json={"code": code}, headers=_bearer(u))
+    r = c.post("/api/auth/2fa/enable", json={"code": code, "password": PW}, headers=_bearer(u))
     assert r.status_code == 200, r.text
     ch = c.post("/api/auth/login", json={"email": u.email, "password": PW}).json()["challenge"]
     assert c.post("/api/auth/login/2fa",
@@ -398,7 +398,7 @@ def test_enabling_two_factor_retires_other_sessions(db):
     c = _client(auth.router)
     other = create_token(u)
     secret = c.post("/api/auth/2fa/setup", headers=_bearer(u)).json()["secret"]
-    r = c.post("/api/auth/2fa/enable", json={"code": _now_code(secret), "adopt_token": True},
+    r = c.post("/api/auth/2fa/enable", json={"code": _now_code(secret), "password": PW, "adopt_token": True},
                headers=_bearer(u))
     assert r.status_code == 200
     assert r.json()["recovery_codes"] and r.json()["token"]

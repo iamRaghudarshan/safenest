@@ -2304,6 +2304,9 @@ html.on-auth { background: #EEF0FA; }
 .ln-links { display: flex; justify-content: space-between; gap: 12px; }
 .ln-link { border: 0; background: none; padding: 6px 0; color: var(--brand); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
 .ln-link.muted { color: var(--ln-soft); }
+.ln-link:disabled { color: var(--ln-soft); cursor: default; font-weight: 600; }
+.ln-note { font-size: 13px; color: var(--ln-soft); align-self: center; }
+.ln-methods { display: flex; gap: 14px; flex-wrap: wrap; justify-content: flex-end; }
 .ln-connect { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
               border-radius: 12px; padding: 10px 14px; font-size: 13.5px; font-weight: 650; }
 .ln-connect.lan { background: #DCFCE7; color: #14532D; }

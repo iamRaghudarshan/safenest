@@ -161,11 +161,34 @@ export interface Session {
 export interface TwoFactorChallenge {
   two_factor: true
   challenge: string
-  methods: ('totp' | 'recovery')[]
+  /** In the order to offer them. 'recovery' is always there. */
+  methods: ('totp' | 'email' | 'recovery')[]
+  /** "o•••@example.com" — present when 'email' is offered. */
+  email_hint?: string
+  /** Email codes are on for the account but this server cannot send mail now. */
+  email_unavailable?: boolean
+}
+
+export type TwoFactorMethod = 'totp' | 'email' | 'recovery'
+
+/** What POST /api/auth/login/2fa/email and /2fa/email/start answer. */
+export interface EmailCodeSent {
+  sent: true
+  email_hint: string
+  expires_in: number
+  resend_in: number
 }
 
 export interface TwoFactorStatus {
+  /** The authenticator app (kept under its old name for older clients). */
   enabled: boolean
+  totp?: boolean
+  email?: boolean
+  /** Whether this server can send mail at all — email codes need it. */
+  email_available?: boolean
+  email_hint?: string
+  /** Any second factor on. */
+  any?: boolean
   recovery_left: number
   since: string | null
 }
