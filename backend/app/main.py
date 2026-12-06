@@ -129,6 +129,97 @@ def _sqlite_pending() -> bool:
     return False
 
 
+#: (index name, table, columns). Every lookup index the app relies on, each on
+#: ITS OWN table. create_all() adds model indexes only to tables it creates, and
+#: most of these tables (or the columns) predate the index, so they are asked for
+#: by name at every startup. Names match what SQLAlchemy derives from
+#: `index=True` (ix_<table>_<column>) where a model already declares one, so a
+#: fresh install and an upgraded one end up with the same set, not two copies.
+_LOOKUP_INDEXES = (
+    # Gallery: dedup keys and the listing shapes.
+    ("ix_gallery_photos_content_hash", "gallery_photos", "content_hash"),
+    ("ix_gallery_photos_phash", "gallery_photos", "phash"),
+    ("ix_gallery_photos_source_hash", "gallery_photos", "source_hash"),
+    ("ix_gallery_photos_place", "gallery_photos", "place"),
+    # /media/{variant}/{name} looks every image request up by filename; with no
+    # index each thumbnail of a grid was a full table scan.
+    ("ix_gallery_photos_filename", "gallery_photos", "filename"),
+    ("ix_gallery_user_trash_taken", "gallery_photos", "user_id, is_trashed, taken_at"),
+    # The timeline's whole filter + sort, so a page is read in index order
+    # instead of filesorting the user's entire library on every scroll.
+    ("ix_gallery_timeline", "gallery_photos",
+     "user_id, is_trashed, is_archived, taken_at, shot_at, id"),
+    # Documents: the folder view, the bin and the dedup key.
+    ("ix_documents_user_id", "documents", "user_id"),
+    ("ix_documents_folder", "documents", "user_id, folder_id, is_trashed"),
+    ("ix_documents_folder_id", "documents", "folder_id"),
+    ("ix_documents_content_hash", "documents", "content_hash"),
+    # Faces and people.
+    ("ix_pp_person_photo", "photo_people", "person_id, photo_id"),
+    ("ix_pp_photo", "photo_people", "photo_id"),
+    ("ix_people_user", "people", "user_id"),
+    # Money: a month's expenses are a range on txn_date within one user.
+    ("ix_expenses_user_date", "expenses", "user_id, txn_date"),
+    ("ix_audit_user_id", "audit_logs", "user_id, id"),
+    # Small per-user tables: every query is "this user's rows".
+    ("ix_reminders_user", "reminders", "user_id"),
+    ("ix_todos_user", "todos", "user_id"),
+    ("ix_habits_user", "habits", "user_id"),
+    ("ix_habit_logs_habit_date", "habit_logs", "habit_id, log_date"),
+    ("ix_habit_logs_user", "habit_logs", "user_id"),
+    ("ix_vault_items_user", "vault_items", "user_id"),
+    ("ix_loans_user", "loans", "user_id"),
+    ("ix_credit_cards_user", "credit_cards", "user_id"),
+    ("ix_insurance_user", "insurance", "user_id"),
+    ("ix_investments_user", "investments", "user_id"),
+)
+
+
+def _ensure_indexes() -> None:
+    """Create any missing lookup index. Idempotent; safe on MySQL and SQLite.
+
+    A failure is LOGGED, never swallowed: the loop this replaced said
+    `except: pass`, which is how ix_documents_folder failed on every boot for
+    months (no such column on gallery_photos) and ix_documents_content_hash
+    went onto the wrong table, with nothing in any log.
+    """
+    sqlite = settings.is_sqlite
+    with engine.connect() as conn:
+        if not sqlite:
+            # The old loop created this on gallery_photos, where it duplicates
+            # ix_gallery_photos_content_hash. It belongs on documents (below).
+            try:
+                misplaced = conn.execute(text(
+                    "SELECT COUNT(*) FROM information_schema.statistics "
+                    "WHERE table_schema = DATABASE() AND table_name = 'gallery_photos' "
+                    "AND index_name = 'ix_documents_content_hash'")).scalar()
+                if misplaced:
+                    conn.execute(text("DROP INDEX ix_documents_content_hash ON gallery_photos"))
+                    conn.commit()
+                    print("[migrate] dropped misplaced ix_documents_content_hash on gallery_photos")
+            except Exception as exc:
+                conn.rollback()
+                print(f"[migrate] could not drop misplaced index: {exc}")
+
+        for name, table, cols in _LOOKUP_INDEXES:
+            try:
+                if sqlite:
+                    conn.execute(text(f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({cols})"))
+                else:
+                    have = conn.execute(text(
+                        "SELECT COUNT(*) FROM information_schema.statistics "
+                        "WHERE table_schema = DATABASE() AND table_name = :t "
+                        "AND index_name = :i"), {"t": table, "i": name}).scalar()
+                    if have:
+                        continue
+                    conn.execute(text(f"CREATE INDEX {name} ON {table} ({cols})"))
+                    print(f"[migrate] index {name} created on {table}")
+                conn.commit()
+            except Exception as exc:
+                conn.rollback()
+                print(f"[migrate] index {name} on {table} NOT created: {exc}")
+
+
 def _migrate() -> None:
     """Idempotent schema top-ups for tables created before a column existed.
 
@@ -168,6 +259,7 @@ def _migrate() -> None:
                           "Resolve them in Gallery -> Duplicates, then restart to "
                           "finish applying the fix. Nothing has been deleted."
                           % dupes)
+        _ensure_indexes()
         _seed_module_grants()
         return
 
@@ -326,18 +418,9 @@ def _migrate() -> None:
             ), {"t": table, "c": column}).scalar()
             if not exists:
                 conn.execute(text(ddl))
-        # Indexes for fast dedup lookups (ignore if they already exist).
-        for idx, col in (("ix_gallery_photos_content_hash", "content_hash"),
-                         ("ix_gallery_photos_phash", "phash"),
-                         # The composite the gallery listing actually uses:
-                         # this user's photos, not binned, newest taken first.
-                         ("ix_gallery_user_trash_taken", "user_id, is_trashed, taken_at"),
-                         ("ix_documents_folder", "user_id, folder_id, is_trashed"),
-                         ("ix_documents_content_hash", "content_hash")):
-            try:
-                conn.execute(text(f"CREATE INDEX {idx} ON gallery_photos ({col})"))
-            except Exception:
-                pass
+    # Lookup indexes: see _ensure_indexes (it used to be a loop here that put
+    # every index on gallery_photos, whatever table it was meant for).
+    _ensure_indexes()
 
     # The one index that is NOT allowed to fail quietly.
     #
@@ -1227,8 +1310,14 @@ async def security_headers(request: Request, call_next):
     # Set these explicitly rather than relying on defaults.
     path = request.url.path
     if path.startswith("/api/"):
-        # Personal data: never let a shared proxy or browser hold on to it.
-        resp.headers["Cache-Control"] = "no-store"
+        # Personal data: never let a shared proxy or browser hold on to it —
+        # unless the route chose its own policy. Signed media and avatars send
+        # `private, max-age=…` (browser-only, owner-bound URL); overwriting that
+        # with no-store made every thumbnail a fresh download on every visit and
+        # forbade even ETag revalidation. A route that says nothing still gets
+        # no-store, so every JSON response keeps the old behaviour.
+        if "cache-control" not in resp.headers:
+            resp.headers["Cache-Control"] = "no-store"
     elif path.startswith("/assets/"):
         # Vite content-hashes these, so a new build is a new URL — cache hard.
         # Only a file that was actually found: a 404 marked immutable would be

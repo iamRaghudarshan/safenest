@@ -38,16 +38,39 @@ def _labels(raw) -> list:
         return []
 
 
-def _present(n: Note, db: Session) -> dict:
+def _items_by_note(db: Session, note_ids: list) -> dict:
+    """Every checklist line for these notes in ONE query, grouped by note.
+
+    _present used to run one query per note, so a Notes screen of 1000 notes
+    was 1001 queries."""
+    out: dict = {nid: [] for nid in note_ids}
+    if not note_ids:
+        return out
+    # In slices of 500: an old SQLite allows only 999 bound parameters.
+    for i in range(0, len(note_ids), 500):
+        rows = (db.query(NoteItem).filter(NoteItem.note_id.in_(note_ids[i:i + 500]))
+                .order_by(NoteItem.note_id.asc(), NoteItem.position.asc(),
+                          NoteItem.id.asc()).all())
+        for it in rows:
+            out.setdefault(it.note_id, []).append(it)
+    return out
+
+
+def _present(n: Note, db: Session, items: list | None = None) -> dict:
     d = to_dict(n)
     d["labels"] = _labels(n.labels)
     d["pinned"] = bool(n.pinned)
     d["archived"] = bool(n.archived)
-    items = (db.query(NoteItem).filter(NoteItem.note_id == n.id)
-             .order_by(NoteItem.position.asc(), NoteItem.id.asc()).all())
+    if items is None:
+        items = _items_by_note(db, [n.id])[n.id]
     d["items"] = [{"id": it.id, "text": it.text, "checked": bool(it.checked),
                    "position": it.position} for it in items]
     return d
+
+
+def _like_escape(s: str) -> str:
+    """Make `s` literal inside a LIKE pattern (escape character '!')."""
+    return s.replace("!", "!!").replace("%", "!%").replace("_", "!_")
 
 
 def _set_items(db: Session, note: Note, user: User, items) -> None:
@@ -87,12 +110,26 @@ def index(bucket: str = "active", label: str = "", q: str = "",
         sel = sel.filter(or_(Note.title.ilike(like), Note.body.ilike(like),
                              Note.id.in_(hit_items) if hit_items else Note.id == -1))
 
+    lab = label.strip()
+    if lab:
+        # Filtered in SQL, BEFORE the limit. It was applied in Python to the
+        # first 1000 rows, so a label view on a big library silently missed
+        # notes. Labels are stored as a JSON array, so a label appears as its
+        # JSON string — quotes included, which stops "work" matching "homework".
+        # Both escapings are tried: json.dumps writes \uXXXX for non-ASCII by
+        # default, and a row written another way may hold the raw text. The
+        # exact Python check below drops any LIKE false positive.
+        forms = {json.dumps(lab), json.dumps(lab, ensure_ascii=False)}
+        sel = sel.filter(or_(*[Note.labels.like(f"%{_like_escape(f)}%", escape="!")
+                               for f in forms]))
+
     # Pinned first, then manual order, then most-recently-touched — Keep's order.
     rows = sel.order_by(Note.pinned.desc(), Note.position.asc(),
                         Note.updated_at.desc()).limit(1000).all()
-    out = [_present(r, db) for r in rows]
-    if label.strip():
-        out = [n for n in out if label.strip() in n["labels"]]
+    if lab:
+        rows = [r for r in rows if lab in _labels(r.labels)]
+    items = _items_by_note(db, [r.id for r in rows])
+    out = [_present(r, db, items.get(r.id, [])) for r in rows]
 
     # Every label in use (excluding the bin), for the client's label rail.
     all_labels = sorted({lab for r in db.query(Note.labels).filter(

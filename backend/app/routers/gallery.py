@@ -19,7 +19,8 @@ from fastapi.responses import FileResponse, Response
 from PIL import Image, ImageFile, ImageOps
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
+from starlette.concurrency import run_in_threadpool
 
 try:
     import pillow_heif
@@ -31,7 +32,7 @@ from .. import ist
 from .. import bursts as _bursts
 from .. import photoedit
 from .. import dialect, indexer, nlquery, places, smartalbum, storage, vision
-from ..database import get_db
+from ..database import get_db, release
 from ..helpers import audit
 from ..models import (Album, AlbumPhoto, Document, GalleryPhoto, Person,
                       PhotoFace, PhotoLabel, PhotoPerson, PhotoVector, User)
@@ -73,6 +74,9 @@ MAX_CHUNKED_BYTES = 16 * 1024 * 1024 * 1024
 #: an upload that would have fitted is a worse mistake than accepting one that
 #: then runs out — the second case is caught during the write.
 MAX_CHUNK_ESTIMATE = 64 * 1024 * 1024
+
+#: How much of a chunked upload is gathered before one threaded disk write.
+_CHUNK_WRITE_BATCH = 8 * 1024 * 1024
 
 #: Kept free whatever happens. A computer with nothing left is not a computer
 #: that can finish the upload either: the finished video has to be MOVED out
@@ -288,6 +292,8 @@ def media(variant: str, name: str, t: str = "", db: Session = Depends(get_db)):
         if not face or not verify(face.user_id, f"{variant}/{name}", t):
             raise HTTPException(404, "Not found")
         path = storage.media_path(storage.GALLERY, face.user_id, storage.FACE, name)
+        # Free the pooled connection before the bytes go out (database.release).
+        release(db)
         if not os.path.isfile(path):
             raise HTTPException(404, "Not found")
         return FileResponse(path, media_type="image/jpeg",
@@ -310,12 +316,16 @@ def media(variant: str, name: str, t: str = "", db: Session = Depends(get_db)):
         raise HTTPException(404, "Not found")
 
     path = photo_path(photo, variant)
+    photo_kind = photo.kind or ""
+    # Everything needed is in hand; free the pooled connection before the file
+    # is streamed, or a grid of thumbnails pins the whole pool (database.release).
+    release(db)
     if not os.path.isfile(path):
         # A video whose poster frame could not be decoded (iPhone HEVC that the
         # shipped OpenCV can't read is the common case) has no <stem>.jpg on disk.
         # Serve a neutral dark tile rather than 404, so the grid shows a clean
         # placeholder under the play button instead of a broken image.
-        if variant == storage.THUMB and (photo.kind or "") == "video":
+        if variant == storage.THUMB and photo_kind == "video":
             return Response(_video_placeholder(), media_type="image/jpeg",
                             headers={"Cache-Control": "private, max-age=3600"})
         raise HTTPException(404, "Not found")
@@ -738,8 +748,17 @@ def index(offset: int = 0, limit: int = 150, fav: int = 0, q: str = "", album: i
         total = len(keep)
         rows = keep[offset:offset + limit]
     else:
-        total = sel.count()
-        rows = sel.order_by(*order).offset(offset).limit(limit).all()
+        # ocr_text is matched by search but never sent; leave it on disk.
+        rows = (sel.options(defer(GalleryPhoto.ocr_text))
+                .order_by(*order).offset(offset).limit(limit).all())
+        # A short page is the last one, and then the total is simply where it
+        # ends — no COUNT over the whole library. (Counting is still done for
+        # every full page: both clients read `total` on every page to decide
+        # whether there is more, so it cannot be dropped after the first.)
+        if len(rows) < limit and (rows or offset == 0):
+            total = offset + len(rows)
+        else:
+            total = sel.count()
     items = [_present(p) for p in rows]
     if bursts:
         # ANNOTATED, NOT REMOVED. Every photo still comes back on the page it
@@ -966,13 +985,19 @@ def repair_videos(user: User = Depends(guard("gallery", "create")),
                                   r.filename)
         if not os.path.isfile(path):
             continue
+        # Only the header is needed to classify. Every video used to be read
+        # whole into RAM here, and _faststart then needed as much again — one
+        # 4 GB clip was ~8 GB of memory inside a single request.
         with open(path, "rb") as f:
-            raw = f.read()
-        if not looks_like_video(raw, r.filename):
+            head = f.read(64)
+        if not looks_like_video(head, r.filename):
             # A still image mis-stored as a video. store_photo decodes HEIC,
             # thumbnails and de-duplicates correctly and commits the photo; only
             # if it did not raise do we remove the video row and its files, so an
             # image that cannot be decoded is left as it was rather than lost.
+            # (A still is photo-sized, so reading it whole is fine.)
+            with open(path, "rb") as f:
+                raw = f.read()
             try:
                 store_photo(db, user, raw, r.orig_name or "")
             except Exception:
@@ -983,11 +1008,18 @@ def repair_videos(user: User = Depends(guard("gallery", "create")),
             db.delete(r)
             reclassified += 1
         else:
-            fast = _faststart(raw)
-            if fast:
-                storage.save(storage.GALLERY, user.id, storage.ORIGINAL,
-                             r.filename, fast)
-                faststarted += 1
+            # The bounded-memory re-mux (8 MB window, verified before use),
+            # written beside the original and swapped in atomically.
+            tmp = path + ".faststart.tmp"
+            if faststart_file(path, tmp):
+                try:
+                    os.replace(tmp, path)
+                    faststarted += 1
+                except OSError as exc:
+                    # Windows refuses while somebody is playing the clip; it
+                    # stays as it was and the next run picks it up.
+                    _drop(tmp)
+                    print(f"[gallery] repair-videos could not swap {r.filename}: {exc}")
     db.commit()
     return {"reclassified": reclassified, "faststarted": faststarted,
             "scanned": len(rows)}
@@ -1087,22 +1119,31 @@ def places_list(user: User = Depends(guard("gallery", "view")),
     simply absent; most libraries are mostly that, and an "Unknown" bucket
     holding four fifths of someone's photos is not a place.
     """
-    rows = (db.query(GalleryPhoto.id, GalleryPhoto.lat, GalleryPhoto.lon)
+    rows = (db.query(GalleryPhoto.id, GalleryPhoto.lat, GalleryPhoto.lon,
+                     GalleryPhoto.taken_at, GalleryPhoto.shot_at,
+                     GalleryPhoto.filename, GalleryPhoto.kind)
             .filter(GalleryPhoto.user_id == user.id, GalleryPhoto.is_trashed == 0,
                     GalleryPhoto.lat.isnot(None), GalleryPhoto.lon.isnot(None))
             .all())
+    by_id = {r.id: r for r in rows}
     groups = places.cluster([(r.id, float(r.lat), float(r.lon)) for r in rows])
+
+    def _newest_key(r):
+        # The order the cover query used: taken_at DESC, shot_at DESC, id DESC,
+        # with NULL dates last (as both MySQL and SQLite sort NULL in DESC).
+        return (r.taken_at is not None, r.taken_at or date.min,
+                r.shot_at is not None, r.shot_at or datetime.min, r.id)
+
     out = []
     for g in groups:
-        # One cover each. The ids come back in scan order, so ask the database
-        # for the newest rather than taking whichever was seen first.
-        cover = (db.query(GalleryPhoto)
-                 .filter(GalleryPhoto.id.in_(g["ids"][:500]))
-                 .order_by(GalleryPhoto.taken_at.desc(), GalleryPhoto.shot_at.desc(),
-                           GalleryPhoto.id.desc())
-                 .first())
+        # One cover each — the newest photo in the place, picked from the rows
+        # already loaded. This was two queries per place (a cover SELECT and a
+        # get() in _cover_url), i.e. 2 x places round trips per request.
+        members = [by_id[i] for i in g["ids"][:500] if i in by_id]
+        cover = max(members, key=_newest_key) if members else None
         item = {k: v for k, v in g.items() if k != "ids"}
-        item["cover_url"] = _cover_url(db, cover.id) if cover else None
+        item["cover_url"] = (media_url(user.id, storage.THUMB, thumb_name(cover))
+                             if cover else None)
         out.append(item)
     return {"items": out, "total": len(out),
             "located": len(rows), "radius_km": places.CLUSTER_KM}
@@ -2237,6 +2278,28 @@ async def upload_chunk(request: Request,
                 f"({free // (1024 * 1024)} MB free).")
 
     written = have
+    # Pieces are gathered into ~8 MB batches and each batch is written on a
+    # worker thread, so a slow disk (an external drive) never blocks the event
+    # loop that every other request shares.
+    buf = bytearray()
+
+    async def _flush(f) -> None:
+        if not buf:
+            return
+        data = bytes(buf)
+        buf.clear()
+        try:
+            await run_in_threadpool(f.write, data)
+        except OSError as e:
+            # The disk filled anyway — another process, or an estimate that
+            # was too kind. Say so plainly instead of letting a bare OSError
+            # become a 500 the phone reports as "something went wrong".
+            f.close()
+            _drop(path)
+            raise HTTPException(
+                507, "Your computer ran out of space while saving this "
+                     "file.") from e
+
     with open(path, "ab") as f:
         async for piece in request.stream():
             if not piece:
@@ -2247,17 +2310,10 @@ async def upload_chunk(request: Request,
                 os.remove(path)
                 raise HTTPException(
                     413, f"File too large (max {limit // (1024 * 1024)} MB)")
-            try:
-                f.write(piece)
-            except OSError as e:
-                # The disk filled anyway — another process, or an estimate that
-                # was too kind. Say so plainly instead of letting a bare OSError
-                # become a 500 the phone reports as "something went wrong".
-                f.close()
-                _drop(path)
-                raise HTTPException(
-                    507, "Your computer ran out of space while saving this "
-                         "file.") from e
+            buf.extend(piece)
+            if len(buf) >= _CHUNK_WRITE_BATCH:
+                await _flush(f)
+        await _flush(f)
 
     if total <= 0 or written < total:
         # More to come. Nothing is in the gallery yet, and that is correct: a
@@ -2279,16 +2335,26 @@ async def upload_chunk(request: Request,
             head = probe.read(64)
     except OSError:
         head = b""
+    # FILING RUNS ON A WORKER THREAD. store_video_path hashes the whole clip,
+    # rewrites it for fast start, decodes a poster and may run ffmpeg — minutes
+    # for a 4K recording — and store_photo decodes HEIC. Run here, on the event
+    # loop, they froze the entire app for that long (the same freeze upload()'s
+    # docstring measured and fixed by becoming a `def`).
     if bool(duration_ms) or looks_like_video(head, filename):
-        out = store_video_path(db, user, path, filename or "upload",
-                               duration_ms=duration_ms)
+        out = await run_in_threadpool(store_video_path, db, user, path,
+                                      filename or "upload", duration_ms=duration_ms)
         return {**out, "upload_id": upload_id, "received": written,
                 "complete": True}
 
-    with open(path, "rb") as f:
-        blob = f.read()
-    os.remove(path)
-    out = store_photo(db, user, blob, filename or "upload", duration_ms=duration_ms)
+    def _read_and_drop() -> bytes:
+        with open(path, "rb") as fh:
+            data = fh.read()
+        os.remove(path)
+        return data
+
+    blob = await run_in_threadpool(_read_and_drop)
+    out = await run_in_threadpool(store_photo, db, user, blob, filename or "upload",
+                                  duration_ms=duration_ms)
     return {**out, "upload_id": upload_id, "received": written, "complete": True}
 
 
@@ -3268,30 +3334,54 @@ def store_photo(db: Session, user: User, raw: bytes, filename: str,
     return {"item": _present(photo), "faces_found": faces_found, "duplicate": False}
 
 
-def _backfill_hashes(db: Session, uid: int) -> None:
+def _backfill_hashes(db: Session, uid: int) -> dict:
     """Compute content_hash for the user's photos that predate the column
-    (or were uploaded before hashing) by hashing their stored full-size file."""
+    (or were uploaded before hashing) by hashing their stored full-size file.
+
+    Returns {photo id: hash} for rows that could NOT be stored because another
+    row of this user already has that hash. uq_gallery_user_content forbids a
+    second copy, and writing it anyway failed the whole commit — so the
+    duplicate finder broke (422 "That value already exists") on every call,
+    precisely when there were duplicates to find. Such a row stays unhashed and
+    the caller groups it in memory instead.
+
+    Hashed by streaming (hash_file), not by reading each original whole.
+    """
     rows = (db.query(GalleryPhoto)
             .filter(GalleryPhoto.user_id == uid,
                     (GalleryPhoto.content_hash.is_(None)) | (GalleryPhoto.content_hash == ""))
             .all())
-    changed = False
+    if not rows:
+        return {}
+    taken = {h for (h,) in db.query(GalleryPhoto.content_hash)
+             .filter(GalleryPhoto.user_id == uid,
+                     GalleryPhoto.content_hash.isnot(None),
+                     GalleryPhoto.content_hash != "").all()}
+    collided: dict = {}
     for p in rows:
         try:
-            with open(photo_path(p, storage.ORIGINAL), "rb") as fh:
-                p.content_hash = hashlib.sha256(fh.read()).hexdigest()
-                changed = True
+            h = hash_file(photo_path(p, storage.ORIGINAL))
         except (OSError, ValueError):
             continue
-    if changed:
-        db.commit()
+        if h in taken:
+            collided[p.id] = h
+            continue
+        p.content_hash = h
+        try:
+            db.commit()
+            taken.add(h)
+        except IntegrityError:
+            # Another request hashed or uploaded the same bytes meanwhile.
+            db.rollback()
+            collided[p.id] = h
+    return collided
 
 
 @router.get("/duplicates")
 def duplicates(user: User = Depends(guard("gallery", "view")), db: Session = Depends(get_db)):
     """Group live photos that share identical content. Suggests keeping the
     earliest of each group and trashing the rest."""
-    _backfill_hashes(db, user.id)
+    collided = _backfill_hashes(db, user.id)
     rows = (db.query(GalleryPhoto)
             .filter(GalleryPhoto.user_id == user.id, GalleryPhoto.is_trashed == 0,
                     GalleryPhoto.content_hash.isnot(None), GalleryPhoto.content_hash != "")
@@ -3299,6 +3389,18 @@ def duplicates(user: User = Depends(guard("gallery", "view")), db: Session = Dep
     buckets: dict[str, list[GalleryPhoto]] = {}
     for p in rows:
         buckets.setdefault(p.content_hash, []).append(p)
+    # Rows whose hash could not be stored (it already belongs to another row)
+    # are duplicates by definition; group them by the hash computed above.
+    if collided:
+        extra_rows = (db.query(GalleryPhoto)
+                      .filter(GalleryPhoto.user_id == user.id,
+                              GalleryPhoto.is_trashed == 0,
+                              GalleryPhoto.id.in_(list(collided)))
+                      .all())
+        for p in extra_rows:
+            buckets.setdefault(collided[p.id], []).append(p)
+        for ps in buckets.values():
+            ps.sort(key=lambda x: x.id)
 
     groups = []
     extra = 0

@@ -21,8 +21,23 @@ def _mac(owner_id: int, name: str, exp: int) -> str:
 
 def sign(owner_id: int, name: str, ttl: int | None = None) -> str:
     """Return the `exp.mac` query token for one file belonging to one user."""
-    exp = int(time.time()) + (ttl or settings.media_url_ttl)
+    exp = _bucketed_expiry(int(time.time()), ttl or settings.media_url_ttl)
     return f"{exp}.{_mac(owner_id, name, exp)}"
+
+
+def _bucketed_expiry(now: int, ttl: int) -> int:
+    """`now + ttl`, rounded UP to a bucket boundary (an hour for the 24 h TTL).
+
+    With the raw `now + ttl` the token — and so the URL, which is the browser's
+    cache key — changed every second, so every list refresh re-downloaded every
+    thumbnail even though the response said max-age=3600. Rounded, the same file
+    gets the same URL for the whole bucket and the browser cache works.
+
+    Rounding up, never down: a URL is always valid for at least `ttl` (and at
+    most ttl + bucket). The bucket is a quarter of the TTL capped at an hour, so
+    a short-lived link stays short-lived."""
+    bucket = max(1, min(3600, ttl // 4))
+    return -(-(now + ttl) // bucket) * bucket
 
 
 def verify(owner_id: int, name: str, token: str) -> bool:

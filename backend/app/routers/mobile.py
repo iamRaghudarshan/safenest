@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session as DbSession
 
 from .. import bundler
-from ..database import get_db
+from ..database import get_db, release
 from ..helpers import audit
 from ..models import User
 from ..ratelimit import rate_limit
@@ -103,5 +103,6 @@ def download(request: Request, platform: str = "android",
           meta={"platform": plat, "version": str(meta.get("version", "")),
                 "bytes": apk.stat().st_size},
           request=request)
+    release(db)   # don't hold a pooled connection for the transfer
     return FileResponse(apk, filename=apk.name,
                         media_type="application/vnd.android.package-archive")

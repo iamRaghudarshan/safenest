@@ -6,6 +6,7 @@ images and PDFs, with size/type validation and image thumbnails."""
 import hashlib
 import io
 import os
+import shutil
 import uuid
 import zipfile
 import tempfile
@@ -16,7 +17,7 @@ from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 from PIL import Image
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 try:
     import pillow_heif
@@ -29,7 +30,7 @@ from .. import sheetfile
 from .. import storage
 from ..config import settings
 from .. import officedoc
-from ..database import get_db
+from ..database import get_db, release
 from ..helpers import audit
 from ..models import Document, DocumentFolder, DocumentVersion, User
 from ..security import guard
@@ -118,20 +119,54 @@ BLOCKED_EXT = {"exe", "com", "bat", "cmd", "msi", "scr", "pif", "cpl", "jar",
 MAX_NAME = 200
 
 
-async def _read_capped(file: UploadFile, limit: int) -> bytes:
-    """Read an upload into memory, aborting once it exceeds `limit`."""
+def _read_capped_sync(file: UploadFile, limit: int) -> bytes:
+    """Read an upload into memory, aborting once it exceeds `limit`.
+
+    Sync on purpose: the routes calling it are plain `def` (threadpooled).
+    limit <= 0 is "no limit". The owner asked for no ceiling on their own
+    files, and an invented one is not something they can argue with."""
     chunks, total = [], 0
     while True:
-        chunk = await file.read(1024 * 1024)
+        chunk = file.file.read(1024 * 1024)
         if not chunk:
             break
         total += len(chunk)
-        # limit <= 0 is "no limit". The owner asked for no ceiling on their own
-        # files, and an invented one is not something they can argue with.
         if limit > 0 and total > limit:
             raise HTTPException(413, _too_big())
         chunks.append(chunk)
     return b"".join(chunks)
+
+
+def _spool(file: UploadFile, limit: int) -> tuple[str, int]:
+    """Copy an upload to a temporary file in 8 MB pieces; (path, size).
+
+    The upload used to be joined into one bytes object, and document_max_mb
+    defaults to 0 (no limit), so a 4 GB file meant 4 GB of RAM — the "RAM ran
+    out" class of outage. On disk the cost is the file's size on disk, which
+    it is going to occupy anyway. The caller owns the temp file."""
+    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".upload")
+    total = 0
+    try:
+        with tmp:
+            while True:
+                chunk = file.file.read(8 * 1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if limit > 0 and total > limit:
+                    raise HTTPException(413, _too_big())
+                tmp.write(chunk)
+    except BaseException:
+        _unlink_quiet(tmp.name)
+        raise
+    return tmp.name, total
+
+
+def _unlink_quiet(path: str) -> None:
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
 
 
 def _fmt(d) -> str | None:
@@ -279,7 +314,9 @@ def index(category: str = "", q: str = "", fav: int = 0, folder: str = "",
     else:
         order = [Document.is_favorite.desc(), Document.created_at.desc(),
                  Document.id.desc()]
-    rows = query.order_by(*order).all()
+    # ocr_text is searched (above) but never sent; deferring it keeps a whole
+    # page of scanned text out of every list response's memory.
+    rows = query.options(defer(Document.ocr_text)).order_by(*order).all()
 
     # The folders sitting alongside these files, when browsing a tree.
     folders = []
@@ -290,7 +327,9 @@ def index(category: str = "", q: str = "", fav: int = 0, folder: str = "",
               .filter(DocumentFolder.parent_id.is_(None) if in_folder == 0
                       else DocumentFolder.parent_id == in_folder)
               .order_by(DocumentFolder.name.asc()))
-        folders = [_folder(db, f) for f in fq.all()]
+        frows = fq.all()
+        fcounts = _folder_counts(db, user.id, [f.id for f in frows])
+        folders = [_folder(db, f, fcounts) for f in frows]
     # per-category counts (ignores current filter, for the chip badges)
     counts = dict(db.query(Document.category, func.count(Document.id))
                   .filter(Document.user_id == user.id, Document.is_trashed == 0)
@@ -308,15 +347,31 @@ def index(category: str = "", q: str = "", fav: int = 0, folder: str = "",
 
 # -------------------------------------------------------------------- folders
 
-def _folder(db: Session, f: DocumentFolder) -> dict:
-    """One folder, with the counts a file manager shows on the tile."""
-    docs = (db.query(func.count(Document.id))
-            .filter(Document.user_id == f.user_id, Document.folder_id == f.id,
-                    Document.is_trashed == 0).scalar() or 0)
-    subs = (db.query(func.count(DocumentFolder.id))
-            .filter(DocumentFolder.user_id == f.user_id,
-                    DocumentFolder.parent_id == f.id,
-                    DocumentFolder.is_trashed == 0).scalar() or 0)
+def _folder_counts(db: Session, uid: int, fids: list) -> tuple[dict, dict]:
+    """Document and sub-folder counts for many folders in two grouped queries,
+    instead of two COUNTs per folder tile (an N+1 on every folder view)."""
+    if not fids:
+        return {}, {}
+    docs = dict(db.query(Document.folder_id, func.count(Document.id))
+                .filter(Document.user_id == uid, Document.folder_id.in_(fids),
+                        Document.is_trashed == 0)
+                .group_by(Document.folder_id).all())
+    subs = dict(db.query(DocumentFolder.parent_id, func.count(DocumentFolder.id))
+                .filter(DocumentFolder.user_id == uid,
+                        DocumentFolder.parent_id.in_(fids),
+                        DocumentFolder.is_trashed == 0)
+                .group_by(DocumentFolder.parent_id).all())
+    return docs, subs
+
+
+def _folder(db: Session, f: DocumentFolder, counts: tuple | None = None) -> dict:
+    """One folder, with the counts a file manager shows on the tile.
+
+    `counts` is _folder_counts()'s result when listing many folders at once."""
+    if counts is None:
+        counts = _folder_counts(db, f.user_id, [f.id])
+    docs = counts[0].get(f.id, 0)
+    subs = counts[1].get(f.id, 0)
     return {"id": f.id, "name": f.name, "parent_id": f.parent_id,
             "documents": int(docs), "folders": int(subs),
             "updated_at": f.updated_at.isoformat() if f.updated_at else None}
@@ -600,6 +655,12 @@ def preview(id: int, user: User = Depends(guard("documents", "view")),
     return {"kind": "text", "text": text, "truncated": clipped, "size_bytes": size}
 
 
+#: Formats that do not shrink when zipped (see export_zip).
+_PRECOMPRESSED = {"pdf", "jpg", "jpeg", "png", "webp", "gif", "heic", "heif",
+                  "mp4", "mov", "mp3", "zip", "rar", "7z", "gz",
+                  "docx", "xlsx", "pptx", "odt", "ods", "odp"}
+
+
 @router.post("/export")
 def export_zip(body: dict = Body(...),
                user: User = Depends(guard("documents", "view")),
@@ -659,7 +720,11 @@ def export_zip(body: dict = Body(...),
                     name = f"{base} ({n}).{d.ext or 'bin'}"
                     n += 1
                 used.add(name.lower())
-                z.write(path, arcname=name)
+                # PDFs, photos, videos and Office files are already compressed;
+                # deflating them again burns CPU for nothing.
+                ctype = (zipfile.ZIP_STORED if (d.ext or "").lower() in _PRECOMPRESSED
+                         else zipfile.ZIP_DEFLATED)
+                z.write(path, arcname=name, compress_type=ctype)
     finally:
         tmp.close()
 
@@ -668,6 +733,7 @@ def export_zip(body: dict = Body(...),
         raise HTTPException(409, "None of those files are on the disk")
 
     audit(db, user.id, "export", "document", None, {"count": len(used)})
+    release(db)   # see database.release
     return FileResponse(
         tmp.name, media_type="application/zip",
         filename=f"documents-{ist.now().strftime('%Y-%m-%d')}.zip",
@@ -738,13 +804,16 @@ def empty_trash(user: User = Depends(guard("documents", "delete")), db: Session 
     return {"deleted": len(rows)}
 
 
-def _checked_upload(filename: str | None, raw: bytes) -> tuple[str, str]:
+def _checked_upload(filename: str | None, raw: bytes | None = None,
+                    path: str | None = None) -> tuple[str, str]:
     """The extension and MIME type an uploaded document is stored under.
 
     Shared by create and replace. Replace used to skip all of it — any
     extension, no byte check, and the MIME taken from the client's
     Content-Type — so a file refused on the way in could be swapped in
     afterwards over a harmless one.
+
+    Takes the bytes, or the path of a spooled upload (create streams to disk).
     """
     ext = (os.path.splitext(filename or "")[1].lstrip(".") or "").lower()[:12]
     if ext == "jpe":
@@ -759,11 +828,17 @@ def _checked_upload(filename: str | None, raw: bytes) -> tuple[str, str]:
     # and is inert no matter what is inside it, so demanding it prove its format
     # would reject perfectly good files for no gain.
     if ext == "pdf":
-        if not raw.startswith(b"%PDF-"):
+        if raw is not None:
+            head = raw[:5]
+        else:
+            with open(path, "rb") as fh:
+                head = fh.read(5)
+        if not head.startswith(b"%PDF-"):
             raise HTTPException(415, "That file isn't a valid PDF")
     elif ext in IMAGE_EXT:
         try:
-            Image.open(io.BytesIO(raw)).verify()
+            with Image.open(io.BytesIO(raw) if raw is not None else path) as im:
+                im.verify()
         except Exception:
             raise HTTPException(415, "That file isn't a valid image")
 
@@ -773,30 +848,39 @@ def _checked_upload(filename: str | None, raw: bytes) -> tuple[str, str]:
 
 
 @router.post("")
-async def create(file: UploadFile = File(...), title: str = Form(""), category: str = Form("other"),
-                 doc_number: str = Form(""), issue_date: str = Form(""), expiry_date: str = Form(""),
-                 notes: str = Form(""),
-                 user: User = Depends(guard("documents", "create")), db: Session = Depends(get_db)):
-    raw = await _read_capped(file, MAX_BYTES)
-    if not raw:
-        raise HTTPException(400, "Empty file")
+def create(file: UploadFile = File(...), title: str = Form(""), category: str = Form("other"),
+           doc_number: str = Form(""), issue_date: str = Form(""), expiry_date: str = Form(""),
+           notes: str = Form(""),
+           user: User = Depends(guard("documents", "create")), db: Session = Depends(get_db)):
+    # A plain `def`, so FastAPI runs it on the threadpool. As `async def` the
+    # image check, thumbnailing, disk writes and DB commit all ran ON the event
+    # loop and froze every other request while a big file was filed.
+    tmp, size = _spool(file, MAX_BYTES)
+    try:
+        if not size:
+            raise HTTPException(400, "Empty file")
 
-    ext, mime = _checked_upload(file.filename, raw)
+        ext, mime = _checked_upload(file.filename, path=tmp)
 
-    if category not in CATEGORIES:
-        category = "other"
+        if category not in CATEGORIES:
+            category = "other"
 
-    stored = f"{uuid.uuid4().hex}.{ext}"
-    storage.save(storage.DOCUMENTS, user.id, storage.ORIGINAL, stored, raw)
+        stored = f"{uuid.uuid4().hex}.{ext}"
+        dest = storage.media_path(storage.DOCUMENTS, user.id, storage.ORIGINAL, stored)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        # move, not replace: the records folder may be on another drive.
+        shutil.move(tmp, dest)
+    finally:
+        _unlink_quiet(tmp)      # gone already after a successful move
 
     # Thumbnail for images (best-effort). PDFs fall back to a UI icon.
     has_thumb = 0
     if ext in IMAGE_EXT:
         try:
-            pil = Image.open(io.BytesIO(raw))
-            pil = pil.convert("RGB") if pil.mode not in ("RGB", "L") else pil
-            pil.thumbnail((THUMB_MAX, THUMB_MAX))
-            tbuf = io.BytesIO(); pil.save(tbuf, format="JPEG", quality=80)
+            with Image.open(dest) as src:
+                pil = src.convert("RGB") if src.mode not in ("RGB", "L") else src
+                pil.thumbnail((THUMB_MAX, THUMB_MAX))
+                tbuf = io.BytesIO(); pil.save(tbuf, format="JPEG", quality=80)
             storage.save(storage.DOCUMENTS, user.id, storage.THUMB, f"{stored}.jpg", tbuf.getvalue())
             has_thumb = 1
         except Exception:
@@ -808,7 +892,7 @@ async def create(file: UploadFile = File(...), title: str = Form(""), category: 
         category=category, doc_number=doc_number.strip() or None,
         issue_date=_parse_date(issue_date), expiry_date=_parse_date(expiry_date),
         notes=notes.strip() or None, filename=stored, orig_name=file.filename,
-        mime=mime, ext=ext, size_bytes=len(raw), has_thumb=has_thumb, is_favorite=0,
+        mime=mime, ext=ext, size_bytes=size, has_thumb=has_thumb, is_favorite=0,
         created_at=now, updated_at=now,
     )
     db.add(doc); db.commit(); db.refresh(doc)
@@ -816,16 +900,22 @@ async def create(file: UploadFile = File(...), title: str = Form(""), category: 
     return {"item": _present(doc)}
 
 
+_SCAN_MAX_SIDE = 3508
+
+
 @router.post("/scan")
-async def scan(files: list[UploadFile] = File(...), title: str = Form(""),
-               category: str = Form("other"), doc_number: str = Form(""),
-               issue_date: str = Form(""), expiry_date: str = Form(""), notes: str = Form(""),
-               user: User = Depends(guard("documents", "create")), db: Session = Depends(get_db)):
+def scan(files: list[UploadFile] = File(...), title: str = Form(""),
+         category: str = Form("other"), doc_number: str = Form(""),
+         issue_date: str = Form(""), expiry_date: str = Form(""), notes: str = Form(""),
+         user: User = Depends(guard("documents", "create")), db: Session = Depends(get_db)):
     """Assemble captured page images into a single multi-page PDF.
 
     The client sends already-enhanced JPEGs (one per page, in order); Pillow writes
     them into one PDF so a scanned passport or agreement stays one document rather
-    than a pile of loose photos."""
+    than a pile of loose photos.
+
+    A plain `def` (threadpooled): decoding up to 30 pages and writing a PDF used
+    to run on the event loop and stall every other request meanwhile."""
     if not files:
         raise HTTPException(400, "No pages captured")
     if len(files) > 30:
@@ -833,16 +923,23 @@ async def scan(files: list[UploadFile] = File(...), title: str = Form(""),
 
     pages, total = [], 0
     for f in files:
-        raw = await _read_capped(f, MAX_BYTES)
+        raw = _read_capped_sync(f, MAX_BYTES)
         total += len(raw)
         if MAX_BYTES > 0 and total > MAX_BYTES:
             raise HTTPException(413, _too_big("Scan"))
         try:
             im = Image.open(io.BytesIO(raw))
+            # Bound each page before decoding it to RGB: 30 decoded 12 MP pages
+            # were ~1 GB of RAM. 3508 px is the long side of A4 at 300 dpi —
+            # already twice the 150 dpi the PDF is written at. draft() lets a
+            # JPEG decode at reduced scale; thumbnail() never upscales.
+            im.draft("RGB", (_SCAN_MAX_SIDE, _SCAN_MAX_SIDE))
             im.load()
         except Exception:
             raise HTTPException(415, "One of the pages isn't a readable image")
-        pages.append(im.convert("RGB"))
+        im = im.convert("RGB")
+        im.thumbnail((_SCAN_MAX_SIDE, _SCAN_MAX_SIDE))
+        pages.append(im)
 
     if category not in CATEGORIES:
         category = "other"
@@ -935,10 +1032,14 @@ def get_file(id: int, user: User = Depends(guard("documents", "view")), db: Sess
     # inline is how a stored .html or .svg turns into script running on this origin,
     # with access to everything the signed-in user has. A download is inert.
     inline = d.ext in INLINE_MIME
+    media_type = INLINE_MIME[d.ext] if inline else "application/octet-stream"
+    filename = d.orig_name or f"document.{d.ext}"
+    # Free the pooled connection before the file streams (database.release).
+    release(db)
     return FileResponse(
         path,
-        media_type=INLINE_MIME[d.ext] if inline else "application/octet-stream",
-        filename=d.orig_name or f"document.{d.ext}",
+        media_type=media_type,
+        filename=filename,
         content_disposition_type="inline" if inline else "attachment")
 
 
@@ -948,6 +1049,7 @@ def get_thumb(id: int, user: User = Depends(guard("documents", "view")), db: Ses
     if not d.has_thumb:
         raise HTTPException(404, "No thumbnail")
     path = doc_path(d, storage.THUMB)
+    release(db)   # see database.release
     if not os.path.exists(path):
         raise HTTPException(404, "No thumbnail")
     return FileResponse(path, media_type="image/jpeg", content_disposition_type="inline")
@@ -1168,6 +1270,7 @@ def version_file(id: int, version: int,
     # uploader's Content-Type. Always an attachment, so it is never rendered here.
     ext = (v.ext or "").lower()
     media = INLINE_MIME.get(ext) or DOWNLOAD_MIME.get(ext) or "application/octet-stream"
+    release(db)   # see database.release
     return FileResponse(path, media_type=media, filename=name,
                         content_disposition_type="attachment")
 

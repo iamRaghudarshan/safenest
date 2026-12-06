@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from .. import bundler, ist, licensing, updates, weburl
 from ..config import settings
-from ..database import get_db
+from ..database import get_db, release
 from ..helpers import audit
 from ..models import Broadcast, License, Release, User
 from ..ratelimit import rate_limit
@@ -319,4 +319,7 @@ def download(key_id: str, request: Request, platform: str = "",
     # Python.framework and the code signature seals that structure.
     kind = ("application/gzip" if rel.filename.endswith(".tar.gz")
             else "application/zip")
-    return FileResponse(rel.path, filename=rel.filename, media_type=kind)
+    rel_path, rel_name = rel.path, rel.filename
+    # A release is ~190 MB; free the pooled connection before it streams.
+    release(db)
+    return FileResponse(rel_path, filename=rel_name, media_type=kind)

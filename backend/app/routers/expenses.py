@@ -18,15 +18,37 @@ FIELDS = ["kind", "category", "amount", "method", "txn_date", "note"]
 @router.get("")
 def index(month: str | None = None, kind: str | None = None,
           user: User = Depends(guard("expenses", "view")), db: Session = Depends(get_db)):
-    q = db.query(Expense).filter(Expense.user_id == user.id)
+    filters = [Expense.user_id == user.id]
     if month:
-        q = q.filter(dialect.ym(Expense.txn_date) == month)
+        span = _month_span(month)
+        if span:
+            # A range, so the (user_id, txn_date) index serves it; the old
+            # ym(txn_date) = :m wrapped the column in a function and scanned.
+            filters += [Expense.txn_date >= span[0], Expense.txn_date < span[1]]
+        else:
+            filters.append(dialect.ym(Expense.txn_date) == month)
     if kind:
-        q = q.filter(Expense.kind == kind)
-    rows = q.order_by(Expense.txn_date.desc(), Expense.id.desc()).limit(300).all()
-    income = sum(float(r.amount) for r in rows if r.kind == "income")
-    expense = sum(float(r.amount) for r in rows if r.kind == "expense")
+        filters.append(Expense.kind == kind)
+    rows = (db.query(Expense).filter(*filters)
+            .order_by(Expense.txn_date.desc(), Expense.id.desc()).limit(300).all())
+    # Totals over EVERY matching row, in SQL. They were summed over the 300
+    # rows listed, so a month with more entries showed wrong totals.
+    sums = dict(db.query(Expense.kind, func.sum(Expense.amount))
+                .filter(*filters).group_by(Expense.kind).all())
+    income = float(sums.get("income") or 0)
+    expense = float(sums.get("expense") or 0)
     return {"items": [to_dict(r) for r in rows], "totals": {"income": income, "expense": expense}}
+
+
+def _month_span(month: str) -> tuple[date, date] | None:
+    """[first day, first day of next month) for 'YYYY-MM', or None if malformed."""
+    try:
+        y, m = (int(p) for p in month.strip().split("-")[:2])
+        start = date(y, m, 1)
+    except (ValueError, TypeError):
+        return None
+    end = date(y + 1, 1, 1) if m == 12 else date(y, m + 1, 1)
+    return start, end
 
 
 @router.post("")

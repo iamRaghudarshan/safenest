@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from .. import bundler, ist, licensing, mailer, weburl
 from ..config import settings
-from ..database import get_db
+from ..database import get_db, release
 from ..helpers import audit
 from ..models import LicenceRequest, SiteStat, User
 from ..ratelimit import rate_limit
@@ -86,6 +86,9 @@ def public_download(request: Request, platform: str = "", db: Session = Depends(
         raise HTTPException(404, "No download is available yet.")
 
     path, filename = Path(rel.path), rel.filename
+    # A ~190 MB download over a home uplink takes minutes; it must not hold a
+    # pooled database connection for all of them (database.release).
+    release(db)
     # Prefer the installer variant if one exists. The release file itself is what the
     # auto-update swap consumes — a bare Mac .app (which macOS quarantines) or a bare
     # Windows App\App.exe (unbranded, no instructions). The installer sibling is the

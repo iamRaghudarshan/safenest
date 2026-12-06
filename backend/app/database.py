@@ -31,7 +31,16 @@ if settings.is_sqlite:
         cur.execute("PRAGMA wal_autocheckpoint=200")
         cur.close()
 else:
-    engine = create_engine(settings.database_url, pool_pre_ping=True, pool_recycle=1800)
+    # Sized to the work, not left at SQLAlchemy's 5 + 10. Sync routes run on
+    # AnyIO's 40-thread pool and half a dozen background threads (indexer,
+    # scheduler, mailer, autoimport, licence, tunnel) hold sessions of their own;
+    # Max_used_connections on the live MySQL had hit exactly 15, i.e. the old pool
+    # had been drained. MySQL's max_connections is 151, so 40 here leaves plenty.
+    # pool_timeout=10: a stall now fails a request in 10 s instead of queueing it
+    # for 30. LIFO keeps a few hot connections busy and lets the rest idle out.
+    engine = create_engine(settings.database_url, pool_pre_ping=True, pool_recycle=1800,
+                           pool_size=20, max_overflow=20, pool_timeout=10,
+                           pool_use_lifo=True)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
@@ -43,3 +52,25 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+def release(db) -> None:
+    """Hand this request's database connection back to the pool NOW.
+
+    For a route that ends in a FileResponse/StreamingResponse. FastAPI closes a
+    `Depends(get_db)` session only after the last byte of the response has been
+    sent, so every thumbnail, video and 190 MB download used to hold a pooled
+    connection for the whole transfer — a gallery grid of 150 tiles or a few
+    slow downloads drained the pool and every other request then queued for a
+    connection ("DB pool timeout"). Call this once the route has read what it
+    needs from the database and before it returns the file.
+
+    Objects already loaded stay readable (close() expunges, it does not
+    expire), and the session remains usable — touching it again simply checks
+    out a fresh connection — so a stray later query is slow, never broken. The
+    dependency's own close() afterwards is a harmless no-op.
+    """
+    try:
+        db.close()
+    except Exception as exc:  # never let tidying up fail the download
+        print(f"[db] release failed: {exc}")
