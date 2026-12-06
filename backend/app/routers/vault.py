@@ -4,7 +4,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
 from .. import ist
-from ..crypto import decrypt, encrypt
+from ..crypto import decrypt_vault, encrypt_vault
 from ..database import get_db
 from ..helpers import audit
 from ..models import User, VaultItem
@@ -34,7 +34,7 @@ def reveal(id: int, request: Request, response: Response,
     if not r.password_enc:
         raise HTTPException(404, "No password stored for this item")
     try:
-        plain = decrypt(r.password_enc)
+        plain = decrypt_vault(r.password_enc, r.user_id, r.id)
     except Exception:
         raise HTTPException(500, "Cannot decrypt (item was encrypted by the old app — re-save it)")
     audit(db, user.id, "reveal", "vault", id, {"label": r.title}, request=request)
@@ -81,7 +81,7 @@ def sync_out(request: Request, response: Response,
         password = None
         if r.password_enc:
             try:
-                password = decrypt(r.password_enc)
+                password = decrypt_vault(r.password_enc, r.user_id, r.id)
             except Exception:
                 unreadable += 1
         items.append({
@@ -102,11 +102,17 @@ def create(body: dict = Body(...), user: User = Depends(guard("vault", "create")
     if not (body.get("title") or "").strip():
         raise HTTPException(422, "Title is required")
     now = ist.now()
-    r = VaultItem(user_id=user.id, title=body["title"].strip(), username=body.get("username"),
+    r = VaultItem(user_id=user.id, title=str(body["title"]).strip(), username=body.get("username"),
                   url=body.get("url"), category=body.get("category"),
-                  password_enc=encrypt(body["password"]) if body.get("password") else None,
                   created_at=now, updated_at=now)
-    db.add(r); db.commit(); db.refresh(r)
+    db.add(r)
+    # The row needs its id before the password can be sealed to it (v2 binds
+    # the ciphertext to owner + row), so flush first and encrypt second — all
+    # inside the one transaction, so no row is ever committed half-written.
+    db.flush()
+    if body.get("password"):
+        r.password_enc = encrypt_vault(str(body["password"]), r.user_id, r.id)
+    db.commit(); db.refresh(r)
     audit(db, user.id, "create", "vault", r.id, {"label": r.title})
     return {"id": r.id}
 
@@ -120,7 +126,7 @@ def update(id: int, body: dict = Body(...), user: User = Depends(guard("vault", 
         if f in body:
             setattr(r, f, body[f])
     if body.get("password"):
-        r.password_enc = encrypt(body["password"])
+        r.password_enc = encrypt_vault(str(body["password"]), r.user_id, r.id)
     r.updated_at = ist.now(); db.commit()
     return {"id": id}
 

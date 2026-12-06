@@ -177,12 +177,19 @@ def add(request: Request, body: dict = Body(...), user: User = Depends(_manager)
 @router.delete("/{person_id}")
 def remove(person_id: int, request: Request, user: User = Depends(_manager),
            db: Session = Depends(get_db)):
-    """Remove a sign-in, freeing its seat.
+    """Remove a sign-in, freeing its seat — and everything that person stored.
 
-    Refuses to remove the last one, and refuses to remove you. A copy with no
-    accounts cannot be signed into at all, and there is no administrator anywhere
-    in a licensed copy to rescue it.
+    Refuses to remove the last one, the owner, the last administrator, and you.
+    A copy with no accounts cannot be signed into at all, and there is no
+    administrator anywhere in a licensed copy to rescue it.
+
+    Their records go with them: every row in every per-user table and every file
+    under their id on disk (accounts.purge). Removal used to drop only the sign-in
+    and the permission rows, leaving a removed member's vault, ID scans, photos,
+    notes and location history on the machine under an id nobody owned.
     """
+    from .. import accounts
+
     person = db.query(User).get(person_id)
     if not person:
         raise HTTPException(404, "That person is not on this copy")
@@ -190,14 +197,17 @@ def remove(person_id: int, request: Request, user: User = Depends(_manager),
         raise HTTPException(409, "You cannot remove your own sign-in")
     if db.query(User).count() <= 1:
         raise HTTPException(409, "This is the only sign-in on this copy")
+    reason = accounts.protected_reason(db, person)
+    if reason:
+        raise HTTPException(409, reason)
 
     label = person.name or person.email
-    db.query(UserModule).filter(UserModule.user_id == person.id).delete()
+    removed = accounts.purge(db, person.id)
     db.delete(person)
     db.commit()
     audit(db, user.id, "household_remove", "user", person_id,
-          {"label": label}, request=request)
-    return {"removed": person_id, **limits(db)}
+          {"label": label, "removed": removed}, request=request)
+    return {"removed": person_id, "purged": removed, **limits(db)}
 
 
 # --------------------------------------------------------- installing updates

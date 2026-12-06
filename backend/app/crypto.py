@@ -3,6 +3,21 @@
 `encrypt` always uses the current key. `decrypt` tries the current key first and
 falls back to the legacy key, so rotating VAULT_KEY_HEX never locks users out of
 existing items — `reencrypt_legacy_items` (run at startup) moves them across.
+
+TWO FORMATS, AND WHY
+  v1 (legacy)  base64(nonce + ciphertext)            no associated data
+  v2           "v2:" + base64(nonce + ciphertext)    AAD = owner, row id, field
+
+A v1 ciphertext is valid anywhere: copy one user's `password_enc` into another
+user's row — or into a different row of the same user — and it decrypts there
+perfectly, because nothing in it says where it belongs. Anyone who can write to
+the database (a restored backup, a SQL slip, a bug in an import) can therefore
+move a secret to where somebody else will be shown it. v2 binds the ciphertext
+to its row with GCM's associated data, so a moved blob fails authentication.
+
+New vault writes are v2 (`encrypt_vault`). v1 is still read, forever — existing
+items keep working without a migration and become v2 the next time they are
+saved. ":" is not in the base64 alphabet, so the two cannot be confused.
 """
 import base64
 import os
@@ -15,12 +30,29 @@ from .config import settings
 _KEY = bytes.fromhex(settings.vault_key_hex)
 _LEGACY = bytes.fromhex(settings.vault_key_legacy_hex) if settings.vault_key_legacy_hex else None
 
+V2 = "v2:"
+
+
+def vault_aad(user_id, item_id, field: str = "password") -> bytes:
+    """What a v2 vault ciphertext is bound to: its owner, its row and its column."""
+    return f"safenest-vault:{int(user_id)}:{int(item_id)}:{field}".encode()
+
 
 def encrypt(plain: str) -> str:
-    """AES-256-GCM → base64(nonce + ciphertext), using the current key."""
+    """AES-256-GCM → base64(nonce + ciphertext), using the current key (v1).
+
+    Still used for values that are not vault rows (TOTP secret, mail password).
+    Vault items use encrypt_vault."""
     nonce = os.urandom(12)
     ct = AESGCM(_KEY).encrypt(nonce, plain.encode(), None)
     return base64.b64encode(nonce + ct).decode()
+
+
+def encrypt_vault(plain: str, user_id, item_id, field: str = "password") -> str:
+    """v2: bound to (user_id, item_id, field). The row must already have its id."""
+    nonce = os.urandom(12)
+    ct = AESGCM(_KEY).encrypt(nonce, str(plain).encode(), vault_aad(user_id, item_id, field))
+    return V2 + base64.b64encode(nonce + ct).decode()
 
 
 def encrypt_with(key_hex: str, plain: str) -> str:
@@ -28,38 +60,53 @@ def encrypt_with(key_hex: str, plain: str) -> str:
 
     Used when building a personal export: the copy gets a brand-new vault key, so
     the shared key that protects everyone else's secrets never leaves this machine.
+    Written as v1 so the export opens on a copy of any version.
     """
     nonce = os.urandom(12)
     ct = AESGCM(bytes.fromhex(key_hex)).encrypt(nonce, plain.encode(), None)
     return base64.b64encode(nonce + ct).decode()
 
 
-def _decrypt_with(key: bytes, token: str) -> str:
+def _decrypt_with(key: bytes, token: str, aad: bytes | None = None) -> str:
+    if token.startswith(V2):
+        if aad is None:
+            # A bound ciphertext read without saying which row it belongs to.
+            # Refusing is the point: decrypting it unbound would undo the binding.
+            raise ValueError("v2 ciphertext needs its row binding to decrypt")
+        raw = base64.b64decode(token[len(V2):])
+        return AESGCM(key).decrypt(raw[:12], raw[12:], aad).decode()
     raw = base64.b64decode(token)
     nonce, ct = raw[:12], raw[12:]
     return AESGCM(key).decrypt(nonce, ct, None).decode()
 
 
-def decrypt(token: str) -> str:
-    """Decrypt with the current key, falling back to the legacy key mid-rotation."""
+def decrypt(token: str, aad: bytes | None = None) -> str:
+    """Decrypt with the current key, falling back to the legacy key mid-rotation.
+
+    `aad` is required for a v2 token and ignored for a v1 one."""
     try:
-        return _decrypt_with(_KEY, token)
+        return _decrypt_with(_KEY, token, aad)
     except (InvalidTag, ValueError):
         if _LEGACY is None:
             raise
-        return _decrypt_with(_LEGACY, token)
+        return _decrypt_with(_LEGACY, token, aad)
 
 
-def needs_rotation(token: str) -> bool:
+def decrypt_vault(token: str, user_id, item_id, field: str = "password") -> str:
+    """Read a vault field in either format."""
+    return decrypt(token, vault_aad(user_id, item_id, field))
+
+
+def needs_rotation(token: str, aad: bytes | None = None) -> bool:
     """True when `token` is readable only with the legacy key."""
     if _LEGACY is None or not token:
         return False
     try:
-        _decrypt_with(_KEY, token)
+        _decrypt_with(_KEY, token, aad)
         return False
     except (InvalidTag, ValueError):
         try:
-            _decrypt_with(_LEGACY, token)
+            _decrypt_with(_LEGACY, token, aad)
             return True
         except Exception:
             return False  # unreadable by either key — leave it alone
@@ -67,17 +114,20 @@ def needs_rotation(token: str) -> bool:
 
 def reencrypt_legacy_items(db) -> int:
     """Re-encrypt every vault secret still under the legacy key. Idempotent;
-    returns how many rows were moved. Rows readable by neither key are skipped."""
+    returns how many rows were moved. Rows readable by neither key are skipped.
+    Moved rows are written as v2, bound to their row."""
     if _LEGACY is None:
         return 0
     from .models import VaultItem
 
     moved = 0
     for row in db.query(VaultItem).all():
-        for field in ("password_enc", "notes_enc"):
+        for field, name in (("password_enc", "password"), ("notes_enc", "notes")):
             token = getattr(row, field)
-            if token and needs_rotation(token):
-                setattr(row, field, encrypt(_decrypt_with(_LEGACY, token)))
+            aad = vault_aad(row.user_id, row.id, name)
+            if token and needs_rotation(token, aad):
+                plain = _decrypt_with(_LEGACY, token, aad)
+                setattr(row, field, encrypt_vault(plain, row.user_id, row.id, name))
                 moved += 1
     if moved:
         db.commit()

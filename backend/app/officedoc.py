@@ -27,6 +27,59 @@ from __future__ import annotations
 import zipfile
 from xml.etree import ElementTree as ET
 
+try:                                    # preferred: the maintained hardening
+    from defusedxml import ElementTree as _DefusedET
+    from defusedxml.common import DefusedXmlException as _Defused
+except ImportError:                     # pragma: no cover - depends on install
+    _DefusedET = None
+
+    class _Defused(ValueError):
+        pass
+
+
+class UnsafeXml(ValueError):
+    """An uploaded XML part that declares a DTD or entities.
+
+    OOXML never needs either. A DOCTYPE in an uploaded document is an attack —
+    entity expansion ("billion laughs") to exhaust memory, or an external entity
+    pointing at a local file or URL — not a dialect to be accommodated.
+    """
+
+
+def _refuse_dtd(*_args, **_kwargs):
+    raise UnsafeXml("XML declares a DTD or entity")
+
+
+def safe_fromstring(raw: bytes | str):
+    """ElementTree.fromstring for UNTRUSTED XML: no DTD, no entities, ever.
+
+    Uses defusedxml when installed (forbid_dtd on, entities and external
+    references refused). Without it, the same refusals are made by hooking the
+    expat parser directly — the check is on the PARSER, not a substring test on
+    the bytes, so a UTF-16 document (where "<!DOCTYPE" is not those bytes)
+    cannot slip past it. Raises UnsafeXml, or ET.ParseError for broken XML.
+    """
+    if _DefusedET is not None:
+        try:
+            return _DefusedET.fromstring(raw, forbid_dtd=True, forbid_entities=True,
+                                         forbid_external=True)
+        except _Defused as exc:
+            raise UnsafeXml(str(exc)) from None
+    # The C-accelerated ET.XMLParser does not expose its expat object, so the
+    # refusals run as a first pass through a bare expat parser (which detects
+    # the encoding exactly as ElementTree will), then the tree is built.
+    from xml.parsers import expat as _expat
+    scan = _expat.ParserCreate()
+    scan.StartDoctypeDeclHandler = _refuse_dtd
+    scan.EntityDeclHandler = _refuse_dtd
+    scan.UnparsedEntityDeclHandler = _refuse_dtd
+    scan.ExternalEntityRefHandler = _refuse_dtd
+    try:
+        scan.Parse(raw if isinstance(raw, bytes) else raw.encode("utf-8"), True)
+    except _expat.ExpatError as exc:
+        raise ET.ParseError(str(exc)) from None
+    return ET.fromstring(raw)
+
 #: Namespaces, by the prefix each format uses. Written out rather than read
 #: from the file because they have been stable since 2007 and a missing
 #: namespace declaration should fail the parse, not silently match nothing.
@@ -73,7 +126,7 @@ def _docx(z: zipfile.ZipFile, budget: list[int]) -> dict:
     raw = _read_part(z, "word/document.xml", budget)
     if raw is None:
         raise OfficeError("That document has no readable text part")
-    root = ET.fromstring(raw)
+    root = safe_fromstring(raw)
     paras: list[str] = []
     truncated = False
     for p in root.iter(W + "p"):
@@ -99,7 +152,7 @@ def _xlsx(z: zipfile.ZipFile, budget: list[int]) -> dict:
     shared: list[str] = []
     raw = _read_part(z, "xl/sharedStrings.xml", budget)
     if raw:
-        for si in ET.fromstring(raw).iter(S + "si"):
+        for si in safe_fromstring(raw).iter(S + "si"):
             shared.append(_text_of(si, S + "t")[:MAX_CELL_CHARS])
 
     sheet = None
@@ -113,7 +166,7 @@ def _xlsx(z: zipfile.ZipFile, budget: list[int]) -> dict:
     if raw is None:
         raise OfficeError("That workbook could not be read")
 
-    root = ET.fromstring(raw)
+    root = safe_fromstring(raw)
     rows: list[list[str]] = []
     truncated = False
     for r in root.iter(S + "row"):
@@ -158,8 +211,8 @@ def _pptx(z: zipfile.ZipFile, budget: list[int]) -> dict:
         raw = _read_part(z, name, budget)
         if raw is None:
             continue
-        root = ET.fromstring(raw)
-        lines = [t.strip() for t in
+        root = safe_fromstring(raw)
+        lines =[t.strip() for t in
                  ("".join(x.text or "" for x in p.iter(A + "t"))
                   for p in root.iter(A + "p"))
                  if t.strip()]
@@ -189,6 +242,8 @@ def read(path: str, ext: str) -> dict:
         # The common cause is a genuine .doc/.xls — the pre-2007 binary
         # formats, which are not zips at all and which this cannot read.
         raise OfficeError("That file is not in the modern Office format")
+    except UnsafeXml:
+        raise OfficeError("That file contains something unsafe and was not opened")
     except ET.ParseError:
         raise OfficeError("That file's contents could not be read")
     out["text_only"] = True

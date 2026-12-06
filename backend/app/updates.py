@@ -193,6 +193,135 @@ def this_platform() -> str:
     return "mac" if sys.platform == "darwin" else "windows"
 
 
+_UNSAFE_PATH = ("This update contains an unsafe file path and has been discarded.")
+_UNSAFE_LINK = ("This update contains a link pointing outside itself and has been "
+                "discarded.")
+_MAX_LINK_HOPS = 40
+
+
+def _parts(name: str) -> list[str] | None:
+    """An archive path as components, or None if it is absolute or drive-bound.
+
+    Both separators are honoured — a Windows-built archive may use either, and
+    os.path on Windows treats "\\" as one — and a drive letter or a colon (an
+    NTFS alternate data stream, "file:stream") is refused outright.
+    """
+    norm = (name or "").replace("\\", "/")
+    if not norm or norm.startswith("/") or ":" in norm or "\x00" in norm:
+        return None
+    return [p for p in norm.split("/") if p not in ("", ".")]
+
+
+def _resolve_inside(parts: list[str], links: dict[str, str]) -> list[str] | None:
+    """Where a path really lands once the archive's own symlinks are followed.
+
+    A purely lexical check is not enough, and the gap is concrete: with a link
+    `a -> .`, a second link `a/x -> ..` looks like "stays in the folder" on paper
+    (a/x/.. is a) but on disk `a/x` sits in the root, so `..` is the parent of
+    the install folder. So this walks the components the way the filesystem
+    will, substituting each symlink's target as it is reached. None means the
+    path climbs out (or loops).
+    """
+    stack: list[str] = []
+    queue = list(parts)
+    hops = 0
+    while queue:
+        part = queue.pop(0)
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if not stack:
+                return None
+            stack.pop()
+            continue
+        stack.append(part)
+        target = links.get("/".join(stack))
+        if target is not None:
+            hops += 1
+            tparts = _parts(target)
+            if hops > _MAX_LINK_HOPS or tparts is None:
+                return None
+            # Targets are stored root-relative (see _check_tar_members), so
+            # following one restarts from the top of the folder.
+            stack = []
+            queue = tparts + queue
+    return stack
+
+
+def _check_tar_members(members) -> None:
+    """Refuse an archive any of whose entries would land outside the folder.
+
+    Symlinks are allowed only because a Mac release cannot exist without them
+    (Python.framework's Versions/Current etc. — flatten them and the bundle's
+    signature fails). Every one must be relative and must resolve, through any
+    other link in the archive, to somewhere inside it. Hard links likewise.
+    Device nodes and FIFOs have no business in a program folder and are refused.
+    """
+    links: dict[str, str] = {}
+    entries = []
+    for m in members:
+        parts = _parts(m.name)
+        if parts is None or ".." in parts:
+            raise UpdateError(_UNSAFE_PATH)
+        if m.ischr() or m.isblk() or m.isfifo() or m.isdev():
+            raise UpdateError(_UNSAFE_PATH)
+        if m.issym():
+            if _parts(m.linkname) is None:          # absolute / drive / ADS target
+                raise UpdateError(_UNSAFE_LINK)
+            links["/".join(parts)] = "/".join(parts[:-1] + [m.linkname.replace("\\", "/")])
+        entries.append((m, parts))
+
+    for m, parts in entries:
+        # The entry itself: its parent directories may be links.
+        parent = _resolve_inside(parts[:-1], links)
+        if parent is None:
+            raise UpdateError(_UNSAFE_PATH)
+        if m.issym():
+            tparts = _parts(links["/".join(parts)])
+            if tparts is None or _resolve_inside(tparts, links) is None:
+                raise UpdateError(_UNSAFE_LINK)
+        elif m.islnk():
+            # A hard link's target is named from the archive root, not the entry.
+            tparts = _parts(m.linkname)
+            if tparts is None or _resolve_inside(tparts, links) is None:
+                raise UpdateError(_UNSAFE_LINK)
+
+
+def _check_zip_members(infos) -> None:
+    """Zip entries: no traversal, no absolute paths, and no symlinks at all.
+
+    A zip CAN carry a symlink (Unix mode bits in external_attr) and nothing we
+    ship as a zip — the Windows build — has one, so any is refused rather than
+    reasoned about.
+    """
+    import stat
+    for info in infos:
+        parts = _parts(info.filename)
+        if parts is None or ".." in parts:
+            raise UpdateError(_UNSAFE_PATH)
+        mode = (info.external_attr >> 16) & 0xFFFF
+        if mode and stat.S_ISLNK(mode):
+            raise UpdateError(_UNSAFE_LINK)
+
+
+def _check_extracted(into: Path) -> None:
+    """After extraction: every link on disk must resolve inside `into`."""
+    root = os.path.realpath(into)
+    for dirpath, dirnames, filenames in os.walk(into):
+        for name in dirnames + filenames:
+            path = os.path.join(dirpath, name)
+            if not os.path.islink(path):
+                continue
+            real = os.path.realpath(path)
+            try:
+                inside = os.path.commonpath([root, real]) == root
+            except ValueError:                      # different drives
+                inside = False
+            if not inside:
+                shutil.rmtree(into, ignore_errors=True)
+                raise UpdateError(_UNSAFE_LINK)
+
+
 def unpack(archive: Path, into: Path) -> Path:
     """Extract the release, refusing any entry that points outside the folder.
 
@@ -210,20 +339,7 @@ def unpack(archive: Path, into: Path) -> Path:
 
     if tarfile.is_tarfile(archive):
         with tarfile.open(archive) as tf:
-            root = into.resolve()
-            for member in tf.getmembers():
-                target = (into / member.name).resolve()
-                if not str(target).startswith(str(root)):
-                    raise UpdateError("This update contains an unsafe file path "
-                                      "and has been discarded.")
-                # A link is a path too, and the one that does not appear in the
-                # member's own name. Left unchecked, an entry could link out of
-                # the folder and the next write through it lands anywhere.
-                if member.issym() or member.islnk():
-                    dest = (Path(member.name).parent / member.linkname)
-                    if not str((into / dest).resolve()).startswith(str(root)):
-                        raise UpdateError("This update contains a link pointing "
-                                          "outside itself and has been discarded.")
+            _check_tar_members(tf.getmembers())
         # The paths and links were validated above; extract with NATIVE tar where
         # it exists. Python's tarfile with filter="data" re-checks and chmods
         # every member, and on macOS — where the OS scans each of ~3,400 extracted
@@ -244,12 +360,12 @@ def unpack(archive: Path, into: Path) -> Path:
                     tf2.extractall(into)
     else:
         with zipfile.ZipFile(archive) as zf:
-            for member in zf.namelist():
-                target = (into / member).resolve()
-                if not str(target).startswith(str(into.resolve())):
-                    raise UpdateError("This update contains an unsafe file path "
-                                      "and has been discarded.")
+            _check_zip_members(zf.infolist())
             zf.extractall(into)
+    # Belt and braces, after the fact: whatever the extractor actually wrote,
+    # nothing in the folder may lead outside it. Pre-checks reason about names;
+    # this looks at the disk.
+    _check_extracted(into)
     # A bundle unzips to a single folder; use it if that is what we got.
     entries = [p for p in into.iterdir() if not p.name.startswith(".")]
     if len(entries) == 1 and entries[0].is_dir():

@@ -44,12 +44,14 @@ def _reencrypt(rows: list[dict], new_key: str) -> int:
     rather than silently dropped."""
     unreadable = 0
     for row in rows:
-        for field in ("password_enc", "notes_enc"):
+        for field, name in (("password_enc", "password"), ("notes_enc", "notes")):
             blob = row.get(field)
             if not blob:
                 continue
             try:
-                row[field] = crypto.encrypt_with(new_key, crypto.decrypt(blob))
+                # v2 blobs are bound to their row (crypto.vault_aad); v1 ignore it.
+                plain = crypto.decrypt_vault(blob, row["user_id"], row["id"], name)
+                row[field] = crypto.encrypt_with(new_key, plain)
             except Exception:
                 unreadable += 1
     return unreadable

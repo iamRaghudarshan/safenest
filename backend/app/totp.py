@@ -62,14 +62,32 @@ def verify(secret: str, code: str, *, at: float | None = None) -> bool:
     right — which over enough attempts is worth more than it sounds for a
     six-digit number.
     """
+    return matching_step(secret, code, at=at) is not None
+
+
+def matching_step(secret: str, code: str, *, at: float | None = None,
+                  after: int | None = None) -> int | None:
+    """The time step `code` belongs to, or None if it is not valid now.
+
+    `after` is the last step already accepted for this account: a code from that
+    step or earlier is refused even inside the window. That is what makes a TOTP
+    one-time — without it, a code read over a shoulder or relayed by a phishing
+    page works a second time for the rest of its ~90 seconds.
+
+    Every candidate is compared, not just until the first match, so the time
+    taken does not say which step (if any) matched.
+    """
     code = "".join(ch for ch in (code or "") if ch.isdigit())
     if len(code) != DIGITS or not secret:
-        return False
+        return None
     now = int((at if at is not None else time.time()) // STEP)
+    found = None
     for drift in range(-WINDOW, WINDOW + 1):
-        if hmac.compare_digest(_code_at(secret, now + drift), code):
-            return True
-    return False
+        step = now + drift
+        if hmac.compare_digest(_code_at(secret, step), code):
+            if after is None or step > after:
+                found = step if found is None else max(found, step)
+    return found
 
 
 def provisioning_uri(secret: str, account: str, issuer: str) -> str:

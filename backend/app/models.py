@@ -4,6 +4,7 @@ from sqlalchemy import (
     DECIMAL, TIMESTAMP, Column, Date, DateTime, Float, ForeignKey, Integer, LargeBinary,
     Float, Index, String, Text, UniqueConstraint, text,
 )
+from sqlalchemy.orm import deferred
 from sqlalchemy.types import TypeDecorator
 
 from .database import Base
@@ -81,6 +82,13 @@ class User(Base):
     # losing every record permanently. See totp.py.
     recovery_codes = Column(Text)
     two_factor_at = Column(FlexDateTime)   # when it was turned on
+    # The 30-second TOTP step of the last code accepted for this account. A code
+    # at or below it is refused, so one code cannot sign in twice — not even
+    # within its ~90 s window, which is exactly when a shoulder-surfed or phished
+    # code is worth something. DEFERRED so it is never part of an ordinary
+    # SELECT: on a database whose migration has not run yet, every User query
+    # would otherwise fail with "unknown column" (accounts.ensure_security_columns).
+    totp_last_step = deferred(Column(Integer, nullable=True))
     vault_recovery_hash = Column(String(255))
     # Bumped whenever every existing session must die (password change, admin reset).
     # Tokens carry the value they were minted with and are rejected once it moves on.

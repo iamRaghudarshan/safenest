@@ -3,6 +3,7 @@ import io
 import json
 import os
 import secrets
+import threading
 import time
 import uuid
 from datetime import datetime, timedelta
@@ -211,14 +212,85 @@ def login_2fa(body: dict = Body(...), request: Request = None,
     raise invalid
 
 
+# Last TOTP step accepted per account, in memory. The database column
+# (users.totp_last_step) is the durable record; this covers a database whose
+# migration has not run yet, and is checked under the lock either way so two
+# requests carrying the same code cannot both pass the "unused" test.
+_TOTP_STEPS: dict[int, int] = {}
+_TOTP_LOCK = threading.Lock()
+
+
+def _last_totp_step(db: Session, user: User) -> int | None:
+    seen = [_TOTP_STEPS.get(user.id)]
+    try:
+        seen.append(db.query(User.totp_last_step).filter(User.id == user.id).scalar())
+    except Exception:
+        db.rollback()          # column not added yet; memory is the record
+    seen = [int(s) for s in seen if s is not None]
+    return max(seen) if seen else None
+
+
+def _claim_totp_step(db: Session, user: User, step: int) -> bool:
+    """Record `step` as used. False if it (or a later one) already was.
+
+    A conditional UPDATE rather than read-then-write, so the database itself
+    decides which of two simultaneous requests got there first.
+    """
+    from sqlalchemy import or_
+    with _TOTP_LOCK:
+        mem = _TOTP_STEPS.get(user.id)
+        if mem is not None and step <= mem:
+            return False
+        try:
+            n = (db.query(User)
+                 .filter(User.id == user.id,
+                         or_(User.totp_last_step.is_(None), User.totp_last_step < step))
+                 .update({User.totp_last_step: step}, synchronize_session=False))
+            db.commit()
+            if n == 0:
+                return False
+        except Exception:
+            db.rollback()
+        _TOTP_STEPS[user.id] = step
+        return True
+
+
+def _accept_totp(db: Session, user: User, secret: str, code: str) -> bool:
+    """A valid TOTP for a step not already used on this account."""
+    step = totp.matching_step(secret, code, after=_last_totp_step(db, user))
+    return step is not None and _claim_totp_step(db, user, step)
+
+
+def _bump_sessions(user: User) -> None:
+    """Retire every token minted so far for this account."""
+    user.token_version = int(user.token_version or 0) + 1
+
+
+def _client_adopts_token(body: dict) -> bool:
+    """Has the caller said it will switch to the token in the response?
+
+    Enabling 2FA and replacing recovery codes both answer with codes that are
+    readable exactly once. The web screen that shows them still refreshes its
+    status right after, with the OLD token — so retiring that token
+    unconditionally would sign the tab out (api.ts drops to the login screen on
+    any 401) and take the codes off the screen before they were written down.
+    A client that sends {"adopt_token": true} gets its other sessions retired
+    and a fresh token back; one that does not keeps today's behaviour. Once
+    every client sends it this can become unconditional.
+    """
+    return bool(body.get("adopt_token"))
+
+
 def _consume_second_factor(db: Session, user: User, code: str) -> bool:
-    """True if `code` is a valid TOTP or an unused recovery code.
+    """True if `code` is a valid, UNUSED TOTP or an unused recovery code.
 
     A recovery code is REMOVED as it is accepted — that is what makes it single
-    use, and it is the difference between a spare key and a copied one.
+    use, and it is the difference between a spare key and a copied one. A TOTP
+    is single use too: its time step is recorded and that step, and every one
+    before it, is refused from then on.
     """
     secret = crypto.decrypt(user.totp_secret_enc) if user.totp_secret_enc else ""
-    if secret and totp.verify(secret, code):
+    if secret and _accept_totp(db, user, secret, code):
         return True
 
     stored = json.loads(user.recovery_codes or "[]")
@@ -237,6 +309,22 @@ def _consume_second_factor(db: Session, user: User, code: str) -> bool:
 @router.get("/me")
 def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return {"user": public_user(user), "modules": modules_for(user, db)}
+
+
+@router.post("/refresh")
+def refresh(request: Request, user: User = Depends(get_current_user)):
+    """Swap a live session token for a fresh one — sliding renewal.
+
+    Sessions now last 30 days (security.MAX_SESSION_MINUTES) instead of a year.
+    A client that calls this when it opens, or once a day while in use, never
+    sees a sign-in screen; a token that stops being used still dies on its own.
+    Only a token that is valid right now can be renewed — an expired or
+    retired one (password change, 2FA change, removal) gets 401 like anywhere
+    else, so this cannot resurrect anything.
+    """
+    rate_limit(request, f"refresh:{user.id}", limit=30, window=300)
+    from ..security import session_minutes
+    return {"token": create_token(user), "expires_in": session_minutes() * 60}
 
 
 # ---------------------------------------------------------------------------
@@ -364,8 +452,11 @@ def remove_avatar(user: User = Depends(get_current_user), db: Session = Depends(
 
 
 @router.get("/avatar/{user_id}/{name}")
-def get_avatar(user_id: int, name: str, t: str = "", db: Session = Depends(get_db)):
-    """Signed, expiring URL so an <img> tag can load it without a bearer header."""
+def get_avatar(user_id: int, name: str, t: str = ""):
+    """Signed, expiring URL so an <img> tag can load it without a bearer header.
+
+    No database session: the signature alone authorises it, and a session held
+    by a streaming response is held until the last byte (database.release)."""
     if not storage.is_safe_name(name) or not verify(user_id, f"avatar/{name}", t):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
     path = storage.media_path(storage.AVATARS, user_id, storage.ORIGINAL, name)
@@ -455,7 +546,9 @@ def two_factor_enable(body: dict = Body(...), request: Request = None,
     if not user.totp_secret_enc:
         raise HTTPException(409, "Start the setup first.")
     secret = crypto.decrypt(user.totp_secret_enc)
-    if not totp.verify(secret, str(body.get("code") or "")):
+    # Through the same single-use check as sign-in, so the code typed here
+    # cannot then be replayed into a sign-in in the same 90 seconds.
+    if not _accept_totp(db, user, secret, str(body.get("code") or "")):
         raise HTTPException(422, "That code is not right. Check the time on your "
                                  "phone is set automatically, then try the next one.")
 
@@ -463,11 +556,20 @@ def two_factor_enable(body: dict = Body(...), request: Request = None,
     user.recovery_codes = json.dumps([totp.hash_recovery(c) for c in codes])
     user.two_factor_enabled = 1
     user.two_factor_at = ist.now()
+    # Every other session was signed in with the password alone. Turning the
+    # second factor on is pointless if a session stolen before it stays open,
+    # so they are retired; this one carries on with the token handed back.
+    adopt = _client_adopts_token(body)
+    if adopt:
+        _bump_sessions(user)
     db.commit()
     audit(db, user.id, "2fa_enabled", "user", user.id, request=request)
     # The ONLY time these are readable. They are stored hashed, so this response
     # is the one chance to write them down — which the screen has to say.
-    return {"enabled": True, "recovery_codes": codes}
+    out = {"enabled": True, "recovery_codes": codes}
+    if adopt:
+        out["token"] = create_token(user)
+    return out
 
 
 @router.post("/2fa/disable")
@@ -487,9 +589,10 @@ def two_factor_disable(body: dict = Body(...), request: Request = None,
     user.totp_secret_enc = None
     user.recovery_codes = None
     user.two_factor_at = None
+    _bump_sessions(user)
     db.commit()
     audit(db, user.id, "2fa_disabled", "user", user.id, request=request)
-    return {"enabled": False}
+    return {"enabled": False, "token": create_token(user)}
 
 
 @router.post("/2fa/recovery/new")
@@ -509,6 +612,14 @@ def two_factor_new_recovery(body: dict = Body(...), request: Request = None,
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "That password is not right.")
     codes = totp.new_recovery_codes()
     user.recovery_codes = json.dumps([totp.hash_recovery(c) for c in codes])
+    # Replacing the codes usually means somebody saw the old ones — and could
+    # have used one to sign in already. Retire those sessions too.
+    adopt = _client_adopts_token(body)
+    if adopt:
+        _bump_sessions(user)
     db.commit()
     audit(db, user.id, "2fa_recovery_replaced", "user", user.id, request=request)
-    return {"recovery_codes": codes}
+    out = {"recovery_codes": codes}
+    if adopt:
+        out["token"] = create_token(user)
+    return out

@@ -49,13 +49,36 @@ def check_password_strength(pw: str) -> None:
                             "Password is too repetitive — mix in more distinct characters")
 
 
+# The longest a session token may live, whatever JWT_EXPIRE_MINUTES says.
+#
+# It was a year (config default and .env). A token is a bearer credential to
+# somebody's whole financial history, and a year meant a phone sold, a laptop
+# lent or a token copied out of a backup kept working for twelve months unless
+# the password was changed. Thirty days, renewed by POST /api/auth/refresh while
+# the app is in use, so somebody who opens it weekly never notices — and one
+# that stops being used dies on its own.
+MAX_SESSION_MINUTES = 30 * 24 * 60
+
+# Tokens minted before this change carry no `iat` and up to a year of `exp`.
+# Refusing them outright would sign every phone out the moment this ships; they
+# are honoured until this date instead (30 days after release), by which time a
+# client in use has refreshed onto a short token and the rest simply expire.
+LEGACY_TOKEN_CUTOFF = datetime(2027, 1, 6, tzinfo=timezone.utc)
+
+
+def session_minutes() -> int:
+    return max(1, min(int(settings.jwt_expire_minutes or MAX_SESSION_MINUTES),
+                      MAX_SESSION_MINUTES))
+
+
 def create_token(user: User) -> str:
-    exp = datetime.now(timezone.utc) + timedelta(minutes=settings.jwt_expire_minutes)
+    now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user.id),
         "role": user.role,
         "ver": int(user.token_version or 0),  # invalidated when the user's version moves on
-        "exp": exp,
+        "iat": now,
+        "exp": now + timedelta(minutes=session_minutes()),
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
@@ -165,6 +188,24 @@ def spend_2fa_challenge(token: str) -> None:
         _used_2fa[jti] = {"tries": _2FA_MAX_ATTEMPTS, "spent": True, "until": exp}
 
 
+def _lifetime_ok(payload: dict) -> bool:
+    """Is this session inside the 30-day ceiling, however it was minted?
+
+    `exp` alone is not enough: a token signed while the lifetime was a year
+    carries a year of `exp`. So a token with an `iat` must also be younger than
+    the ceiling (plus a minute of clock slack), and one without (minted before
+    `iat` was added) is honoured only until LEGACY_TOKEN_CUTOFF.
+    """
+    now = datetime.now(timezone.utc)
+    iat = payload.get("iat")
+    if iat is None:
+        return now < LEGACY_TOKEN_CUTOFF
+    issued = datetime.fromtimestamp(float(iat), tz=timezone.utc)
+    if issued > now + timedelta(minutes=1):
+        return False                       # minted in the future: not ours
+    return now - issued <= timedelta(minutes=MAX_SESSION_MINUTES + 1)
+
+
 def get_current_user(token: str = Depends(oauth2), db: Session = Depends(get_db)) -> User:
     cred_exc = HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
     if not token:
@@ -178,6 +219,8 @@ def get_current_user(token: str = Depends(oauth2), db: Session = Depends(get_db)
             raise cred_exc
         uid = int(payload.get("sub"))
         ver = int(payload.get("ver", -1))
+        if not _lifetime_ok(payload):
+            raise cred_exc
     except (PyJWTError, TypeError, ValueError):
         raise cred_exc
     user = db.query(User).get(uid)

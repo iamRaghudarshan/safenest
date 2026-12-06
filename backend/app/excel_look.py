@@ -59,11 +59,14 @@ def theme_colours(xml: bytes | str | None) -> list[str]:
         return out
     raw = xml.encode("utf-8") if isinstance(xml, str) else bytes(xml)
     # A theme never needs a DTD; refusing one closes entity-expansion tricks.
+    # The byte test is a fast path only — a UTF-16 file spells "<!DOCTYPE"
+    # differently — so the real refusal is in the parser (safe_fromstring).
     if b"<!DOCTYPE" in raw or b"<!ENTITY" in raw:
         return out
+    from .officedoc import UnsafeXml, safe_fromstring
     try:
-        root = ET.fromstring(raw)
-    except ET.ParseError:
+        root = safe_fromstring(raw)
+    except (ET.ParseError, UnsafeXml):
         return out
     scheme = root.find(f".//{_A}clrScheme")
     if scheme is None:

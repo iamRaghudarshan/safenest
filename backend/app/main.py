@@ -280,6 +280,8 @@ def _migrate() -> None:
     # checkfirst=True, so on an existing install this is a no-op and the top-ups
     # below then find every column present and skip.
     Base.metadata.create_all(bind=engine)
+    from .accounts import ensure_security_columns
+    ensure_security_columns(engine)   # users.totp_last_step (one-time 2FA codes)
 
     stmts = [
         # How many sign-ins a licensed household may have (added August 2026).
@@ -1345,6 +1347,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# Added after CORS so it runs outermost: a plain-http visit through the tunnel
+# is sent to https before anything else sees it. LAN/loopback is untouched.
+from .https_guard import HttpsRedirectMiddleware  # noqa: E402
+app.add_middleware(HttpsRedirectMiddleware)
 
 for r in (auth, dashboard, briefing, loans, cards, resources, expenses, reminders, todos, habits, notes, memories, track, vault, gallery, people, documents, sheets, masters, notifications, system, activity, admin, licences, search, branding, hosting, household, releases, devices, autoimports, sync):
     app.include_router(r.router)

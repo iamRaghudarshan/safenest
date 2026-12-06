@@ -34,26 +34,28 @@ from ..security import get_current_user
 router = APIRouter(prefix="/api/hosting", tags=["hosting"])
 
 
-def can_manage(user: User) -> bool:
-    """Who is allowed to change the address this copy answers on.
+def can_manage(user: User, db: Session) -> bool:
+    """Who is allowed to change how this machine is exposed.
 
-    An administrator always. And in a LICENSED copy, any signed-in user: that copy
-    belongs to the person running it, they bought the domain, and they are given
-    the `user` role deliberately so they have no administrative powers over the
-    publisher's product. Withholding this from them would put the setting behind a
-    role that, by design, nobody in a customer's copy ever has - the feature would
-    exist and be unreachable for exactly the people it is for.
+    The SAME rule as household.can_manage: an administrator always, and in a
+    LICENSED copy only the licence holder.
 
-    On the publisher's own installation, licensed_mode is off and several people
-    may share it, so it stays admin-only.
+    It used to be "any signed-in user" in a licensed copy, which handed every
+    household member the tunnel token, the tunnel config, the LAN firewall rule
+    and the always-on service — i.e. the power to point the family's records at
+    a hostname of their choosing, or open them to the whole local network. A
+    child added to the household is a person who signs in, not the person who
+    bought the domain.
     """
-    return user.role == "admin" or settings.licensed_mode
+    from .household import can_manage as household_can_manage
+    return household_can_manage(user, db)
 
 
-def _manager(user: User = Depends(get_current_user)) -> User:
-    if not can_manage(user):
+def _manager(user: User = Depends(get_current_user),
+             db: Session = Depends(get_db)) -> User:
+    if not can_manage(user, db):
         raise HTTPException(
-            403, "Only an administrator can change the web address on this copy.")
+            403, "Only the owner of this copy can change how it is reached.")
     return user
 
 # Where cloudflared keeps its credentials (cert.pem, the tunnel's <id>.json). This
@@ -132,7 +134,7 @@ def read(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     itself, which is not a secret - it is what they type into a browser.
     """
     s = _state(db)
-    if not can_manage(user):
+    if not can_manage(user, db):
         # Still useful to a plain user on a shared installation - it is the
         # address they would type on their phone - but nothing operational.
         return {"public_url": s["public_url"], "hostname": s["hostname"],
