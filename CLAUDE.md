@@ -1632,7 +1632,9 @@ before believing the Mac half cannot be built.**
    `backend/storefront/img/logo-mark.svg`; the app's branding icon was left alone
    because changing it regenerates the PWA icons and goes into every customer
    bundle.
-5. **`safenesthub.in` is SUSPENDED (since 6 Dec 2026, 17:00 UTC).** The registrar
+5. **RESOLVED 7 Dec 2026** — owner verified; NS back on Cloudflare
+   (`suzanne`/`sri.ns.cloudflare.com`), all hosts 200 through Cloudflare. History:
+   **`safenesthub.in` was SUSPENDED (6 Dec 2026, 17:00 UTC).** The registrar
    (OVI Hosting / HostingRaja) put it on *verification hold*: its nameservers are
    now `ns1/2.verification-hold.suspended-domain.com` because the registrant email
    was never verified. Every subdomain is dark, including the AI BIT manifest. The
