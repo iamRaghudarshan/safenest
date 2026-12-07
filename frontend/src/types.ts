@@ -679,6 +679,8 @@ export interface SearchHit {
   matched?: string
   /** True when the words were found only inside a scan, not in the title. */
   inside?: boolean
+  /** Where the words were found when it is not the title: "in the checklist", "label", "place"… */
+  why?: string
 }
 
 export interface SearchGroup { kind: string; label: string; count: number; items: SearchHit[] }
@@ -688,6 +690,8 @@ export interface SearchResults {
   groups: SearchGroup[]
   total: number
   understood: { modules?: string[]; year?: number; month?: number }
+  /** Nothing matched every word, so these match most of them. */
+  relaxed?: boolean
 }
 
 /** A message sent to everyone running a copy of the app. */

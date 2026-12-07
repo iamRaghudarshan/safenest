@@ -12,8 +12,12 @@ import type { SearchGroup, SearchHit, SearchResults } from '../types'
 const KIND_ICON: Record<string, string> = {
   expenses: '💳', documents: '📄', reminders: '🔔', loans: '🏦',
   cards: '💳', insurance: '🛡️', investments: '📈', todos: '✓',
-  vault: '🔒', photos: '🖼️',
+  vault: '🔒', photos: '🖼️', albums: '📚', people: '🙂', folders: '📁',
+  notes: '📝', habits: '🔁', memories: '🎙️', gallery: '🖼️', todo: '✓',
 }
+
+// Results the web app has no screen for (spoken memories live on the phone).
+const NO_SCREEN = new Set(['memory'])
 
 const DEBOUNCE_MS = 250
 
@@ -84,6 +88,10 @@ export default function Search() {
         </p>
       )}
 
+      {res?.relaxed && res.total > 0 && (
+        <p className="muted sr-note">Nothing matched every word, so these match most of them.</p>
+      )}
+
       {res?.groups.map(g => <Group key={g.kind} group={g} onOpen={go} />)}
 
       {!res && q.trim().length < 2 && (
@@ -92,7 +100,8 @@ export default function Search() {
           <ul>
             <li>a shop or company name — it looks inside scanned bills too</li>
             <li>“show my cards”, “my documents”</li>
-            <li>“electricity bills last year”</li>
+            <li>“electricity bills last year” — word order and small typos don’t matter</li>
+            <li>notes, checklists, albums, folders, habits and people too</li>
           </ul>
         </div>
       )}
@@ -118,7 +127,8 @@ function Group({ group, onOpen }: { group: SearchGroup; onOpen: (r: string) => v
 
 function Hit({ item, onOpen }: { item: SearchHit; onOpen: (r: string) => void }) {
   return (
-    <button className="set-row" onClick={() => onOpen(item.route)}>
+    <button className="set-row" disabled={NO_SCREEN.has(item.route)}
+      onClick={() => { if (!NO_SCREEN.has(item.route)) onOpen(item.route) }}>
       {item.thumb_url
         ? <img className="sr-thumb" src={item.thumb_url} alt="" loading="lazy" />
         : <span className="set-ic" style={{ background: 'var(--ink-faint)' }}>
@@ -130,7 +140,9 @@ function Hit({ item, onOpen }: { item: SearchHit; onOpen: (r: string) => void })
           {item.sub}
           {/* Says why it matched when the words were only inside a scan, or when
               the match is a resemblance rather than the words being present. */}
-          {item.inside && <span className="sr-why"> found inside the scan</span>}
+          {item.inside
+            ? <span className="sr-why"> found inside the scan</span>
+            : item.why && <span className="sr-why"> · {item.why}</span>}
           {item.matched === 'looks' && <span className="sr-why"> looks similar</span>}
         </span>
       </span>
