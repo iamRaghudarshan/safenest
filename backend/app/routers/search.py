@@ -46,7 +46,7 @@ from ..models import (Album, CreditCard, Document, DocumentFolder, Expense,
                       Note, NoteItem, Person, PhotoLabel, Reminder, Todo, User,
                       UserModule, VaultItem)
 from ..security import get_current_user
-from .gallery import media_url
+from .gallery import _present as _photo_fields, media_url
 
 router = APIRouter(prefix="/api/search", tags=["search"])
 
@@ -754,9 +754,13 @@ def _photos(db, uid, intent, terms, phrase, need, limit, browsing, strict):
 
 
 def _photo_row(p, matched: str) -> dict:
-    return {"id": p.id, "title": p.caption or p.place or p.orig_name or "Photo",
-            "sub": " · ".join(x for x in (ist.fmt(p.taken_at, with_time=False) or "",
-                                          p.place or "") if x),
-            "thumb_url": media_url(p.user_id, storage.THUMB, p.filename),
-            "matched": matched, "route": "gallery",
-            **({"video": True} if (p.kind or "photo") == "video" else {})}
+    """The gallery's own photo fields (url, thumb, date, kind…) so a result can
+    open straight in the photo viewer, plus what a search row shows."""
+    row = _photo_fields(p)
+    row.update({
+        "title": p.caption or p.place or p.orig_name or "Photo",
+        "sub": " · ".join(x for x in (ist.fmt(p.taken_at, with_time=False) or "",
+                                      p.place or "") if x),
+        "matched": matched, "route": "gallery",
+    })
+    return row
