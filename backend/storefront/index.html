@@ -505,13 +505,14 @@ section{--ac:var(--blue)}
 .stage .orbit{position:absolute;z-index:0;left:22px;top:46%;width:64px;height:64px;border-radius:50%;background:var(--pink)}
 
 /* --------- marquee of everything inside */
-.marquee{overflow:hidden;background:var(--ink);padding:16px 0;
-  mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);
-  -webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
-.mq-track{display:flex;gap:12px;width:max-content}
-.mq-track span{display:inline-flex;align-items:center;gap:9px;padding:8px 16px;border-radius:999px;
-  background:rgba(255,255,255,.07);color:#fff;font-weight:700;font-size:15px;white-space:nowrap}
-.mq-track span::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--fc,var(--yellow))}
+.marquee{overflow:hidden;background:var(--cream);padding:14px 0;border-bottom:1px solid var(--line);
+  mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
+.mq-track{display:flex;gap:10px;width:max-content}
+.mq-track span{display:inline-flex;align-items:center;gap:10px;height:44px;box-sizing:border-box;padding:0 16px 0 6px;border-radius:14px;
+  background:#fff;color:var(--ink);font-weight:700;font-size:15px;white-space:nowrap;box-shadow:0 3px 10px rgba(14,26,43,.07)}
+.mq-track i{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;font-style:normal;font-size:16px;
+  background:linear-gradient(135deg,var(--fc),color-mix(in srgb,var(--fc) 62%,#fff))}
 
 /* --------- strip: each figure in its own colour */
 .strip div{position:relative}
@@ -836,7 +837,7 @@ footer{background:
   .stage .orbit{width:40px;height:40px;left:8px}
   .blobs i{width:340px;height:340px}
   .strip b{font-size:23px}
-  .mq-track span{font-size:13.5px;padding:7px 13px}
+  .mq-track span{font-size:13.5px;height:40px;padding:0 13px 0 5px}
 }
 </style>
 </head>
@@ -995,22 +996,8 @@ footer{background:
 
 <div class="marquee" aria-hidden="true">
   <div class="mq-track">
-    <span style="--fc:var(--blue)">Full-size photos</span><span style="--fc:#5B9BFF">Faces &amp; places</span>
-    <span style="--fc:var(--yellow)">Duplicate cleaner</span><span style="--fc:var(--green)">Searchable scans</span>
-    <span style="--fc:#3DDC84">Renewal reminders</span><span style="--fc:var(--pink)">AES-256 vault</span>
-    <span style="--fc:var(--orange)">Expenses</span><span style="--fc:#B79CFF">Loans &amp; EMIs</span>
-    <span style="--fc:#38BDF8">Cards</span><span style="--fc:var(--green)">Insurance</span>
-    <span style="--fc:var(--yellow)">Investments</span><span style="--fc:var(--pink)">To-dos &amp; habits</span>
-    <span style="--fc:var(--teal)">Notes</span><span style="--fc:#5B9BFF">Works offline</span>
-    <span style="--fc:var(--orange)">A sign-in for everyone</span>
-    <span style="--fc:var(--blue)">Full-size photos</span><span style="--fc:#5B9BFF">Faces &amp; places</span>
-    <span style="--fc:var(--yellow)">Duplicate cleaner</span><span style="--fc:var(--green)">Searchable scans</span>
-    <span style="--fc:#3DDC84">Renewal reminders</span><span style="--fc:var(--pink)">AES-256 vault</span>
-    <span style="--fc:var(--orange)">Expenses</span><span style="--fc:#B79CFF">Loans &amp; EMIs</span>
-    <span style="--fc:#38BDF8">Cards</span><span style="--fc:var(--green)">Insurance</span>
-    <span style="--fc:var(--yellow)">Investments</span><span style="--fc:var(--pink)">To-dos &amp; habits</span>
-    <span style="--fc:var(--teal)">Notes</span><span style="--fc:#5B9BFF">Works offline</span>
-    <span style="--fc:var(--orange)">A sign-in for everyone</span>
+    <span style="--fc:#1D5BEA"><i>🖼️</i>Full-size photos</span><span style="--fc:#3B82F6"><i>🙂</i>Faces &amp; places</span><span style="--fc:#D97706"><i>🧹</i>Duplicate cleaner</span><span style="--fc:#14A04A"><i>🔎</i>Searchable scans</span><span style="--fc:#16A34A"><i>⏰</i>Renewal reminders</span><span style="--fc:#DD2A7B"><i>🔒</i>AES-256 vault</span><span style="--fc:#F06A1D"><i>🧾</i>Expenses</span><span style="--fc:#6D4AE0"><i>🏦</i>Loans &amp; EMIs</span><span style="--fc:#0284C7"><i>💳</i>Cards</span><span style="--fc:#0E9F9A"><i>🛡️</i>Insurance</span><span style="--fc:#D97706"><i>📈</i>Investments</span><span style="--fc:#DB2777"><i>✅</i>To-dos &amp; habits</span><span style="--fc:#0E9F9A"><i>📝</i>Notes</span><span style="--fc:#3B82F6"><i>📴</i>Works offline</span><span style="--fc:#F06A1D"><i>👨‍👩‍👧</i>A sign-in for everyone</span>
+    <span style="--fc:#1D5BEA"><i>🖼️</i>Full-size photos</span><span style="--fc:#3B82F6"><i>🙂</i>Faces &amp; places</span><span style="--fc:#D97706"><i>🧹</i>Duplicate cleaner</span><span style="--fc:#14A04A"><i>🔎</i>Searchable scans</span><span style="--fc:#16A34A"><i>⏰</i>Renewal reminders</span><span style="--fc:#DD2A7B"><i>🔒</i>AES-256 vault</span><span style="--fc:#F06A1D"><i>🧾</i>Expenses</span><span style="--fc:#6D4AE0"><i>🏦</i>Loans &amp; EMIs</span><span style="--fc:#0284C7"><i>💳</i>Cards</span><span style="--fc:#0E9F9A"><i>🛡️</i>Insurance</span><span style="--fc:#D97706"><i>📈</i>Investments</span><span style="--fc:#DB2777"><i>✅</i>To-dos &amp; habits</span><span style="--fc:#0E9F9A"><i>📝</i>Notes</span><span style="--fc:#3B82F6"><i>📴</i>Works offline</span><span style="--fc:#F06A1D"><i>👨‍👩‍👧</i>A sign-in for everyone</span>
   </div>
 </div>
 
