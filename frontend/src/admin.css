@@ -591,3 +591,32 @@
   .lp-hero { flex-wrap: wrap; }
   .lp-search { width: 100%; }
 }
+
+/* ---- Coloured popups (WP): a Sheet given tone + icon + sub ---- */
+.sheet.pop .sheet-head { min-height: 56px; box-sizing: border-box; padding-top: 10px; padding-bottom: 10px; gap: 11px; align-items: center; }
+.sheet.pop .sheet-ic { width: 32px; height: 32px; border-radius: 10px; flex: none; display: grid; place-items: center;
+  background: rgba(255,255,255,.22); color: #fff; font-size: 15px; font-weight: 800; }
+.sheet.pop .sheet-tt { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.sheet.pop .sheet-tt h2 { font-size: 15.5px; font-weight: 800; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sheet.pop .sheet-tt span { font-size: 11.5px; color: rgba(255,255,255,.9); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sheet.pop .sheet-x { width: 30px; height: 30px; flex: none; }
+.sheet.pop .field label, .sheet.pop .lbl { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase;
+  color: color-mix(in srgb, var(--sh) 82%, #1e1b4b); }
+.sheet.pop .chip { border-radius: 999px; font-weight: 700; }
+.sheet.pop .chip.on { background: linear-gradient(120deg, var(--sh), color-mix(in srgb, var(--sh) 70%, #fff));
+  box-shadow: 0 4px 10px color-mix(in srgb, var(--sh) 30%, transparent); }
+.sheet.pop .form-hint:not(.warn):not(.err) { font-size: 11.5px; color: var(--ink-faint); }
+.sheet.pop .btn.block:not(.danger):not(.ghost) { background: linear-gradient(90deg, var(--sh), color-mix(in srgb, var(--sh) 70%, #fff));
+  color: #fff; border: 0; height: 42px; border-radius: 12px; font-weight: 800;
+  box-shadow: 0 8px 18px -6px color-mix(in srgb, var(--sh) 55%, transparent); }
+.sheet.pop .btn.block:disabled { opacity: .5; box-shadow: none; }
+.sheet.pop .btn.danger.block { background: linear-gradient(90deg, #DC2626, #F87171); color: #fff; border: 0; height: 42px; border-radius: 12px; font-weight: 800; }
+.sheet.pop .btn.danger.block:disabled { opacity: .5; }
+.sheet.pop .btn.ghost.block { height: 42px; border-radius: 12px; font-weight: 800; }
+.sheet.pop .segment button.on { background: var(--sh); color: #fff; }
+.sheet.pop .lic-dup { background: color-mix(in srgb, #F59E0B 8%, var(--card)); border: 1px solid color-mix(in srgb, #F59E0B 30%, var(--card)); }
+.sheet.pop .lic-token { border-radius: 12px; background: color-mix(in srgb, var(--sh) 5%, var(--card)); border-color: color-mix(in srgb, var(--sh) 22%, var(--line)); }
+.pop-box { border-radius: 12px; padding: 10px 12px; font-size: 12.5px;
+  background: color-mix(in srgb, var(--sh, #64748b) 6%, var(--card)); border: 1px solid color-mix(in srgb, var(--sh, #64748b) 20%, var(--card)); }
+.pop-box > div { padding: 2px 0 !important; }
+.pop-quote { font-style: italic; color: color-mix(in srgb, var(--sh) 75%, #1e1b4b); margin-bottom: 12px; }

@@ -172,7 +172,7 @@ function ListForm({ existing, onClose, onSaved }: {
   }
 
   return (
-    <Sheet title={existing ? 'Rename this list' : 'Add a list'} onClose={onClose} size="sm">
+    <Sheet title={existing ? 'Rename this list' : 'Add a list'} onClose={onClose} size="sm" tone="#0891B2" icon="☰" sub="Insurers, banks, payment methods…">
       <p className="muted" style={{ fontSize: 12.5, marginTop: -4 }}>
         {existing
           ? 'Only the name changes. Everything in the list stays where it is.'
@@ -229,7 +229,7 @@ function MasterForm({ typeMeta, item, onClose, onSaved }: {
   }
 
   return (
-    <Sheet title={item ? 'Edit value' : `Add ${typeMeta.label.replace(/s$/, '').toLowerCase()}`} onClose={onClose}>
+    <Sheet title={item ? 'Edit value' : `Add ${typeMeta.label.replace(/s$/, '').toLowerCase()}`} onClose={onClose} tone="#0891B2" icon="☰" sub={typeMeta.label}>
       <Field label="Name">
         <input className="input" value={label} onChange={(e) => setLabel(e.target.value)}
           placeholder={isColor ? 'e.g. Bank of Baroda' : 'e.g. Travel documents'} autoFocus />

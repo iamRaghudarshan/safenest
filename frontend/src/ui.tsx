@@ -52,8 +52,14 @@ function useVisualViewport(ref: React.RefObject<HTMLDivElement | null>) {
   }, [ref])
 }
 
-export function Sheet({ title, onClose, children, size, bare }: {
+export function Sheet({ title, onClose, children, size, bare, tone: toneProp, icon, sub }: {
   title: string; onClose: () => void; children: ReactNode
+  /** A colour for this popup's header and accents, overriding the page's. */
+  tone?: string
+  /** A small symbol in the header, beside the title. */
+  icon?: ReactNode
+  /** One short line under the title. */
+  sub?: string
   /** 'sm' for a short form (a name, a yes/no): a compact dialog, not a wide one.
    *  'wide' for a two-pane window (the licence window). */
   size?: 'sm' | 'wide'
@@ -76,6 +82,7 @@ export function Sheet({ title, onClose, children, size, bare }: {
   // Cards pink…), read once from the page's --mod, since a portal to <body>
   // does not inherit it.
   const [tone] = useState(() => {
+    if (toneProp) return toneProp
     if (typeof document === 'undefined') return ''
     const el = document.querySelector('.mod-screen') as HTMLElement | null
     return el ? getComputedStyle(el).getPropertyValue('--mod').trim() : ''
@@ -85,7 +92,7 @@ export function Sheet({ title, onClose, children, size, bare }: {
   // or overflow can clip/mis-position the fixed sheet or break its scroll.
   return createPortal(
     <div className="scrim" ref={scrim} onClick={onClose}>
-      <div className={`sheet${tone ? ' toned' : ''}${size ? ` ${size}` : ''}${bare ? ' bare' : ''}`} style={tone ? { '--sh': tone } as CSSProperties : undefined}
+      <div className={`sheet${tone ? ' toned' : ''}${icon || sub ? ' pop' : ''}${size ? ` ${size}` : ''}${bare ? ' bare' : ''}`} style={tone ? { '--sh': tone } as CSSProperties : undefined}
         role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         {bare ? children : <>
           <div className="grab" />
@@ -93,7 +100,8 @@ export function Sheet({ title, onClose, children, size, bare }: {
               discoverable, and on a phone the sheet often covers the whole screen
               so there is no visible "outside" left to tap. */}
           <div className="sheet-head">
-            <h2>{title}</h2>
+            {icon && <span className="sheet-ic" aria-hidden>{icon}</span>}
+            {sub ? <div className="sheet-tt"><h2>{title}</h2><span>{sub}</span></div> : <h2>{title}</h2>}
             <button className="sheet-x" onClick={onClose} aria-label="Close">✕</button>
           </div>
           {children}

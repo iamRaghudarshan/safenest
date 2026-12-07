@@ -396,8 +396,8 @@ function ApproveSheet({ req, onClose, onDone }: {
     finally { setBusy(false) }
   }
   return (
-    <Sheet title={`Approve · ${req.name}`} onClose={onClose}>
-      <p className="muted" style={{ fontSize: 13.5, marginBottom: 12 }}>{req.email}</p>
+    <Sheet title={`Approve · ${req.name}`} onClose={onClose} tone="#16A34A" icon="✓" sub={req.email}>
+      {req.message && <div className="pop-box pop-quote">“{req.message}”</div>}
       <label className="lbl">Valid for</label>
       <div className="lic-presets">
         {PRESETS.map((d) => (
@@ -507,7 +507,7 @@ function IssueLicence({ hosting, onClose, onDone, onRenew }: {
   }
 
   return (
-    <Sheet title="Issue a licence" onClose={onClose}>
+    <Sheet title="Issue a licence" onClose={onClose} tone="#0D9488" icon="🔑" sub="A signed licence for one customer">
       <Field label="Their name">
         <input className="input" value={name} onChange={(e) => setName(e.target.value)}
           placeholder="Full name" autoFocus maxLength={120} />
@@ -893,7 +893,7 @@ function TokenSheet({ licence, onClose }: { licence: Licence; onClose: () => voi
     } catch { toast('Could not copy — select it and copy by hand') }
   }
   return (
-    <Sheet title="Their licence file" onClose={onClose}>
+    <Sheet title="Their licence file" onClose={onClose} tone="#4F46E5" icon="📄" sub="Copy it and send it to them">
       <p className="muted" style={{ fontSize: 13.5, marginBottom: 12 }}>
         Save this as <b>licence.key</b> inside their <b>data</b> folder. If you built
         their app from here it is already inside — this is for replacing an expired
@@ -959,7 +959,7 @@ function Broadcast({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Sheet title="Tell everyone" onClose={onClose}>
+    <Sheet title="Tell everyone" onClose={onClose} tone="#DB2777" icon="📣" sub="News, a new version, or something urgent">
       <label className="lbl">What kind of message</label>
       <div className="lic-presets">
         {(['update', 'news', 'urgent'] as const).map(k => (
@@ -1164,7 +1164,7 @@ function Notice({ licence, onClose }: { licence: Licence; onClose: () => void })
   }
 
   return (
-    <Sheet title={`Message ${licence.name}`} onClose={onClose}>
+    <Sheet title={`Message ${licence.name}`} onClose={onClose} tone="#059669" icon="✉" sub="Only they see this">
       <Field label="Title">
         <input className="input" value={title} maxLength={160} autoFocus
           onChange={(e) => setTitle(e.target.value)} placeholder="Your renewal is due" />
@@ -1239,7 +1239,7 @@ Their copies will show an update they can install. Their records are not affecte
   }
 
   return (
-    <Sheet title="Release a new version" onClose={onClose}>
+    <Sheet title="Release a new version" onClose={onClose} tone="#EA580C" icon="🚀" sub="Package this build and offer it">
       <SettingsGroup footer={`Packages the compiled build in dist-app as it stands. Build it first with: python packaging/build_exe.py --native`}>
         <SettingsRow icon="●" tint="var(--ink-faint)" label="This installation" value={running} />
         <SettingsRow icon="👥" tint="var(--ink-faint)" label="Live customers" value={String(customers)} />

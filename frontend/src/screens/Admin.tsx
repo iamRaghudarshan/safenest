@@ -138,15 +138,14 @@ function DeleteUser({ user, onClose, onConfirm }: { user: AdminUser; onClose: ()
 
   const entries = Object.entries(data?.counts || {})
   return (
-    <Sheet title="Delete account?" onClose={onClose}>
-      <div style={{ textAlign: 'center', fontSize: 38, marginBottom: 6 }}>⚠️</div>
-      <p className="muted" style={{ fontSize: 13.5, marginBottom: 14, textAlign: 'center' }}>
+    <Sheet title="Delete account?" onClose={onClose} tone="#DC2626" icon="⚠" sub="This can’t be undone">
+      <p style={{ fontSize: 13.5, marginBottom: 12 }}>
         This permanently erases <b>{user.name}</b> ({user.email}) and everything the account owns.
         This <b>can’t be undone</b>.
       </p>
 
       {!data ? <Spinner /> : (
-        <div className="card" style={{ padding: 12, marginBottom: 14 }}>
+        <div className="pop-box" style={{ marginBottom: 14 }}>
           {entries.length === 0 && <div className="muted" style={{ fontSize: 13 }}>No stored data.</div>}
           {entries.map(([label, n]) => (
             <div key={label} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, padding: '3px 0' }}>
@@ -201,7 +200,7 @@ function UserForm({ initial, onSave, onClose }: { initial: AdminUser | null; onS
             : (pw.length > 0 && new Set(pw).size < 5) ? 'Password is too repetitive — mix in more characters'
               : ''
   return (
-    <Sheet title={initial ? 'Edit user' : 'New user'} onClose={onClose}>
+    <Sheet title={initial ? 'Edit user' : 'New user'} onClose={onClose} tone="#7C3AED" icon="👤" sub={initial ? initial.email : 'A sign-in on this SafeNest'}>
       <Field label="Full name"><input className="input" value={f.name} onChange={(e) => set('name', e.target.value)} /></Field>
       <Field label="Email"><input className="input" type="email" value={f.email} onChange={(e) => set('email', e.target.value)} /></Field>
       <div className="row2">
@@ -286,7 +285,7 @@ function PermSheet({ user, onClose, onChange }: { user: AdminUser; onClose: () =
   }
 
   return (
-    <Sheet title={`${user.name} · permissions`} onClose={onClose}>
+    <Sheet title={`${user.name} · permissions`} onClose={onClose} tone="#2563EB" icon="🛡" sub="What they can view, add, edit and delete">
       {!matrix ? <Spinner /> : (
         <div className="list">
           {(Object.keys(MODULES) as ModuleKey[]).map((k) => {
