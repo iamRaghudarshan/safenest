@@ -9,7 +9,7 @@ import { fmtDateTime } from '../format'
 import { api, errorMessage } from '../api'
 import { useToast } from '../toast'
 import { Sheet, Field } from '../ui'
-import { ADM, AdmIc, AdminBand } from '../adminKit'
+import { ADM, AdmIc } from '../adminKit'
 import { SettingsGroup, SettingsRow } from '../settings'
 import type { BroadcastItem, Licence, LicenceList, LicenceState } from '../types'
 import { appName } from '../branding'
@@ -76,14 +76,20 @@ export default function Licences() {
 
   return (
     <div className="screen adm" style={{ ['--ac' as string]: ADM.licences }}>
-      <AdminBand color={ADM.licences} icon={AdmIc.licences} title="Licences"
-        sub={data ? `${data.licences.length} issued${pending.length ? ` · ${pending.length} request${pending.length === 1 ? '' : 's'} waiting` : ''}${dueSoon.length ? ` · ${dueSoon.length} due for renewal` : ''}` : 'Loading…'}>
-        <button className="adm-btn" style={{ color: ADM.licences }} onClick={() => setNewOpen(true)}>+ Issue a licence</button>
-        <button className="adm-btn glass" onClick={() => setNews(true)}>Broadcast</button>
-        <button className="adm-btn glass" onClick={() => setRel(true)}>Release</button>
-      </AdminBand>
+      <section className="lp-hero">
+        <span className="lp-hero-ic" aria-hidden>{AdmIc.licences}</span>
+        <div className="lp-hero-t">
+          <h1>Licences</h1>
+          <span>{data ? <>{data.licences.length} issued
+            {pending.length > 0 && <> · <b>{pending.length} request{pending.length === 1 ? '' : 's'} waiting</b></>}
+            {dueSoon.length > 0 && <> · {dueSoon.length} due for renewal</>}</> : 'Loading…'}</span>
+        </div>
+        <button className="lp-hbtn solid" onClick={() => setNewOpen(true)}>+ Issue a licence</button>
+        <button className="lp-hbtn" onClick={() => setNews(true)}>Broadcast</button>
+        <button className="lp-hbtn" onClick={() => setRel(true)}>Release</button>
+      </section>
 
-      {data && <LicStats licences={data.licences} pending={pending.length} onPick={setTab} />}
+      {data && <LicStats licences={data.licences} pending={pending.length} tab={tab} onPick={setTab} />}
 
       {data && (
         <LicenceTracker licences={data.licences} requests={requests} tab={tab} onTab={setTab}
@@ -120,25 +126,26 @@ export default function Licences() {
 /** Licensing dashboard tiles — a glance at the whole customer base: how many
  *  copies are out there, how many are healthy, expiring, blocked, and how many
  *  requests are waiting to be approved. */
-function LicStats({ licences, pending, onPick }: {
-  licences: Licence[]; pending: number; onPick: (t: Track) => void
+function LicStats({ licences, pending, tab, onPick }: {
+  licences: Licence[]; pending: number; tab: Track; onPick: (t: Track) => void
 }) {
   const rows = licences.map(licenceTrack)
-  const tiles: { n: number; l: string; t: string; tab: Track }[] = [
-    { n: licences.length, l: 'Total issued', t: 'var(--brand)', tab: 'all' },
-    { n: rows.filter((r) => r === 'active').length, l: 'Active', t: 'var(--ok)', tab: 'active' },
-    { n: rows.filter((r) => r === 'expiring').length, l: 'Expiring ≤30d', t: 'var(--warn)', tab: 'expiring' },
-    { n: rows.filter((r) => r === 'ended').length, l: 'Expired / withdrawn', t: 'var(--danger)', tab: 'ended' },
-    { n: pending, l: 'Requests waiting', t: 'var(--c-reminders)', tab: 'pending' },
-    { n: licences.filter((l) => l.checkins > 0).length, l: 'Copies opened', t: 'var(--ink-faint)', tab: 'all' },
+  const tiles: { n: number; l: string; c: string; g: string; tab: Track; sel: boolean }[] = [
+    { n: licences.length, l: 'Total issued', c: '#4F46E5', g: '#4F46E5,#818CF8', tab: 'all', sel: tab === 'all' },
+    { n: rows.filter((r) => r === 'active').length, l: 'Active', c: '#059669', g: '#059669,#4ADE80', tab: 'active', sel: tab === 'active' },
+    { n: rows.filter((r) => r === 'expiring').length, l: 'Expiring ≤30d', c: '#D97706', g: '#D97706,#FBBF24', tab: 'expiring', sel: tab === 'expiring' },
+    { n: rows.filter((r) => r === 'ended').length, l: 'Expired / withdrawn', c: '#DC2626', g: '#DC2626,#FB7185', tab: 'ended', sel: tab === 'ended' },
+    { n: pending, l: 'Requests waiting', c: '#C026D3', g: '#C026D3,#F472B6', tab: 'pending', sel: tab === 'pending' },
+    { n: licences.filter((l) => l.checkins > 0).length, l: 'Copies opened', c: '#0284C7', g: '#0284C7,#22D3EE', tab: 'all', sel: false },
   ]
   return (
-    <div className="lic-stats">
+    <div className="lp-kpis">
       {tiles.map((t) => (
-        <button type="button" className="lic-stat" key={t.l} onClick={() => onPick(t.tab)}
-          title={`Show ${t.l.toLowerCase()} in the table`}>
-          <span className="lic-stat-n" style={{ color: t.t }}>{t.n}</span>
-          <span className="lic-stat-l">{t.l}</span>
+        <button type="button" className={`lp-kpi${t.sel ? ' on' : ''}`} key={t.l} onClick={() => onPick(t.tab)}
+          style={{ background: `linear-gradient(140deg,${t.g})`, ['--kc' as string]: t.c }}
+          title={`Show ${t.l.toLowerCase()} in the table`} aria-pressed={t.sel}>
+          <span className="lp-kpi-l">{t.l}</span>
+          <b className="lp-kpi-n">{t.n}</b>
         </button>
       ))}
     </div>
@@ -154,14 +161,23 @@ function LicStats({ licences, pending, onPick }: {
 
 type Track = 'all' | 'pending' | 'active' | 'expiring' | 'ended' | 'rejected'
 
-const TRACK_TABS: { id: Track; label: string; tint: string }[] = [
-  { id: 'all', label: 'All', tint: 'var(--brand)' },
-  { id: 'pending', label: 'Pending', tint: 'var(--c-reminders)' },
-  { id: 'active', label: 'Active', tint: 'var(--ok)' },
-  { id: 'expiring', label: 'Expiring', tint: 'var(--warn)' },
-  { id: 'ended', label: 'Expired / withdrawn', tint: 'var(--danger)' },
-  { id: 'rejected', label: 'Rejected', tint: 'var(--ink-faint)' },
+const TRACK_TABS: { id: Track; label: string; color: string }[] = [
+  { id: 'all', label: 'All', color: '#2549E0' },
+  { id: 'pending', label: 'Pending', color: '#C026D3' },
+  { id: 'active', label: 'Active', color: '#16A34A' },
+  { id: 'expiring', label: 'Expiring', color: '#D97706' },
+  { id: 'ended', label: 'Expired', color: '#DC2626' },
+  { id: 'rejected', label: 'Rejected', color: '#64748B' },
 ]
+
+/** Row colours per status: avatar gradient, pill background and text. */
+const TONE: Record<Exclude<Track, 'all'>, { g: string; bg: string; fg: string }> = {
+  pending: { g: '#C026D3,#F472B6', bg: '#FAE8FF', fg: '#A21CAF' },
+  active: { g: '#059669,#34D399', bg: '#DCFCE7', fg: '#15803D' },
+  expiring: { g: '#D97706,#FBBF24', bg: '#FEF3C7', fg: '#B45309' },
+  ended: { g: '#DC2626,#FB7185', bg: '#FEE2E2', fg: '#B91C1C' },
+  rejected: { g: '#64748B,#94A3B8', bg: '#F1F5F9', fg: '#475569' },
+}
 
 /** Which tab an issued licence belongs on. Active with 30 days or fewer left
  *  counts as expiring — that is when a renewal conversation should start. */
@@ -256,19 +272,30 @@ function LicenceTracker({ licences, requests, tab, onTab, onApprove, onOpen, onC
     finally { setBusy(0) }
   }
 
+  const summary = (['pending', 'expiring', 'active'] as const)
+    .map((t) => [t, count(t)] as const).filter(([, n]) => n > 0)
+    .map(([t, n]) => `${n} ${t}`).join(' · ')
+
   return (
-    <section className="adm-card lic-track" aria-label="Licence tracker">
-      <div className="lic-track-top">
-        <div className="lic-tabs" role="tablist" aria-label="Filter by status">
+    <section className="lp-track" aria-label="Licence tracker">
+      <header className="lp-track-bar">
+        <span className="lp-track-ic" aria-hidden>☰</span>
+        <b>Licence tracker</b>
+        <span className="lp-track-sum">{summary || `${all.length} in total`}</span>
+      </header>
+
+      <div className="lp-filt">
+        <span className="lp-filt-l">Show</span>
+        <div className="lp-pills" role="tablist" aria-label="Filter by status">
           {TRACK_TABS.map((t) => (
             <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
-              className={`lic-tab${tab === t.id ? ' on' : ''}`} style={{ ['--tc' as string]: t.tint }}
+              className={`lp-pill${tab === t.id ? ' on' : ''}`} style={{ ['--c' as string]: t.color }}
               onClick={() => onTab(t.id)}>
-              {t.label}<span className="lic-tab-n">{count(t.id)}</span>
+              <i aria-hidden />{t.label}<span>{count(t.id)}</span>
             </button>
           ))}
         </div>
-        <input id="lic-search" className="input lic-search" type="search" value={q}
+        <input id="lic-search" className="lp-search" type="search" value={q}
           onChange={(e) => setQ(e.target.value)} placeholder="Search name, email or key" />
       </div>
 
@@ -280,8 +307,13 @@ function LicenceTracker({ licences, requests, tab, onTab, onApprove, onOpen, onC
                 : 'Nothing in this list.'}
         </div>
       ) : (
-        <div className="adm-table-wrap">
-          <table className="adm-table lic-table">
+        <div className="lp-table-wrap">
+          <table className="lp-table">
+            <colgroup>
+              <col style={{ width: '30%' }} /><col style={{ width: '12%' }} /><col style={{ width: '13%' }} />
+              <col style={{ width: '12%' }} /><col style={{ width: '14%' }} /><col style={{ width: '11%' }} />
+              <col style={{ width: 200 }} />
+            </colgroup>
             <thead>
               <tr>
                 <th>Customer</th><th>Status</th><th>Source</th><th>Requested / issued</th>
@@ -289,47 +321,50 @@ function LicenceTracker({ licences, requests, tab, onTab, onApprove, onOpen, onC
               </tr>
             </thead>
             <tbody>
-              {shown.map((r) => (
-                <tr key={r.key} className={r.lic ? 'click' : undefined}
-                  onClick={r.lic ? () => onOpen(r.lic!) : undefined}>
-                  <td>
-                    <div className="lic-who">
-                      <span className="lic-card-av sm" style={{ background: r.tint }}>{initials(r.name)}</span>
-                      <span className="lic-who-t">
-                        <b>{r.name}</b>
-                        <span className="muted">{r.email}</span>
-                        {r.req?.message && r.track === 'pending' && <span className="lic-who-msg">“{r.req.message}”</span>}
-                      </span>
-                    </div>
-                  </td>
-                  <td><span className="lic-pill" style={{ color: r.tint, borderColor: r.tint }}>{r.label}</span></td>
-                  <td className="muted">{r.source}</td>
-                  <td className="nowrap">{r.when}</td>
-                  <td className="nowrap">
-                    {r.expires}
-                    {r.daysLeft != null && (
-                      <span className={`lic-days-chip${r.daysLeft <= 7 ? ' hot' : r.daysLeft <= 30 ? ' warm' : ''}`}>
-                        {r.daysLeft < 0 ? 'ended' : `${r.daysLeft}d`}
-                      </span>
-                    )}
-                  </td>
-                  <td className="muted lic-seen">{r.seen}</td>
-                  <td className="lic-acts" onClick={(e) => e.stopPropagation()}>
-                    {r.req && r.track === 'pending' ? (
-                      <>
-                        <button className="btn sm primary" onClick={() => onApprove(r.req!)}>Approve</button>
-                        <button className="btn ghost sm" disabled={busy === r.req.id} onClick={() => reject(r.req!)}>
-                          {busy === r.req.id ? '…' : 'Reject'}
-                        </button>
-                      </>
-                    ) : r.lic && (r.track === 'expiring' || (r.track === 'ended' && r.lic.state === 'expired')) ? (
-                      <button className="btn sm" onClick={() => onOpen(r.lic!)}>Renew</button>
-                    ) : r.lic ? (
-                      <button className="btn ghost sm" onClick={() => onOpen(r.lic!)}>Open</button>
-                    ) : null}
-                  </td>
-                </tr>
-              ))}
+              {shown.map((r) => {
+                const tone = TONE[r.track]
+                return (
+                  <tr key={r.key} className={`${r.lic ? 'click' : ''}${r.track === 'pending' ? ' pend' : ''}`}
+                    onClick={r.lic ? () => onOpen(r.lic!) : undefined}>
+                    <td>
+                      <div className="lp-who">
+                        <span className="lp-av" style={{ background: `linear-gradient(135deg,${tone.g})` }}>{initials(r.name)}</span>
+                        <span className="lp-who-t">
+                          <b>{r.name}</b>
+                          <span>{r.email}</span>
+                          {r.req?.message && r.track === 'pending' && <em>“{r.req.message}”</em>}
+                        </span>
+                      </div>
+                    </td>
+                    <td><span className="lp-st" style={{ background: tone.bg, color: tone.fg }}><i aria-hidden />{r.label}</span></td>
+                    <td><span className={`lp-src${r.source === 'From a request' ? ' req' : ''}`}>{r.source}</span></td>
+                    <td className="lp-num">{r.when}</td>
+                    <td className="lp-num">
+                      {r.expires}
+                      {r.daysLeft != null && (
+                        <span className={`lp-days${r.daysLeft <= 7 ? ' hot' : r.daysLeft <= 30 ? ' warm' : ''}`}>
+                          {r.daysLeft < 0 ? 'ended' : `${r.daysLeft}d`}
+                        </span>
+                      )}
+                    </td>
+                    <td className="lp-seen" title={r.seen}>{r.seen}</td>
+                    <td className="lp-acts" onClick={(e) => e.stopPropagation()}>
+                      {r.req && r.track === 'pending' ? (
+                        <>
+                          <button className="lp-act ok" onClick={() => onApprove(r.req!)}>✓ Approve</button>
+                          <button className="lp-act no" disabled={busy === r.req.id} onClick={() => reject(r.req!)}>
+                            {busy === r.req.id ? '…' : 'Reject'}
+                          </button>
+                        </>
+                      ) : r.lic && (r.track === 'expiring' || (r.track === 'ended' && r.lic.state === 'expired')) ? (
+                        <button className="lp-act warm" onClick={() => onOpen(r.lic!)}>↻ Renew</button>
+                      ) : r.lic ? (
+                        <button className="lp-act go" onClick={() => onOpen(r.lic!)}>Open ›</button>
+                      ) : null}
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>
