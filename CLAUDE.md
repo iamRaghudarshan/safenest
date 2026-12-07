@@ -1632,6 +1632,48 @@ before believing the Mac half cannot be built.**
    `backend/storefront/img/logo-mark.svg`; the app's branding icon was left alone
    because changing it regenerates the PWA icons and goes into every customer
    bundle.
+5. **`safenesthub.in` is SUSPENDED (since 6 Dec 2026, 17:00 UTC).** The registrar
+   (OVI Hosting / HostingRaja) put it on *verification hold*: its nameservers are
+   now `ns1/2.verification-hold.suspended-domain.com` because the registrant email
+   was never verified. Every subdomain is dark, including the AI BIT manifest. The
+   server and tunnel are fine. Only the owner can lift it (verification link in the
+   registrar's email, or the HostingRaja panel). Check it with
+   `curl https://rdap.org/domain/safenesthub.in`. Local DNS is useless for this,
+   because this PC resolves the domain to 127.0.0.1. Meanwhile
+   `safenest.raghudarshan.online` still answers.
+
+### 14.11 What shipped on 6 December 2026
+
+- **Website redesign is live** (`backend/storefront/index.html`, read on every
+  request, so no restart is needed). It has animated sections, iPhone-style frames,
+  a full-colour hero, glass panels and a new footer. Motion is CSS keyed on
+  `.js .reveal.in`, set by `storefront.js`, and is skipped under
+  `prefers-reduced-motion`. The previous page is
+  `index-before-modern-2026-12-06.html`, untracked.
+- **SMTP is configured** for `support.safenest@gmail.com`; the password is stored
+  encrypted and never in a file. **Who gets website alerts** (contact form, licence
+  requests, new tickets) is set in Admin → Email / SMTP as To/CC/BCC
+  (`mail_settings.alert_to/alert_cc/alert_bcc`; `mail_log.cc_addrs/bcc_addrs`).
+  Everything goes through `mailer.enqueue_alert`. If To is empty it falls back to
+  `from_addr`, and Bcc is never written into the headers. Tests:
+  `tests/test_mail_alerts.py`.
+- **The main admin account is now `support.safenest@gmail.com`** (user 1).
+- **New admin screens:**
+  - Shared pieces live in `frontend/src/adminKit.tsx` (`ADM` colours, `AdminBand`,
+    `AdmChips`) and `frontend/src/admin.css`. Each screen sets `--ac` on
+    `.screen.adm`, and its band is a gradient into a partner hue.
+  - Overview shows Needs attention, key numbers, task tiles and the latest
+    activity, with the charts below.
+  - Users & access is a table, Support is an inbox with a conversation pane, and
+    Email has provider presets and address tags.
+  - Menu labels are now Overview, Users & access and Lists.
+- **Storage shows the space available, not just the space used:**
+  - `/api/system/storage` now returns `disk` to every user (it was admin-only),
+    so household members can see the free space.
+  - The web storage card (`YourSafeNest.tsx`) and the phone's `your_safenest.dart`
+    and `storage_hero.dart` lead with "X available".
+  - **The server change needs an API restart to take effect for non-admins.**
+    The phone change needs a phone build.
 
 ### Earlier runs
 

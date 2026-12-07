@@ -1,6 +1,6 @@
 {
-  "version": "1.90.0",
-  "build": 196,
-  "notes": "Photos opens first, and opens on your photographs. Documents is now Drive. Selecting works like Google Photos: a Select button, drag to extend, and back clears the selection.",
+  "version": "1.94.0",
+  "build": 216,
+  "notes": "New look for Notes, Files, Media and Money, matching the web. App lock with PIN or fingerprint. Two-step sign-in by app or email. Connects directly on home Wi-Fi. Security improvements throughout.",
   "filename": "app-release.apk"
 }
