@@ -50,7 +50,7 @@ APP_NAME = "App"
 # Found in a real 3.32 build, which carried three APKs into
 # _internal/backend/frontend/dist. Prefix-matched rather than by extension: the
 # manifest and the gate script are just as foreign as the .apk files.
-FOREIGN_DIST_PREFIXES = ("ai-bit", "aibit")
+FOREIGN_DIST_PREFIXES = ("ai-bit", "aibit", "private-photo-backup", "robots.txt", "sitemap.xml")
 
 # The version this build reports. Read from VERSION at the project root so the
 # number lives in one place -- the customer's copy compares it against what the
