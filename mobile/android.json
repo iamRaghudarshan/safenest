@@ -1,6 +1,6 @@
 {
-  "version": "1.94.1",
-  "build": 218,
-  "notes": "Storage now shows how much space is available on your SafeNest computer, not only what is used.",
+  "version": "1.96.1",
+  "build": 224,
+  "notes": "Home looks neater: clear section headings, and everything fits when your phone uses larger text.",
   "filename": "app-release.apk"
 }
