@@ -1674,8 +1674,26 @@ before believing the Mac half cannot be built.**
     so household members can see the free space.
   - The web storage card (`YourSafeNest.tsx`) and the phone's `your_safenest.dart`
     and `storage_hero.dart` lead with "X available".
-  - **The server change needs an API restart to take effect for non-admins.**
-    The phone change needs a phone build.
+  - Live since the 7 December restart; the phone change ships in 1.94.1.
+
+### 14.12 7 December 2026
+
+- **The server's libraries now match `requirements.txt`.** Nine packages were
+  updated: PyJWT 2.15.0, cryptography 50.0.2, pillow 13.0.0, pypdf 6.21.4,
+  aiohttp 3.14.5, multidict 7.2.1, filelock 4.3.3, certifi 2026.11.20 and
+  setuptools 84.2.1. A way to do this without pausing the watchdog:
+  1. Download the wheels first.
+  2. Prove them with `pip install --target <scratch>` and run the test suite with
+     that folder first on `PYTHONPATH` (202 pass).
+  3. Stop the API.
+  4. `pip install --no-deps --no-index <wheels>`. This takes a few seconds, well
+     inside the watchdog's ~90 s restart.
+- **Users & access has a Two-step column.** `/api/admin/users` returns
+  `two_step: ['app'|'email']`.
+- **The Cloudflare token in `.env` cannot change zone settings.** Reading the
+  zone works, but `/settings/*` returns 403. Minimum TLS 1.2 and browser cache
+  TTL therefore have to be set in the dashboard, or with a token that has Zone
+  Settings: Edit.
 
 ### Earlier runs
 

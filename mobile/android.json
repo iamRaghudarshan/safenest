@@ -1,6 +1,6 @@
 {
-  "version": "1.94.0",
-  "build": 216,
-  "notes": "New look for Notes, Files, Media and Money, matching the web. App lock with PIN or fingerprint. Two-step sign-in by app or email. Connects directly on home Wi-Fi. Security improvements throughout.",
+  "version": "1.94.1",
+  "build": 218,
+  "notes": "Storage now shows how much space is available on your SafeNest computer, not only what is used.",
   "filename": "app-release.apk"
 }
