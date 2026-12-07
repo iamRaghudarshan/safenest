@@ -3,35 +3,190 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>SafeNest — Your photos and files, kept safe at home</title>
-<meta name="description" content="SafeNest keeps your photos, videos, documents and spreadsheets — and the household's money and reminders — on your own computer. It runs in your house, on your machine, and your records never leave it." />
+<title>SafeNest: Private Family Photo &amp; Document Storage at Home</title>
+<meta name="description" content="A private Google Photos alternative: back up every family photo, video and document — Aadhaar, PAN, insurance — to your own computer. No cloud, works offline." />
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+<meta name="author" content="SafeNest" />
 <meta name="theme-color" id="theme-color" content="#1877F2" />
 <link rel="canonical" href="https://safenesthub.in/" />
 
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="SafeNest" />
-<meta property="og:title" content="SafeNest — Your photos and files, kept safe at home" />
+<meta property="og:title" content="SafeNest — Private family photo &amp; document storage, at home" />
 <meta property="og:description" content="Photos, videos, documents and spreadsheets — on your own computer, in your own house. Your records never leave it." />
 <meta property="og:url" content="https://safenesthub.in/" />
 <meta property="og:image" content="https://safenesthub.in/storefront-img/m-hero-desktop.webp" />
+<meta property="og:image:width" content="1440" />
+<meta property="og:image:height" content="900" />
 <meta property="og:image:alt" content="The SafeNest home screen with photos, files and the month's spending" />
 <meta property="og:locale" content="en_IN" />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content="SafeNest — Your photos and files, kept safe at home" />
+<meta name="twitter:title" content="SafeNest — Private family photo &amp; document storage, at home" />
 <meta name="twitter:description" content="Photos, videos, documents and spreadsheets — on your own computer, in your own house." />
 <meta name="twitter:image" content="https://safenesthub.in/storefront-img/m-hero-desktop.webp" />
 
 <script type="application/ld+json">
 {
-  "@context": "https://schema.org",
-  "@type": "SoftwareApplication",
-  "name": "SafeNest",
-  "applicationCategory": "LifestyleApplication",
-  "operatingSystem": "Windows, macOS, Android",
-  "url": "https://safenesthub.in/",
-  "description": "A private family vault: photos, videos, documents and spreadsheets, plus the household's money, reminders and notes, stored on your own computer.",
-  "image": "https://safenesthub.in/storefront-img/m-hero-desktop.webp",
-  "offers": { "@type": "Offer", "availability": "https://schema.org/InStock", "url": "https://safenesthub.in/#licence" }
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "Organization",
+   "@id": "https://safenesthub.in/#org",
+   "name": "SafeNest",
+   "url": "https://safenesthub.in/",
+   "logo": {
+    "@type": "ImageObject",
+    "url": "https://safenesthub.in/storefront-img/logo-icon.png"
+   },
+   "contactPoint": {
+    "@type": "ContactPoint",
+    "contactType": "customer support",
+    "url": "https://safenesthub.in/#support",
+    "availableLanguage": [
+     "en"
+    ]
+   }
+  },
+  {
+   "@type": "WebSite",
+   "@id": "https://safenesthub.in/#website",
+   "url": "https://safenesthub.in/",
+   "name": "SafeNest",
+   "inLanguage": "en-IN",
+   "publisher": {
+    "@id": "https://safenesthub.in/#org"
+   }
+  },
+  {
+   "@type": "WebPage",
+   "@id": "https://safenesthub.in/#webpage",
+   "url": "https://safenesthub.in/",
+   "name": "SafeNest: Private Family Photo & Document Storage at Home",
+   "description": "A private Google Photos alternative: back up every family photo, video and document — Aadhaar, PAN, insurance — to your own computer. No cloud, works offline.",
+   "isPartOf": {
+    "@id": "https://safenesthub.in/#website"
+   },
+   "about": {
+    "@id": "https://safenesthub.in/#app"
+   },
+   "primaryImageOfPage": "https://safenesthub.in/storefront-img/m-hero-desktop.webp",
+   "inLanguage": "en-IN"
+  },
+  {
+   "@type": "SoftwareApplication",
+   "@id": "https://safenesthub.in/#app",
+   "name": "SafeNest",
+   "applicationCategory": "UtilitiesApplication",
+   "operatingSystem": "Windows, macOS, Android",
+   "url": "https://safenesthub.in/",
+   "publisher": {
+    "@id": "https://safenesthub.in/#org"
+   },
+   "description": "A private family vault: photos, videos, documents and spreadsheets, plus the household's money, reminders and notes, stored on your own computer instead of the cloud.",
+   "image": "https://safenesthub.in/storefront-img/m-hero-desktop.webp",
+   "screenshot": [
+    "https://safenesthub.in/storefront-img/m-media-desktop.webp",
+    "https://safenesthub.in/storefront-img/m-files-desktop.webp",
+    "https://safenesthub.in/storefront-img/m-phone-home.webp"
+   ],
+   "featureList": [
+    "Automatic photo and video backup from every phone in the house",
+    "Faces, places and duplicate cleaner",
+    "Searchable document scans",
+    "AES-256 encrypted vault",
+    "Renewal reminders",
+    "Expenses, loans, cards, insurance and investments",
+    "Works offline",
+    "Separate sign-ins for each family member"
+   ]
+  },
+  {
+   "@type": "FAQPage",
+   "@id": "https://safenesthub.in/#faq",
+   "mainEntity": [
+    {
+     "@type": "Question",
+     "name": "Is SafeNest a Google Photos alternative?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Yes. It backs up the photos and videos from every phone in the house to your own computer, at full size, grouped by day, face and place. Because the files sit on your own disk, there is no monthly storage plan to run out of and nothing is uploaded to anybody's cloud."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Can I keep Aadhaar, PAN and insurance papers in it?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Yes. Files keeps IDs, insurance, loans, tax and medical papers in colour-coded folders, scans are searchable, and the vault is encrypted with AES-256. Renewal reminders tell you before a policy or a document runs out."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Do I need a server, a NAS or technical skills?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "No. SafeNest installs like any other app on a Windows PC or a Mac, and the phones in the house connect to it. There is no server to build, no command line and no account with us."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "How do I back up SafeNest itself?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Your records live in one data file in a folder the app shows you. Copy it to an external drive, or to a second computer, and you have a complete backup you hold yourself."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Where is my data actually kept?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "In a database file on your own computer, in a folder the app shows you. You can copy it, back it up to your own drive, or move it to another machine. We never receive it."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Does it work without the internet?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Yes. Everything opens, searches and saves offline. A connection is needed once, to activate your licence."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Is there really no limit on photos and scans?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "There is no limit imposed by SafeNest. Files are written to your own disk at full resolution, so the only limit is how much free space that disk has."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "What happens if I change computers?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Copy your data file across and activate SafeNest on the new machine. Nothing has to be re-entered."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Can more than one person in the house use it?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Yes — the household can share one SafeNest, with separate sign-ins."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "What if I forget my sign-in?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Because there is no account with us, we cannot reset it for you — that is the direct cost of us not holding your data. Keep your recovery details somewhere safe."
+     }
+    }
+   ]
+  }
+ ]
 }
 </script>
 
@@ -964,7 +1119,7 @@ footer{background:
     <div class="stage reveal">
       <div class="browser">
         <div class="browser-bar" aria-hidden="true"><i></i><i></i><i></i><b>SafeNest · on your computer</b></div>
-        <img src="/storefront-img/m-hero-desktop.webp" width="1440" height="900"
+        <img src="/storefront-img/m-hero-desktop.webp" fetchpriority="high" decoding="async" width="1440" height="900"
              alt="The SafeNest home screen: tiles for media, files, spending and what is due, recent photos and recent files" />
       </div>
       <div class="phone">
@@ -1297,6 +1452,20 @@ footer{background:
       <h2>The questions everyone asks.</h2>
     </div>
     <div class="faq">
+      <details class="faq-item reveal"><summary>Is SafeNest a Google Photos alternative?</summary>
+        <p>Yes. It backs up the photos and videos from every phone in the house to your own computer, at
+          full size, grouped by day, face and place. Because the files sit on your own disk, there is no
+          monthly storage plan to run out of and nothing is uploaded to anybody's cloud.</p></details>
+      <details class="faq-item reveal"><summary>Can I keep Aadhaar, PAN and insurance papers in it?</summary>
+        <p>Yes. Files keeps IDs, insurance, loans, tax and medical papers in colour-coded folders, scans are
+          searchable, and the vault is encrypted with AES-256. Renewal reminders tell you before a policy or
+          a document runs out.</p></details>
+      <details class="faq-item reveal"><summary>Do I need a server, a NAS or technical skills?</summary>
+        <p>No. SafeNest installs like any other app on a Windows PC or a Mac, and the phones in the house
+          connect to it. There is no server to build, no command line and no account with us.</p></details>
+      <details class="faq-item reveal"><summary>How do I back up SafeNest itself?</summary>
+        <p>Your records live in one data file in a folder the app shows you. Copy it to an external drive,
+          or to a second computer, and you have a complete backup you hold yourself.</p></details>
       <details class="faq-item reveal"><summary>Where is my data actually kept?</summary>
         <p>In a database file on your own computer, in a folder the app shows you. You can copy it,
           back it up to your own drive, or move it to another machine. We never receive it.</p></details>
