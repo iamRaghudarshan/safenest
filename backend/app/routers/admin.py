@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from .. import ist
 from .. import accounts
+from .. import email_mfa
 from ..database import get_db
 from ..helpers import audit
 from ..models import User, UserModule
@@ -35,6 +36,9 @@ def users(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
         out.append(public_user(u) | {
             "modules_granted": granted,
             "last_login": u.last_login_at.strftime("%d-%m-%Y %H:%M") if u.last_login_at else None,
+            # Which second factors are on, for the Users & access table.
+            "two_step": [k for k, on in (("app", bool(u.two_factor_enabled)),
+                                         ("email", email_mfa.enabled(db, u))) if on],
         })
     return {"users": out, "allModules": ALL_MODULES}
 

@@ -74,7 +74,7 @@ export default function Admin() {
           {shown.length === 0 ? <div className="adm-empty">{needle ? `No one matches “${q}”.` : 'No one here.'}</div> : (
             <div className="adm-table-wrap">
               <table className="adm-table">
-                <thead><tr><th>Person</th><th>Role</th><th>Can open</th><th>Last sign-in</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
+                <thead><tr><th>Person</th><th>Role</th><th>Can open</th><th>Last sign-in</th><th>Two-step</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
                 <tbody>
                   {shown.map((u, i) => (
                     <tr key={u.id}>
@@ -85,6 +85,10 @@ export default function Admin() {
                       <td><span className="adm-tag" style={{ ['--tg' as string]: u.role === 'admin' ? ADM.users : '#475569' }}>{u.role === 'admin' ? 'Admin' : 'Person'}</span></td>
                       <td style={{ color: 'var(--ink-soft)' }}>{u.role === 'admin' ? 'Everything' : `${u.modules_granted} of ${totalModules} sections`}</td>
                       <td style={{ color: 'var(--ink-faint)', whiteSpace: 'nowrap' }}>{u.last_login || 'Never'}</td>
+                      <td>{u.two_step === undefined ? <span style={{ color: 'var(--ink-faint)' }}>—</span>
+                        : u.two_step.length
+                          ? <span className="adm-tag" style={{ ['--tg' as string]: '#16a34a' }}>On · {u.two_step.map((k) => k === 'app' ? 'App' : 'Email').join(' + ')}</span>
+                          : <span className="adm-tag" style={{ ['--tg' as string]: '#d97706' }}>Off</span>}</td>
                       <td>{u.status === 'suspended'
                         ? <span className="adm-status" style={{ ['--tg' as string]: '#dc2626' }}><i />Suspended</span>
                         : <span className="adm-status"><i />Active</span>}</td>

@@ -293,6 +293,8 @@ export interface VaultItem {
 export interface AdminUser extends User {
   modules_granted: number
   last_login: string | null
+  /** Second factors switched on: 'app' (authenticator) and/or 'email'. Absent on older servers. */
+  two_step?: ('app' | 'email')[]
 }
 
 export interface Photo {
