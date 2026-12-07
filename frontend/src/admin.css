@@ -258,3 +258,40 @@
   .adm-band-acts .adm-btn { flex: 1 1 auto; justify-content: center; }
   .adm-msg { max-width: 100%; }
 }
+
+/* ---- Licence tracker (one table: requests + licences, filtered by tabs) ---- */
+.adm button.lic-stat { font: inherit; cursor: pointer; transition: transform .12s, box-shadow .12s; }
+.adm button.lic-stat:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(0,0,0,.08); }
+.adm .lic-track { padding: 0; overflow: hidden; margin-bottom: 16px; }
+.adm .lic-track-top { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
+  padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.adm .lic-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.adm .lic-tab { --tc: var(--brand); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--card); color: var(--ink-soft); }
+.adm .lic-tab:hover { border-color: var(--tc); color: var(--tc); }
+.adm .lic-tab.on { background: var(--tc); border-color: var(--tc); color: #fff; }
+.adm .lic-tab-n { font-variant-numeric: tabular-nums; font-size: 11.5px; padding: 0 7px; border-radius: 999px;
+  background: color-mix(in srgb, var(--tc) 14%, transparent); color: var(--tc); }
+.adm .lic-tab.on .lic-tab-n { background: rgba(255,255,255,.25); color: #fff; }
+.adm .lic-search { max-width: 260px; flex: 1 1 200px; height: 34px; }
+.adm .lic-table { min-width: 860px; }
+.adm .lic-table td { vertical-align: middle; }
+.adm .lic-table tr.click { cursor: pointer; }
+.adm .lic-table tr.click:hover td { background: color-mix(in srgb, var(--ac, #0D9488) 5%, transparent); }
+.adm .lic-table .nowrap { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.adm .lic-who { display: flex; align-items: center; gap: 10px; min-width: 200px; }
+.adm .lic-card-av.sm { width: 32px; height: 32px; font-size: 12px; flex: none; }
+.adm .lic-who-t { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.adm .lic-who-t .muted { font-size: 12px; }
+.adm .lic-who-msg { font-size: 12px; font-style: italic; color: var(--ink-soft); max-width: 280px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adm .lic-days-chip { margin-left: 6px; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 6px;
+  background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
+.adm .lic-days-chip.warm { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+.adm .lic-days-chip.hot { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+.adm .lic-seen { max-width: 200px; font-size: 12.5px; }
+.adm .lic-acts { white-space: nowrap; text-align: right; }
+.adm .lic-acts .btn + .btn { margin-left: 6px; }
+.adm .lic-foot { font-size: 12.5px; margin: 4px 2px 20px; }
+@media (max-width: 640px) { .adm .lic-search { max-width: none; } }

@@ -10,7 +10,7 @@ import { api, errorMessage } from '../api'
 import { useToast } from '../toast'
 import { Sheet, Field } from '../ui'
 import { ADM, AdmIc, AdminBand } from '../adminKit'
-import { SettingsGroup, SettingsRow, SettingsBlock } from '../settings'
+import { SettingsGroup, SettingsRow } from '../settings'
 import type { BroadcastItem, Licence, LicenceList, LicenceState } from '../types'
 import { appName } from '../branding'
 
@@ -75,6 +75,7 @@ export default function Licences() {
   const [issued, setIssued] = useState<Licence | null>(null)
   const [news, setNews] = useState(false)
   const [rel, setRel] = useState(false)
+  const [tab, setTab] = useState<Track>('all')
 
   const load = useCallback(async () => {
     try {
@@ -101,58 +102,18 @@ export default function Licences() {
         <button className="adm-btn glass" onClick={() => setRel(true)}>Release</button>
       </AdminBand>
 
-      {data && <LicStats licences={data.licences} pending={pending.length} />}
+      {data && <LicStats licences={data.licences} pending={pending.length} onPick={setTab} />}
 
-      {data && dueSoon.length > 0 && (
-        <div className="lic-alert">
-          <div className="lic-alert-h">🔔 {dueSoon.length} licence{dueSoon.length > 1 ? 's' : ''} due for renewal</div>
-          {dueSoon.slice(0, 6).map((l) => (
-            <div key={l.id} className="lic-alert-row">
-              <span className="lic-alert-name">{l.name} <span className="muted">{l.email}</span></span>
-              <span className="lic-alert-when">{l.state === 'expired' ? 'expired' : `${l.days_left}d left`}</span>
-              <button className="btn sm" onClick={() => setChosen(l)}>Renew</button>
-            </div>
-          ))}
-        </div>
+      {data && (
+        <LicenceTracker licences={data.licences} requests={requests} tab={tab} onTab={setTab}
+          onApprove={setApproving} onOpen={setChosen} onChanged={load}
+          onIssue={() => setNewOpen(true)} />
       )}
 
-      {pending.length > 0 && (
-        <RequestsSection requests={pending} onApprove={setApproving} onChanged={load} />
-      )}
-
-      <SettingsGroup title="Give someone a copy"
-        footer="Each copy carries a signed licence and stops working when it expires. The person you send it to gets a single user account — never an administrator.">
-        <SettingsRow icon="➕" tint="var(--brand)" label="Issue a new licence"
-          sub="Name, email and how many days" onClick={() => setNewOpen(true)} />
-        <SettingsRow icon="📣" tint="var(--c-reminders)" label="Tell everyone something"
-          sub="New version, a change, anything — reaches every copy"
-          onClick={() => setNews(true)} />
-        <SettingsRow icon="⬆️" tint="var(--ok)" label="Release a new version"
-          sub="Package what is built here and offer it to every customer"
-          onClick={() => setRel(true)} />
-        {data && (
-          <SettingsRow icon="📊" tint="var(--ink-faint)" label="Issued"
-            value={`${data.live} active of ${data.total}`} />
-        )}
-      </SettingsGroup>
-
-      {data && data.licences.length > 0 && (
-        <section className="lic-list">
-          <h2 className="lic-list-h">Issued licences</h2>
-          {data.licences.map(l => <LicenceCard key={l.id} l={l} onOpen={() => setChosen(l)} />)}
-        </section>
-      )}
-
-      {data && data.licences.length === 0 && (
-        <SettingsGroup>
-          <SettingsBlock>
-            <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
-              No licences yet. Issue one, then build the app for it — that copy will
-              run only while the licence lasts.
-            </p>
-          </SettingsBlock>
-        </SettingsGroup>
-      )}
+      <p className="lic-foot muted">
+        Each copy carries a signed licence and stops working when it expires. The
+        person you send it to gets a single user account — never an administrator.
+      </p>
 
       {newOpen && (
         <IssueLicence hosting={data?.hosting ?? { available: false, domain: '' }}
@@ -178,65 +139,220 @@ export default function Licences() {
 /** Licensing dashboard tiles — a glance at the whole customer base: how many
  *  copies are out there, how many are healthy, expiring, blocked, and how many
  *  requests are waiting to be approved. */
-function LicStats({ licences, pending }: { licences: Licence[]; pending: number }) {
-  const active = licences.filter((l) => l.state === 'ok' || l.state === 'expiring').length
-  const soon = licences.filter((l) => l.state !== 'revoked' && l.state !== 'expired'
-    && l.days_left != null && l.days_left <= 7).length
-  const blocked = licences.filter((l) => l.state === 'expired' || l.state === 'revoked').length
-  const seen = licences.filter((l) => l.checkins > 0).length
-  const tiles = [
-    { n: licences.length, l: 'Total issued', t: 'var(--brand)' },
-    { n: active, l: 'Active', t: 'var(--ok)' },
-    { n: soon, l: 'Expiring ≤7d', t: 'var(--warn)' },
-    { n: blocked, l: 'Expired / withdrawn', t: 'var(--danger)' },
-    { n: pending, l: 'Requests waiting', t: 'var(--c-reminders)' },
-    { n: seen, l: 'Copies opened', t: 'var(--ink-faint)' },
+function LicStats({ licences, pending, onPick }: {
+  licences: Licence[]; pending: number; onPick: (t: Track) => void
+}) {
+  const rows = licences.map(licenceTrack)
+  const tiles: { n: number; l: string; t: string; tab: Track }[] = [
+    { n: licences.length, l: 'Total issued', t: 'var(--brand)', tab: 'all' },
+    { n: rows.filter((r) => r === 'active').length, l: 'Active', t: 'var(--ok)', tab: 'active' },
+    { n: rows.filter((r) => r === 'expiring').length, l: 'Expiring ≤30d', t: 'var(--warn)', tab: 'expiring' },
+    { n: rows.filter((r) => r === 'ended').length, l: 'Expired / withdrawn', t: 'var(--danger)', tab: 'ended' },
+    { n: pending, l: 'Requests waiting', t: 'var(--c-reminders)', tab: 'pending' },
+    { n: licences.filter((l) => l.checkins > 0).length, l: 'Copies opened', t: 'var(--ink-faint)', tab: 'all' },
   ]
   return (
     <div className="lic-stats">
       {tiles.map((t) => (
-        <div className="lic-stat" key={t.l}>
+        <button type="button" className="lic-stat" key={t.l} onClick={() => onPick(t.tab)}
+          title={`Show ${t.l.toLowerCase()} in the table`}>
           <span className="lic-stat-n" style={{ color: t.t }}>{t.n}</span>
           <span className="lic-stat-l">{t.l}</span>
-        </div>
+        </button>
       ))}
     </div>
   )
 }
 
-/** Storefront licence requests waiting for the publisher to approve or reject.
- *  This is the admin end of the "Request a licence" form on the download site. */
-function RequestsSection({ requests, onApprove, onChanged }: {
-  requests: LicenceRequestRow[]; onApprove: (r: LicenceRequestRow) => void; onChanged: () => void
+// ------------------------------------------------------------ the tracker
+//
+// ONE TABLE for the whole life of a licence — asked for, approved, running,
+// running out, ended, or turned down — instead of request cards in one place
+// and licence cards in another. A request that was approved IS its licence, so
+// it appears once, as the licence, with "From a request" as its source.
+
+type Track = 'all' | 'pending' | 'active' | 'expiring' | 'ended' | 'rejected'
+
+const TRACK_TABS: { id: Track; label: string; tint: string }[] = [
+  { id: 'all', label: 'All', tint: 'var(--brand)' },
+  { id: 'pending', label: 'Pending', tint: 'var(--c-reminders)' },
+  { id: 'active', label: 'Active', tint: 'var(--ok)' },
+  { id: 'expiring', label: 'Expiring', tint: 'var(--warn)' },
+  { id: 'ended', label: 'Expired / withdrawn', tint: 'var(--danger)' },
+  { id: 'rejected', label: 'Rejected', tint: 'var(--ink-faint)' },
+]
+
+/** Which tab an issued licence belongs on. Active with 30 days or fewer left
+ *  counts as expiring — that is when a renewal conversation should start. */
+function licenceTrack(l: Licence): Exclude<Track, 'all' | 'pending' | 'rejected'> {
+  if (l.state === 'expired' || l.state === 'revoked' || l.state === 'invalid'
+    || l.state === 'missing' || l.state === 'suspended') return 'ended'
+  if (l.state === 'expiring' || l.state === 'grace') return 'expiring'
+  if (!l.perpetual && l.days_left != null && l.days_left <= 30) return 'expiring'
+  return 'active'
+}
+
+interface TrackRow {
+  key: string
+  track: Exclude<Track, 'all'>
+  name: string
+  email: string
+  label: string
+  tint: string
+  source: string
+  when: string
+  expires: string
+  daysLeft: number | null
+  seen: string
+  req?: LicenceRequestRow
+  lic?: Licence
+}
+
+const ORDER: Record<Exclude<Track, 'all'>, number> = { pending: 0, expiring: 1, active: 2, ended: 3, rejected: 4 }
+
+function trackRows(licences: Licence[], requests: LicenceRequestRow[]): TrackRow[] {
+  const byKey = new Map(licences.map((l) => [l.key_id, l]))
+  const fromRequest = new Set(requests.filter((r) => r.key_id).map((r) => r.key_id as string))
+  const rows: TrackRow[] = []
+  for (const r of requests) {
+    if (r.status === 'approved' && r.key_id && byKey.has(r.key_id)) continue // shown as its licence
+    const track = r.status === 'pending' ? 'pending' : r.status === 'rejected' ? 'rejected' : 'active'
+    rows.push({
+      key: `r${r.id}`, track, name: r.name, email: r.email,
+      label: r.status === 'pending' ? 'Pending' : r.status === 'rejected' ? 'Rejected' : 'Approved',
+      tint: r.status === 'pending' ? 'var(--c-reminders)' : r.status === 'rejected' ? 'var(--ink-faint)' : 'var(--ok)',
+      source: `Request${r.platform ? ` · ${r.platform}` : ''}`,
+      when: fmtDateTime(r.created_at) || '—',
+      expires: '—', daysLeft: null,
+      seen: r.status === 'rejected' && r.reject_reason ? r.reject_reason : '—',
+      req: r,
+    })
+  }
+  for (const l of licences) {
+    const look = LOOK[l.state] ?? LOOK.invalid
+    const track = licenceTrack(l)
+    const ended = l.state === 'revoked' || l.state === 'expired'
+    rows.push({
+      key: `l${l.id}`, track, name: l.name, email: l.email,
+      label: track === 'expiring' && l.state === 'ok' ? 'Expiring' : look.label,
+      tint: track === 'expiring' ? 'var(--warn)' : look.tint,
+      source: fromRequest.has(l.key_id) ? 'From a request' : 'Issued by you',
+      when: l.issued_on || '—',
+      expires: l.perpetual ? 'Never' : (l.expires_on || '—'),
+      daysLeft: ended || l.perpetual ? null : l.days_left,
+      seen: l.checkins > 0 ? (l.last_seen || '—') : 'Never opened',
+      lic: l,
+    })
+  }
+  return rows.sort((a, b) => ORDER[a.track] - ORDER[b.track]
+    || (a.daysLeft ?? 99999) - (b.daysLeft ?? 99999))
+}
+
+function LicenceTracker({ licences, requests, tab, onTab, onApprove, onOpen, onChanged, onIssue }: {
+  licences: Licence[]; requests: LicenceRequestRow[]
+  tab: Track; onTab: (t: Track) => void
+  onApprove: (r: LicenceRequestRow) => void; onOpen: (l: Licence) => void
+  onChanged: () => void; onIssue: () => void
 }) {
   const toast = useToast()
+  const [q, setQ] = useState('')
   const [busy, setBusy] = useState(0)
+  const all = trackRows(licences, requests)
+  const count = (t: Track) => t === 'all' ? all.length : all.filter((r) => r.track === t).length
+  const needle = q.trim().toLowerCase()
+  const shown = all.filter((r) => (tab === 'all' || r.track === tab)
+    && (!needle || `${r.name} ${r.email} ${r.lic?.key_id ?? ''}`.toLowerCase().includes(needle)))
+
   async function reject(r: LicenceRequestRow) {
-    if (!confirm(`Reject the request from ${r.name}?`)) return
+    const reason = prompt(`Reject the request from ${r.name}?\n\nReason (optional, for your records):`, '')
+    if (reason === null) return
     setBusy(r.id)
-    try { await api(`/api/licence-requests/${r.id}/reject`, { method: 'POST', body: {} }); onChanged() }
-    catch (e) { toast(errorMessage(e, 'Could not reject that')) }
+    try {
+      await api(`/api/licence-requests/${r.id}/reject`, { method: 'POST', body: { reason } })
+      toast(`Rejected — ${r.name}`)
+      onChanged()
+    } catch (e) { toast(errorMessage(e, 'Could not reject that')) }
     finally { setBusy(0) }
   }
+
   return (
-    <section className="lic-list">
-      <h2 className="lic-list-h">Licence requests <span className="lic-badge">{requests.length}</span></h2>
-      {requests.map((r) => (
-        <div key={r.id} className="req-card">
-          <span className="lic-card-av" style={{ background: 'var(--c-reminders)' }}>{initials(r.name)}</span>
-          <div className="req-body">
-            <div className="req-top"><b>{r.name}</b><span className="muted">{fmtDateTime(r.created_at)}</span></div>
-            <div className="req-mail">{r.email}{r.platform ? ` · ${r.platform}` : ''}</div>
-            {r.message && <div className="req-msg">“{r.message}”</div>}
-          </div>
-          <div className="req-actions">
-            <button className="btn sm" onClick={() => onApprove(r)}>Approve</button>
-            <button className="btn ghost sm" disabled={busy === r.id} onClick={() => reject(r)}>
-              {busy === r.id ? '…' : 'Reject'}
+    <section className="adm-card lic-track" aria-label="Licence tracker">
+      <div className="lic-track-top">
+        <div className="lic-tabs" role="tablist" aria-label="Filter by status">
+          {TRACK_TABS.map((t) => (
+            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
+              className={`lic-tab${tab === t.id ? ' on' : ''}`} style={{ ['--tc' as string]: t.tint }}
+              onClick={() => onTab(t.id)}>
+              {t.label}<span className="lic-tab-n">{count(t.id)}</span>
             </button>
-          </div>
+          ))}
         </div>
-      ))}
+        <input id="lic-search" className="input lic-search" type="search" value={q}
+          onChange={(e) => setQ(e.target.value)} placeholder="Search name, email or key" />
+      </div>
+
+      {shown.length === 0 ? (
+        <div className="adm-empty">
+          {needle ? `Nothing matches “${q}”.`
+            : tab === 'pending' ? 'No requests waiting. New ones from the download page land here.'
+              : all.length === 0 ? <>No licences yet. <button className="btn sm" onClick={onIssue}>Issue the first one</button></>
+                : 'Nothing in this list.'}
+        </div>
+      ) : (
+        <div className="adm-table-wrap">
+          <table className="adm-table lic-table">
+            <thead>
+              <tr>
+                <th>Customer</th><th>Status</th><th>Source</th><th>Requested / issued</th>
+                <th>Expires</th><th>Last seen</th><th aria-label="Actions"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((r) => (
+                <tr key={r.key} className={r.lic ? 'click' : undefined}
+                  onClick={r.lic ? () => onOpen(r.lic!) : undefined}>
+                  <td>
+                    <div className="lic-who">
+                      <span className="lic-card-av sm" style={{ background: r.tint }}>{initials(r.name)}</span>
+                      <span className="lic-who-t">
+                        <b>{r.name}</b>
+                        <span className="muted">{r.email}</span>
+                        {r.req?.message && r.track === 'pending' && <span className="lic-who-msg">“{r.req.message}”</span>}
+                      </span>
+                    </div>
+                  </td>
+                  <td><span className="lic-pill" style={{ color: r.tint, borderColor: r.tint }}>{r.label}</span></td>
+                  <td className="muted">{r.source}</td>
+                  <td className="nowrap">{r.when}</td>
+                  <td className="nowrap">
+                    {r.expires}
+                    {r.daysLeft != null && (
+                      <span className={`lic-days-chip${r.daysLeft <= 7 ? ' hot' : r.daysLeft <= 30 ? ' warm' : ''}`}>
+                        {r.daysLeft < 0 ? 'ended' : `${r.daysLeft}d`}
+                      </span>
+                    )}
+                  </td>
+                  <td className="muted lic-seen">{r.seen}</td>
+                  <td className="lic-acts" onClick={(e) => e.stopPropagation()}>
+                    {r.req && r.track === 'pending' ? (
+                      <>
+                        <button className="btn sm primary" onClick={() => onApprove(r.req!)}>Approve</button>
+                        <button className="btn ghost sm" disabled={busy === r.req.id} onClick={() => reject(r.req!)}>
+                          {busy === r.req.id ? '…' : 'Reject'}
+                        </button>
+                      </>
+                    ) : r.lic && (r.track === 'expiring' || (r.track === 'ended' && r.lic.state === 'expired')) ? (
+                      <button className="btn sm" onClick={() => onOpen(r.lic!)}>Renew</button>
+                    ) : r.lic ? (
+                      <button className="btn ghost sm" onClick={() => onOpen(r.lic!)}>Open</button>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </section>
   )
 }
@@ -295,59 +411,6 @@ function ApproveSheet({ req, onClose, onDone }: {
         licence key next — send it to them with the download link.
       </p>
     </Sheet>
-  )
-}
-
-/** One issued licence, as a card rather than a settings row.
- *
- *  A settings row gives one line of subtitle, which forced status, days left,
- *  expiry date and hostname to be crammed into a single run-on string. These are
- *  four different kinds of fact and they read better separated: who it is, what
- *  state it is in, and when it runs out.
- *
- *  Deliberately no progress bar for the remaining days — the original duration is
- *  not stored, so any bar would need an invented denominator. A coloured day count
- *  says the same thing without pretending to know more than it does.
- */
-function LicenceCard({ l, onOpen }: { l: Licence; onOpen: () => void }) {
-  const look = LOOK[l.state] ?? LOOK.invalid
-  const ended = l.state === 'revoked' || l.state === 'expired'
-  const urgent = l.days_left != null && l.days_left <= 7
-
-  return (
-    <button type="button" className={`lic-card${ended ? ' ended' : ''}`} onClick={onOpen}>
-      <span className="lic-card-av" style={{ background: look.tint }}>{initials(l.name)}</span>
-
-      <span className="lic-card-body">
-        <span className="lic-card-top">
-          <span className="lic-card-name">{l.name}</span>
-          <span className="lic-pill" style={{ color: look.tint, borderColor: look.tint }}>
-            {look.label}
-          </span>
-        </span>
-
-        <span className="lic-card-mail">{l.email}</span>
-
-        <span className="lic-card-facts">
-          {!ended && l.days_left != null && (
-            <span className={`lic-fact days${urgent ? ' urgent' : ''}`}>
-              {l.days_left} {l.days_left === 1 ? 'day' : 'days'} left
-            </span>
-          )}
-          {l.expires_on && (
-            <span className="lic-fact">{ended ? 'ended' : 'until'} {l.expires_on}</span>
-          )}
-          {l.hostname && (
-            <span className="lic-fact">{l.hosted ? '🌐' : '⛔'} {l.hostname}</span>
-          )}
-          <span className="lic-fact">
-            {l.checkins > 0 ? `last seen ${l.last_seen}` : 'never opened'}
-          </span>
-        </span>
-      </span>
-
-      <span className="lic-card-go" aria-hidden="true">›</span>
-    </button>
   )
 }
 
