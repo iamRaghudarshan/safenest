@@ -52,10 +52,14 @@ function useVisualViewport(ref: React.RefObject<HTMLDivElement | null>) {
   }, [ref])
 }
 
-export function Sheet({ title, onClose, children, size }: {
+export function Sheet({ title, onClose, children, size, bare }: {
   title: string; onClose: () => void; children: ReactNode
-  /** 'sm' for a short form (a name, a yes/no): a compact dialog, not a wide one. */
-  size?: 'sm'
+  /** 'sm' for a short form (a name, a yes/no): a compact dialog, not a wide one.
+   *  'wide' for a two-pane window (the licence window). */
+  size?: 'sm' | 'wide'
+  /** The content draws its own header and close button (title is still the
+   *  dialog's accessible name). */
+  bare?: boolean
 }) {
   useOverlayBack(onClose) // back gesture / button dismisses the sheet
   const scrim = useRef<HTMLDivElement>(null)
@@ -81,17 +85,19 @@ export function Sheet({ title, onClose, children, size }: {
   // or overflow can clip/mis-position the fixed sheet or break its scroll.
   return createPortal(
     <div className="scrim" ref={scrim} onClick={onClose}>
-      <div className={`sheet${tone ? ' toned' : ''}${size === 'sm' ? ' sm' : ''}`} style={tone ? { '--sh': tone } as CSSProperties : undefined}
+      <div className={`sheet${tone ? ' toned' : ''}${size ? ` ${size}` : ''}${bare ? ' bare' : ''}`} style={tone ? { '--sh': tone } as CSSProperties : undefined}
         role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
-        <div className="grab" />
-        {/* An explicit close button: the drag handle and tap-outside are not
-            discoverable, and on a phone the sheet often covers the whole screen
-            so there is no visible "outside" left to tap. */}
-        <div className="sheet-head">
-          <h2>{title}</h2>
-          <button className="sheet-x" onClick={onClose} aria-label="Close">✕</button>
-        </div>
-        {children}
+        {bare ? children : <>
+          <div className="grab" />
+          {/* An explicit close button: the drag handle and tap-outside are not
+              discoverable, and on a phone the sheet often covers the whole screen
+              so there is no visible "outside" left to tap. */}
+          <div className="sheet-head">
+            <h2>{title}</h2>
+            <button className="sheet-x" onClick={onClose} aria-label="Close">✕</button>
+          </div>
+          {children}
+        </>}
       </div>
     </div>,
     document.body,

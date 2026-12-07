@@ -40,25 +40,6 @@ const PRESETS = [7, 30, 90, 365]
 // reach a running copy.
 const POLL_MINUTES = 15
 
-/** A titled block, so the sheet reads as sections rather than one long list. */
-function LicSection({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="lic-sec">
-      <h3 className="lic-sec-h">{title}</h3>
-      {children}
-    </section>
-  )
-}
-
-function LicRow({ k, v }: { k: string; v: React.ReactNode }) {
-  return (
-    <div className="lic-row">
-      <span className="lic-row-k">{k}</span>
-      <span className="lic-row-v">{v ?? '—'}</span>
-    </div>
-  )
-}
-
 interface LicenceRequestRow {
   id: number; name: string; email: string; message: string | null
   platform: string | null; status: string; key_id: string | null
@@ -638,7 +619,7 @@ function LicenceDetail({ licence, onClose, onChanged }: {
 }) {
   const toast = useToast()
   const [busy, setBusy] = useState('')
-  const [extendDays, setExtendDays] = useState(30)
+  const [extendDays, setExtendDays] = useState(365)
   const [platform, setPlatform] = useState<'windows' | 'mac'>('windows')
   // Which platform this machine can actually produce a runnable copy for.
   const [ready, setReady] = useState<string[] | null>(null)
@@ -674,160 +655,198 @@ function LicenceDetail({ licence, onClose, onChanged }: {
     } catch (e) { toast(errorMessage(e, 'Could not fetch the licence file')) }
   }
 
+  const ended = !!licence.revoked_at || licence.state === 'expired'
+  const days = licence.days_left
+  const share = licence.perpetual ? 1 : days == null ? 0 : Math.max(0, Math.min(365, days)) / 365
+  const tone = LW_TONE[licence.state] ?? LW_TONE.invalid
+  const validDays = extendDays >= 1 && extendDays <= 3650
+  const newEnd = (() => {
+    const d = new Date(); d.setDate(d.getDate() + (validDays ? extendDays : 0))
+    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+  })()
+  const presetEnd = (n: number) => {
+    const d = new Date(); d.setDate(d.getDate() + n)
+    return d.toLocaleDateString('en-GB', n >= 365 ? { day: 'numeric', month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' })
+  }
+  const custom = !LW_PRESETS.includes(extendDays)
+  const pName = platform === 'mac' ? 'Mac' : 'Windows'
+
   return (
-    <Sheet title={licence.name} onClose={onClose}>
-      {/* One status line, not a badge floating above a wall of rows. Whether the
-          copy works, and why, is the first thing anyone opens this to find out. */}
-      <div className="lic-hero" style={{ borderColor: look.tint }}>
-        <span className="lic-state" style={{ background: look.tint }}>{look.label}</span>
-        <span className="lic-kid">{licence.key_id}</span>
-        {licence.days_left != null && !licence.suspended && !licence.revoked_at && (
-          <span className="lic-days">
-            {licence.days_left < 0 ? 'expired' : `${licence.days_left} days left`}
-          </span>
-        )}
+    <Sheet title={licence.name} onClose={onClose} size="wide" bare>
+      <div className="lw" style={{ ['--lw' as string]: tone[1], ['--lw0' as string]: tone[0], ['--lw2' as string]: tone[2] }}>
+        {/* LEFT — who this is, in the licence's own colour */}
+        <aside className="lw-who">
+          <button className="lw-x lw-x-m" onClick={onClose} aria-label="Close">✕</button>
+          <div className="lw-id">
+            <span className="lw-av">{initials(licence.name)}</span>
+            <b className="lw-name">{licence.name}</b>
+            <span className="lw-mail">{licence.email}</span>
+            <span className="lw-state">● {look.label}</span>
+          </div>
+          <div className="lw-ring" style={{ background: `conic-gradient(#fff 0 ${share * 100}%, rgba(255,255,255,.22) ${share * 100}% 100%)` }}>
+            <div className="lw-ring-in">
+              {licence.perpetual ? <b className="lw-ring-n">∞</b> : <>
+                <b className="lw-ring-n">{days == null ? '—' : Math.max(0, days)}</b>
+                <span>{days != null && days < 0 ? 'days — ended' : 'days left'}</span>
+              </>}
+            </div>
+          </div>
+          <div className="lw-until">
+            {licence.perpetual ? 'Lifetime — never ends'
+              : <>{days != null && days < 0 ? 'Ended' : 'Runs until'} <b>{licence.expires_on || '—'}</b></>}
+          </div>
+          {(licence.suspend_reason || licence.revoke_reason || licence.suspended || licence.revoked_at) && (
+            <p className="lw-why">
+              {licence.revoked_at
+                ? `Withdrawn ${licence.revoked_at}${licence.revoke_reason ? ` — ${licence.revoke_reason}` : ''}`
+                : `Suspended ${licence.suspended_at ?? ''}${licence.suspend_reason ? ` — ${licence.suspend_reason}` : ''}`}
+            </p>
+          )}
+          <dl className="lw-facts">
+            <div><dt>Issued</dt><dd>{licence.issued_on || '—'}</dd></div>
+            <div><dt>Last seen</dt><dd>{licence.last_seen || 'Never opened'}</dd></div>
+            <div><dt>Times opened</dt><dd>{licence.checkins}</dd></div>
+            {licence.last_seen && <div><dt>Running on</dt><dd>{licence.last_os || '—'}{licence.last_hostname ? ` · ${licence.last_hostname}` : ''}</dd></div>}
+            {licence.last_version && <div><dt>Version</dt><dd>{licence.last_version}</dd></div>}
+            {licence.last_ip && <div><dt>IP address</dt><dd>{licence.last_ip}</dd></div>}
+            {licence.hostname && <div><dt>Address</dt><dd>{licence.hosted
+              ? <a href={licence.url && /^https?:\/\//i.test(licence.url) ? licence.url : undefined} target="_blank" rel="noreferrer noopener">{licence.hostname}</a>
+              : <>{licence.hostname} (off)</>}</dd></div>}
+            {licence.bundle_at && <div><dt>App built</dt><dd>{licence.bundle_at}</dd></div>}
+            <div><dt>Activation</dt><dd>{licence.activated
+              ? <>One computer{!licence.revoked_at && (
+                <button className="lw-mini" disabled={busy === 'reset'}
+                  onClick={() => act('reset', `/api/licences/${licence.id}/reset-activation`)}>{busy === 'reset' ? '…' : 'Reset'}</button>)}</>
+              : 'Not yet'}</dd></div>
+            <div><dt>Key</dt><dd className="lw-mono">{licence.key_id}</dd></div>
+            {licence.note && <div><dt>Note</dt><dd>{licence.note}</dd></div>}
+          </dl>
+        </aside>
+
+        {/* RIGHT — what can be done */}
+        <section className="lw-do">
+          <div className="lw-top">
+            <b>Manage this licence</b>
+            <button className="lw-x" onClick={onClose} aria-label="Close">✕</button>
+          </div>
+
+          <div className="lw-blk">
+            <div className="lw-h" style={{ ['--hb' as string]: 'linear-gradient(100deg,#2549E0,#3B6FF5 60%,#60A5FA)' }}>
+              <i>↻</i><b>Renew or extend</b><span>from today</span>
+            </div>
+            <div className="lw-chips">
+              {LW_PRESETS.map((d) => (
+                <button key={d} type="button" className={`lw-chip${extendDays === d ? ' on' : ''}`} onClick={() => setExtendDays(d)}>
+                  {d === 365 ? '1 year' : d === 730 ? '2 years' : `${d} d`}<small>{presetEnd(d)}</small>
+                </button>
+              ))}
+              <label className={`lw-chip lw-custom${custom ? ' on' : ''}`}>
+                <input type="number" inputMode="numeric" min={1} max={3650} aria-label="Custom number of days"
+                  value={custom ? extendDays : ''} placeholder="Custom"
+                  onChange={(e) => setExtendDays(Number(e.target.value) || 0)} />
+                <small>days</small>
+              </label>
+            </div>
+            <div className="lw-row">
+              <button className="lw-go" style={{ ['--g' as string]: 'linear-gradient(90deg,#4F46E5,#7C3AED)' }}
+                disabled={!!busy || !validDays}
+                onClick={() => act('extend', `/api/licences/${licence.id}/extend`, { days: extendDays })}>
+                {busy === 'extend' ? 'Signing…' : validDays ? `Extend to ${newEnd}` : 'Pick a length'}
+              </button>
+              <button className="lw-ghost" disabled={!!busy} onClick={showToken}>📄 Licence file</button>
+            </div>
+          </div>
+
+          <div className="lw-blk">
+            <div className="lw-h" style={{ ['--hb' as string]: 'linear-gradient(100deg,#C2185B,#DB2777 55%,#F472B6)' }}>
+              <i>⬇</i><b>Build their app</b><span>empty copy, none of your records</span>
+            </div>
+            <div className="lw-plat">
+              {(['windows', 'mac'] as const).map((p) => (
+                <button key={p} type="button" className={`lw-pl${platform === p ? ' on' : ''}`} onClick={() => setPlatform(p)}>
+                  <span className={`lw-pl-ic ${p}`}>{p === 'mac' ? '' : '⊞'}</span>
+                  <b>{p === 'mac' ? 'Mac' : 'Windows'}</b>
+                  {platform === p && <em>✓</em>}
+                </button>
+              ))}
+              <button className="lw-go" style={{ ['--g' as string]: 'linear-gradient(90deg,#DB2777,#F43F5E)' }}
+                disabled={!!busy || licence.state === 'revoked' || !canBuildHere}
+                onClick={() => act('build', '/api/system/export', { platform, scope: 'licence', licence_id: licence.id })}>
+                {busy === 'build' ? 'Starting…' : canBuildHere ? 'Build' : `Needs ${pName}`}
+              </button>
+            </div>
+            {!canBuildHere && (
+              <p className="lw-note warn">
+                There is no {pName} build on this computer yet. A {pName} app can only be compiled
+                on {platform === 'mac' ? 'a Mac' : 'Windows'}, once per release — run the build there
+                (or the GitHub workflow), then copy it into <code>dist-app/{platform}/</code>.
+              </p>
+            )}
+            {platform === 'mac' && canBuildHere && <p className="lw-note">Send them the .zip, not the unpacked folder.</p>}
+          </div>
+
+          <div className="lw-pair">
+            <div className="lw-blk">
+              <div className="lw-h" style={{ ['--hb' as string]: 'linear-gradient(100deg,#15803D,#16A34A 55%,#4ADE80)' }}>
+                <i>✉</i><b>Message</b><span>on their copy + email</span>
+              </div>
+              <button className="lw-soft green" disabled={!!busy} onClick={() => setNotice(true)}>Write a message</button>
+            </div>
+            <div className="lw-blk danger">
+              <div className="lw-h" style={{ ['--hb' as string]: 'linear-gradient(100deg,#B91C1C,#DC2626 55%,#F87171)' }}>
+                <i>⛔</i><b>Stop this copy</b><span>within {POLL_MINUTES} min online</span>
+              </div>
+              <div className="lw-two">
+                {licence.suspended ? (
+                  <button className="lw-soft amber" disabled={!!busy}
+                    onClick={() => act('unsuspend', `/api/licences/${licence.id}/unsuspend`)}>
+                    {busy === 'unsuspend' ? '…' : 'Lift suspension'}<small>let it run again</small>
+                  </button>
+                ) : (
+                  <button className="lw-soft amber" disabled={!!busy || ended}
+                    onClick={() => act('suspend', `/api/licences/${licence.id}/suspend`, { reason: 'Suspended by supplier' })}>
+                    {busy === 'suspend' ? '…' : 'Suspend'}<small>can undo</small>
+                  </button>
+                )}
+                {licence.revoked_at ? (
+                  <button className="lw-soft green" disabled={!!busy}
+                    onClick={() => act('restore', `/api/licences/${licence.id}/restore`)}>
+                    {busy === 'restore' ? '…' : 'Reinstate'}<small>give it back</small>
+                  </button>
+                ) : (
+                  <button className="lw-red" disabled={!!busy}
+                    onClick={() => {
+                      if (!confirm(`Withdraw ${licence.name}'s licence? This is meant to be final.`)) return
+                      act('revoke', `/api/licences/${licence.id}/revoke`, { reason: 'Withdrawn by supplier' })
+                    }}>
+                    {busy === 'revoke' ? '…' : 'Withdraw'}<small>final</small>
+                  </button>
+                )}
+              </div>
+              {licence.hosted && !licence.revoked_at && <p className="lw-note">Withdrawing also deletes their web address at once.</p>}
+            </div>
+          </div>
+        </section>
       </div>
-      {(licence.suspend_reason || licence.revoke_reason) && (
-        <p className="lic-why">
-          {licence.revoked_at
-            ? `Withdrawn ${licence.revoked_at}${licence.revoke_reason ? ` — ${licence.revoke_reason}` : ''}`
-            : `Suspended ${licence.suspended_at}${licence.suspend_reason ? ` — ${licence.suspend_reason}` : ''}`}
-        </p>
-      )}
-
-      <LicSection title="Customer">
-        <LicRow k="Email" v={licence.email} />
-        <LicRow k="Issued" v={licence.issued_on} />
-        <LicRow k="Expires" v={licence.expires_on} />
-        {licence.note && <LicRow k="Note" v={licence.note} />}
-        {licence.hostname && (
-          <LicRow k="Address" v={licence.hosted
-            ? <a href={licence.url && /^https?:\/\//i.test(licence.url) ? licence.url : undefined}
-                 target="_blank" rel="noreferrer noopener">{licence.hostname}</a>
-            : <>{licence.hostname} <span className="muted">(switched off)</span></>} />
-        )}
-      </LicSection>
-
-      <LicSection title="Their copy">
-        {licence.last_seen ? <>
-          <LicRow k="Last seen" v={`${licence.last_seen} · ${licence.checkins} check-ins`} />
-          <LicRow k="Running on" v={`${licence.last_os || '—'}${licence.last_hostname ? ` · ${licence.last_hostname}` : ''}`} />
-          <LicRow k="Version" v={licence.last_version} />
-          <LicRow k="IP address" v={licence.last_ip} />
-        </> : (
-          <p className="lic-empty">Has not checked in yet — they have not opened it with a connection.</p>
-        )}
-        {licence.bundle_at && <LicRow k="App built" v={licence.bundle_at} />}
-        <LicRow k="Activation" v={licence.activated
-          ? <>Locked to one computer{licence.activated_at ? ` · ${licence.activated_at}` : ''}
-              {!licence.revoked_at && (
-                <button className="btn ghost xs" style={{ marginLeft: 8 }} disabled={busy === 'reset'}
-                  onClick={() => act('reset', `/api/licences/${licence.id}/reset-activation`)}>
-                  {busy === 'reset' ? 'Resetting…' : 'Reset'}
-                </button>)}
-            </>
-          : <span className="muted">Not activated yet — the first computer to enter the key claims it</span>} />
-      </LicSection>
-
-      <LicSection title="Licence">
-        <div className="lic-presets">
-          {PRESETS.map(d => (
-            <button key={d} type="button" className={`chip${extendDays === d ? ' on' : ''}`}
-              onClick={() => setExtendDays(d)}>{d === 365 ? '1 year' : `${d}d`}</button>
-          ))}
-        </div>
-        <input className="input" type="number" inputMode="numeric" min={1} max={3650}
-          value={extendDays} onChange={(e) => setExtendDays(Number(e.target.value) || 0)}
-          placeholder="Or exactly this many days" style={{ margin: '8px 0' }} />
-        <button className="btn block" disabled={!!busy || !(extendDays >= 1 && extendDays <= 3650)}
-          onClick={() => act('extend', `/api/licences/${licence.id}/extend`, { days: extendDays })}>
-          {busy === 'extend' ? 'Signing…' : `Extend to ${extendDays} days from today`}
-        </button>
-        <p className="lic-note">
-          Signs a new licence file. Send it to them — their copy keeps the old one
-          until it is replaced.
-        </p>
-        <button className="btn ghost block" disabled={!!busy} onClick={showToken}>
-          Show the licence file
-        </button>
-      </LicSection>
-
-      <LicSection title="Build their app">
-        <div className="lic-presets">
-          <button type="button" className={`chip${platform === 'windows' ? ' on' : ''}`}
-            onClick={() => setPlatform('windows')}>🪟 Windows</button>
-          <button type="button" className={`chip${platform === 'mac' ? ' on' : ''}`}
-            onClick={() => setPlatform('mac')}>🍎 Mac</button>
-        </div>
-        <button className="btn block"
-          disabled={!!busy || licence.state === 'revoked' || !canBuildHere}
-          onClick={() => act('build', '/api/system/export',
-            { platform, scope: 'licence', licence_id: licence.id })}>
-          {busy === 'build' ? 'Starting…'
-            : canBuildHere ? `Build for ${platform === 'mac' ? 'Mac' : 'Windows'}`
-              : `Needs a ${platform === 'mac' ? 'Mac' : 'Windows'} computer`}
-        </button>
-        {/* Said before the build, not after. A compiled copy only runs on the
-            system it was compiled on, and a Mac-named folder full of Windows
-            binaries zips and sends perfectly happily. */}
-        {!canBuildHere && (
-          <p className="lic-note warn">
-            There is no {platform === 'mac' ? 'Mac' : 'Windows'} build on this
-            computer yet. A {platform === 'mac' ? 'Mac' : 'Windows'} executable can
-            only be <em>compiled</em> on {platform === 'mac' ? 'a Mac' : 'Windows'} —
-            but only once per release. Run the
-            <code> Build the Mac app </code> workflow in GitHub Actions (or build it
-            on {platform === 'mac' ? 'a Mac' : 'a Windows machine'}), then copy the
-            folder into <code>dist-app/{platform}/</code>. After that you issue
-            {platform === 'mac' ? ' Mac' : ' Windows'} copies from here like any other.
-          </p>
-        )}
-        <p className="lic-note">
-          An empty copy carrying this licence — none of your records go into it.
-          {platform === 'mac' && ' Send them the .zip, not the unpacked folder.'}
-        </p>
-      </LicSection>
-
-      <LicSection title="Control">
-        <button className="btn ghost block" disabled={!!busy} onClick={() => setNotice(true)}>
-          Send them a message
-        </button>
-        {licence.suspended ? (
-          <button className="btn ghost block" disabled={!!busy}
-            onClick={() => act('unsuspend', `/api/licences/${licence.id}/unsuspend`)}>
-            {busy === 'unsuspend' ? 'Working…' : 'Lift the suspension'}
-          </button>
-        ) : (
-          <button className="btn ghost block" disabled={!!busy}
-            onClick={() => act('suspend', `/api/licences/${licence.id}/suspend`,
-              { reason: 'Suspended by supplier' })}>
-            {busy === 'suspend' ? 'Working…' : 'Suspend this copy'}
-          </button>
-        )}
-        {licence.revoked_at ? (
-          <button className="btn ghost block" disabled={!!busy}
-            onClick={() => act('restore', `/api/licences/${licence.id}/restore`)}>
-            {busy === 'restore' ? 'Working…' : 'Reinstate this licence'}
-          </button>
-        ) : (
-          <button className="btn danger block" disabled={!!busy}
-            onClick={() => act('revoke', `/api/licences/${licence.id}/revoke`,
-              { reason: 'Withdrawn by supplier' })}>
-            {busy === 'revoke' ? 'Working…' : 'Withdraw this licence'}
-          </button>
-        )}
-        <p className="lic-note">
-          Suspending is reversible; withdrawing is meant to be final. Either takes
-          effect within {POLL_MINUTES} minutes of their copy having internet.
-          {licence.hosted && ' Withdrawing also deletes their web address immediately.'}
-        </p>
-      </LicSection>
 
       {token && <TokenSheet licence={token} onClose={() => setToken(null)} />}
       {notice && <Notice licence={licence} onClose={() => setNotice(false)} />}
     </Sheet>
   )
 }
+
+/** The licence window's colours per state: dark, mid, light. */
+const LW_TONE: Record<string, [string, string, string]> = {
+  ok: ['#064E3B', '#059669', '#5EEAD4'],
+  expiring: ['#7C2D12', '#EA580C', '#FDBA74'],
+  grace: ['#7C2D12', '#EA580C', '#FDBA74'],
+  suspended: ['#78350F', '#D97706', '#FCD34D'],
+  expired: ['#7F1D1D', '#DC2626', '#FCA5A5'],
+  revoked: ['#1F2937', '#475569', '#94A3B8'],
+  invalid: ['#7F1D1D', '#DC2626', '#FCA5A5'],
+  missing: ['#1F2937', '#475569', '#94A3B8'],
+}
+const LW_PRESETS = [30, 90, 365, 730]
 
 /** The licence text, to be saved as data/licence.key on the customer's machine. */
 function TokenSheet({ licence, onClose }: { licence: Licence; onClose: () => void }) {
