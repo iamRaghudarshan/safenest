@@ -7,6 +7,7 @@ import { IcShield } from '../icons'
 import { HistoryLink, ModuleScreen } from './Scaffold'
 import type { Insurance as Ins } from '../types'
 import { DateField } from '../DatePicker'
+import { useOpenTarget } from '../openTarget'
 
 const TYPES = ['Life', 'Health', 'Term', 'Motor', 'Home', 'Travel']
 const FREQ = ['monthly', 'quarterly', 'half-yearly', 'yearly']
@@ -15,6 +16,7 @@ export default function Insurance() {
   const { items, loading, refresh, create, update, remove, error, reload} = useResource<Ins>('/api/insurance')
   const toast = useToast()
   const [edit, setEdit] = useState<Ins | null | 'new'>(null)
+  useOpenTarget('insurance', items, loading, setEdit)
 
   async function save(body: Partial<Ins>) {
     if (edit === 'new') { await create(body); toast('Policy added') }

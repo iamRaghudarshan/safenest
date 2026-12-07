@@ -8,6 +8,7 @@ import { useAttention } from '../attention'
 import { ModuleScreen } from './Scaffold'
 import { istNow, isoOf } from '../format'
 import type { Habit, HabitDay } from '../types'
+import { useOpenTarget } from '../openTarget'
 
 // A small palette and emoji set so a habit can be made distinct at a glance,
 // without shipping a picker library. Colours are the same module tints used
@@ -28,6 +29,7 @@ export default function Habits() {
   const { refresh: refreshAttn } = useAttention()
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<Habit | null>(null)
+  useOpenTarget('habits', items, loading, (x) => { setEditing(x); setOpen(true) })
   const [detail, setDetail] = useState<Habit | null>(null)
 
   async function check(h: Habit, count?: number) {

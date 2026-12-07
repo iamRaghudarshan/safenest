@@ -11,6 +11,7 @@ import { ModuleScreen } from './Scaffold'
 import { MODULES } from '../modules'
 import type { Reminder, ModuleKey } from '../types'
 import { DateField, TimeField } from '../DatePicker'
+import { useOpenTarget } from '../openTarget'
 
 const MOD_OPTS: (ModuleKey | 'general')[] = ['general', 'loans', 'cards', 'insurance', 'investments', 'expenses', 'todo']
 
@@ -21,6 +22,7 @@ export default function Reminders() {
   const { refresh: refreshAttn } = useAttention()
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<Reminder | null>(null)
+  useOpenTarget('reminders', items, loading, (x) => { setEditing(x); setOpen(true) })
 
   useEffect(() => { if (takeIntent() === 'add') setOpen(true) }, [takeIntent])
 

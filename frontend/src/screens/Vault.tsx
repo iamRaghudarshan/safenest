@@ -5,6 +5,7 @@ import { useToast } from '../toast'
 import { Sheet, Field } from '../ui'
 import { HistoryLink, ModuleScreen } from './Scaffold'
 import type { VaultItem } from '../types'
+import { useOpenTarget } from '../openTarget'
 
 const CATS = ['Login', 'Banking', 'Card', 'Email', 'Social', 'Work', 'Wifi', 'Other']
 // Per-category tile colour (password-manager style).
@@ -18,6 +19,7 @@ export default function Vault() {
   const { items, loading, refresh, create, update, remove, error, reload} = useResource<VaultItem>('/api/vault')
   const toast = useToast()
   const [edit, setEdit] = useState<VaultItem | null | 'new'>(null)
+  useOpenTarget('vault', items, loading, setEdit)
   const [revealed, setRevealed] = useState<Record<number, string>>({})
 
   async function reveal(id: number) {

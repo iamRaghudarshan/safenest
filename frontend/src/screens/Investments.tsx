@@ -7,6 +7,7 @@ import { IcTrend } from '../icons'
 import { HistoryLink, ModuleScreen } from './Scaffold'
 import type { Investment } from '../types'
 import { DateField } from '../DatePicker'
+import { useOpenTarget } from '../openTarget'
 
 const TYPES = ['Stocks', 'Mutual Fund', 'SIP', 'FD', 'PPF', 'Gold', 'Crypto', 'Bonds']
 
@@ -14,6 +15,7 @@ export default function Investments() {
   const { items, loading, refresh, create, update, remove, error, reload} = useResource<Investment>('/api/investments')
   const toast = useToast()
   const [edit, setEdit] = useState<Investment | null | 'new'>(null)
+  useOpenTarget('investments', items, loading, setEdit)
 
   const totalVal = items.reduce((s, i) => s + Number(i.current_value || 0), 0)
   const totalCost = items.reduce((s, i) => s + Number(i.invested_amount || 0), 0)

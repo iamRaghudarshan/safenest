@@ -9,6 +9,7 @@ import { IcLoans } from '../icons'
 import { HistoryLink, ModuleScreen } from './Scaffold'
 import type { Loan, CardPayment } from '../types'
 import { DateField } from '../DatePicker'
+import { useOpenTarget } from '../openTarget'
 
 const TYPES = ['Home', 'Personal', 'Car', 'Education', 'Gold', 'Business']
 
@@ -17,6 +18,7 @@ export default function Loans() {
   const toast = useToast()
   const { refresh: refreshAttn } = useAttention()
   const [edit, setEdit] = useState<Loan | null | 'new'>(null)
+  useOpenTarget('loans', items, loading, setEdit)
   const reload = () => { refresh(); refreshAttn() }
 
   async function save(body: Partial<Loan>) {

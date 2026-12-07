@@ -14,6 +14,7 @@
 // The server already had every one of these (pin, archive, copy, bulk colour
 // and label, reminder_at); the page simply did not offer them.
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useOpenTarget } from '../openTarget'
 import { api } from '../api'
 import { useToast } from '../toast'
 import { Sheet, Dropdown, ActIc, SelAct, NameDialog, NameIc } from '../ui'
@@ -79,6 +80,14 @@ export default function Notes() {
   const [q, setQ] = useState('')
   const [loading, setLoading] = useState(true)
   const [editing, setEditing] = useState<Note | 'new' | 'new-list' | null>(null)
+  // A note picked in search. Search also finds archived notes, which the
+  // list this screen opens on does not hold — so a miss there looks in the
+  // archive once before giving up.
+  useOpenTarget('notes', notes, loading, setEditing, () => {
+    if (bucket !== 'active') return false
+    setBucket('archived')
+    return true
+  })
   const [view, setView] = useState<'grid' | 'list'>(() => {
     try { return localStorage.getItem('notes.view') === 'list' ? 'list' : 'grid' } catch { return 'grid' }
   })

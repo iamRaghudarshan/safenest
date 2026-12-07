@@ -11,6 +11,7 @@ import { api, errorMessage } from '../api'
 import { useResource } from '../useResource'
 import { useToast } from '../toast'
 import { useNav } from '../nav'
+import { peekOpenTarget, useOpenTarget } from '../openTarget'
 import { fmtDate, istDayISO, money, todayISO } from '../format'
 import { Sheet, Field, Money, Segment, ActionIcon, ActIc } from '../ui'
 import { HistoryLink } from './Scaffold'
@@ -56,11 +57,15 @@ function short(n: number): string {
 
 export default function Expenses() {
   const today = todayISO()
-  const [ym, setYm] = useState(today.slice(0, 7))
+  // An entry picked in search opens on its own month: this list is one month
+  // at a time, so the entry is only in it when that month is the one showing.
+  const [ym, setYm] = useState(() => peekOpenTarget('expenses')?.month || today.slice(0, 7))
   const { items, extra, loading, refresh, error, reload } = useResource<Expense>(`/api/expenses?month=${ym}`)
   const toast = useToast()
   const { takeIntent } = useNav()
   const [day, setDay] = useState<string | null>(null) // the day whose popup is open
+  const [editId, setEditId] = useState<number | null>(null) // the entry that popup opens on
+  useOpenTarget('expenses', items, loading, (e) => { setEditId(e.id); setDay(e.txn_date?.slice(0, 10) || today) })
   const totals = (extra.totals as { income: number; expense: number }) || { income: 0, expense: 0 }
 
   useEffect(() => { if (takeIntent() === 'add') setDay(today) }, [takeIntent, today])
@@ -194,15 +199,17 @@ export default function Expenses() {
       )}
 
       {day && <DayPopup date={day} items={items.filter((e) => e.txn_date?.slice(0, 10) === day)}
-        onClose={() => setDay(null)} onDate={setDay}
+        editId={editId} onClose={() => { setDay(null); setEditId(null) }} onDate={setDay}
         onChanged={async (msg) => { toast(msg); await refresh() }} />}
     </div>
   )
 }
 
 /** One day: its entries (edit / delete each) and a form to add or edit one. */
-function DayPopup({ date, items, onClose, onDate, onChanged }: {
+function DayPopup({ date, items, editId, onClose, onDate, onChanged }: {
   date: string; items: Expense[]; onClose: () => void; onDate: (d: string) => void
+  /** Open with this entry already in the form (it was picked in search). */
+  editId?: number | null
   onChanged: (msg: string) => Promise<void>
 }) {
   const [editing, setEditing] = useState<Expense | null>(null)
@@ -219,6 +226,11 @@ function DayPopup({ date, items, onClose, onDate, onChanged }: {
     setEditing(e); setKind(e.kind === 'income' ? 'income' : 'expense'); setAmount(String(e.amount))
     setCategory(e.category); setMethod(e.method || 'UPI'); setNote(e.note || '')
   }
+  useEffect(() => {
+    const e = editId ? items.find((x) => x.id === editId) : undefined
+    if (e) edit(e)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editId])
 
   async function save() {
     setBusy(true)

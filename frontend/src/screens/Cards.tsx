@@ -7,6 +7,7 @@ import { money, dueLabel, fmtDate } from '../format'
 import { Sheet, Field, Money } from '../ui'
 import { HistoryLink, ModuleScreen } from './Scaffold'
 import type { Card, CardPayment } from '../types'
+import { useOpenTarget } from '../openTarget'
 
 const BANKS = ['HDFC', 'ICICI', 'SBI', 'Axis', 'Amex', 'Kotak', 'IDFC', 'Yes Bank']
 
@@ -85,6 +86,7 @@ export default function Cards() {
   const toast = useToast()
   const { refresh: refreshAttn } = useAttention()
   const [edit, setEdit] = useState<Card | null | 'new'>(null)
+  useOpenTarget('cards', items, loading, setEdit)
   const reload = () => { refresh(); refreshAttn() }
 
   async function save(body: Partial<Card>) {

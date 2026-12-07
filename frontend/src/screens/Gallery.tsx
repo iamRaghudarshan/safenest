@@ -20,6 +20,7 @@ import type {
   AlbumRule, PhotoEdit, PhotoMark, IndexStatus,
 } from '../types'
 import { appName } from '../branding'
+import { clearOpenTarget, openTargetQuery } from '../openTarget'
 
 type Tab = 'all' | 'fav' | 'albums' | 'people' | 'places' | 'memories' | 'archive'
 
@@ -85,6 +86,19 @@ export default function Gallery() {
   const [albumPick, setAlbumPick] = useState<number[] | null>(null)
   const [person, setPerson] = useState<PersonSummary | null>(null) // drill-into a person
   const [album, setAlbum] = useState<AlbumSummary | null>(null)    // drill-into an album
+  // A person or album picked in search opens straight into it.
+  useEffect(() => {
+    const p = openTargetQuery('gallery-person'), al = openTargetQuery('gallery-album')
+    if (p) {
+      clearOpenTarget()
+      api<{ people: PersonSummary[] }>('/api/people?limit=200')
+        .then((d) => { const hit = d.people.find((x) => String(x.id) === p); if (hit) setPerson(hit) }).catch(() => {})
+    } else if (al) {
+      clearOpenTarget()
+      api<{ albums: AlbumSummary[] }>('/api/gallery/albums')
+        .then((d) => { const hit = d.albums.find((x) => String(x.id) === al); if (hit) setAlbum(hit) }).catch(() => {})
+    }
+  }, [])
   // drill-into a place. Only the centre and the name are carried: the radius
   // is the server's, and inventing one here would show a different set from
   // the one the tile counted.
@@ -1503,7 +1517,7 @@ function fmtClock(sec: number) {
 }
 
 
-function Lightbox({ photo, onClose, onFav, onTrash, canEdit, albumId, onRemoveFromAlbum }: {
+export function Lightbox({ photo, onClose, onFav, onTrash, canEdit, albumId, onRemoveFromAlbum }: {
   photo: Photo; onClose: () => void; onFav: () => void; onTrash: () => void; canEdit: boolean
   albumId?: number                    // set when viewing from inside an album
   onRemoveFromAlbum?: () => void

@@ -9,6 +9,7 @@ import { useAttention } from '../attention'
 import { ModuleScreen } from './Scaffold'
 import type { Todo } from '../types'
 import { DateField } from '../DatePicker'
+import { useOpenTarget } from '../openTarget'
 
 const PRIO: Record<string, { c: string; l: string }> = {
   high: { c: 'var(--danger)', l: 'High' }, medium: { c: 'var(--warn)', l: 'Medium' }, low: { c: 'var(--ok)', l: 'Low' },
@@ -20,6 +21,7 @@ export default function Todos() {
   const { refresh: refreshAttn } = useAttention()
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<Todo | null>(null)
+  useOpenTarget('todo', items, loading, (x) => { setEditing(x); setOpen(true) })
 
   async function toggle(id: number) { await api(`/api/todos/${id}/toggle`, { method: 'POST' }); reload(); refreshAttn() }
   async function save(body: Partial<Todo>) {

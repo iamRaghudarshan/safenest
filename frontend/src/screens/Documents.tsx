@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { IcDoc } from '../icons'
+import { peekOpenTarget, takeOpenTarget } from '../openTarget'
 import { DocText } from '../DocText'
 import { api, apiBlob, errorMessage, tokenStore } from '../api'
 import { useNav, useOverlayBack } from '../nav'
@@ -143,7 +144,28 @@ export default function Documents() {
   const [trashOpen, setTrashOpen] = useState(false)
   // Which folder is open. 0 is the top level, which is a real place — not
   // "no filter". Searching leaves the tree entirely (see `load`).
-  const [folderId, setFolderId] = useState(0)
+  const [folderId, setFolderId] = useState(() => peekOpenTarget('documents')?.folder ?? 0)
+  // A file or folder picked in search. A folder is simply where the tree
+  // starts (above). A file is fetched by its id and opened, because no list
+  // can be relied on to hold it: browsing shows one folder, and this screen's
+  // own search does not look at the original file name an untitled file is
+  // found by. A server from before that lookup existed answers 404/405, and
+  // then the old way still works for a titled file: search for the title and
+  // open the row once the list has it.
+  const openAfterLoad = useRef(0)
+  useEffect(() => {
+    const t = takeOpenTarget('documents')
+    if (!t || t.folder || t.id <= 0) return
+    api<{ item: DocumentItem }>(`/api/documents/${t.id}`)
+      .then((r) => setView(r.item))
+      .catch(() => { if (t.q) { openAfterLoad.current = t.id; setQ(t.q) } })
+  }, [])
+  useEffect(() => {
+    if (!openAfterLoad.current || !data) return
+    const hit = data.items.find((d) => d.id === openAfterLoad.current)
+    openAfterLoad.current = 0
+    if (hit) setView(hit)
+  }, [data])
   const [newFolder, setNewFolder] = useState(false)
   const [recent, setRecent] = useState(false)
   const [moving, setMoving] = useState<DocumentItem | null>(null)
