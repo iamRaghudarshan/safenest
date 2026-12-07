@@ -19,7 +19,7 @@ import time
 
 import numpy as np
 
-from . import doctype, ist, ocr, storage, vision
+from . import doctype, ist, ocr, photoindex, storage, vision
 from .database import SessionLocal
 from .models import (Document, GalleryPhoto, Person, PhotoFace, PhotoLabel,
                      PhotoPerson, PhotoVector)
@@ -421,6 +421,7 @@ def index_clip(db, photo: GalleryPhoto) -> bool:
         db.add(PhotoLabel(user_id=photo.user_id, photo_id=photo.id,
                           label=name, score=float(score), created_at=now))
     db.commit()
+    photoindex.note_changed(photo.user_id, photo.id)
     return True
 
 
@@ -586,10 +587,18 @@ def start_if_idle_work() -> None:
 def search(db, user_id: int, query: str, limit: int = 300) -> list[tuple[int, float]]:
     """Photo ids ranked by how well they match a description, best first.
 
-    Whole-library brute force: 5,000 × 512 floats is ~5 MB and one matrix multiply,
-    which is quicker than any index would be at this size and needs no extra
-    machinery to stay in sync.
+    Answered by `photoindex`: an in-memory index that is exact for a household
+    library and a compact summary plus exact re-scoring for a very large one.
+    The score is a MARGIN over each photo's own baseline, not a raw cosine,
+    and only photos over the match line come back — see photoindex.py for the
+    measurements behind both.
     """
+    return photoindex.search(db, user_id, query, limit=limit)
+
+
+def _search_brute_force(db, user_id: int, query: str, limit: int = 300) -> list[tuple[int, float]]:
+    """The old whole-library scan by raw cosine. Kept as the reference the
+    index is tested against; nothing serves from it."""
     wanted = vision.embed_text(query)
     if wanted is None:
         return []

@@ -31,7 +31,7 @@ except Exception:
 from .. import ist
 from .. import bursts as _bursts
 from .. import photoedit
-from .. import dialect, indexer, nlquery, places, smartalbum, storage, vision
+from .. import dialect, indexer, nlquery, photoindex, places, smartalbum, storage, vision
 from ..database import get_db, release
 from ..helpers import audit
 from ..models import (Album, AlbumPhoto, Document, GalleryPhoto, Person,
@@ -42,9 +42,8 @@ from ..signing import sign, verify
 router = APIRouter(prefix="/api/gallery", tags=["gallery"])
 
 THUMB_MAX = 480
-# Below this cosine, CLIP is not really matching anything — showing the results
-# anyway would fill the grid with the least-bad photos and read as broken.
-SMART_MIN_SCORE = 0.20
+# Search by what is in the picture is cut at photoindex's match line, so the
+# grid is never filled with the least-bad photos (which reads as broken).
 MAX_SMART_HITS = 400
 FACE_MATCH = 0.40  # SFace cosine: >=0.363 is same person; 0.40 is a safe margin
 MAX_BYTES = 30 * 1024 * 1024  # 30 MB per photo
@@ -630,8 +629,8 @@ def index(offset: int = 0, limit: int = 150, fav: int = 0, q: str = "", album: i
     # themselves rather than their names, so "beach" finds a beach nobody labelled.
     # Ranked by similarity, which is the whole point — so date ordering is dropped.
     if term and smart and vision.clip_available():
+        # Already cut at the match line: only photos that look like the words.
         ranked = indexer.search(db, user.id, term, limit=MAX_SMART_HITS)
-        ranked = [(pid, s) for pid, s in ranked if s >= SMART_MIN_SCORE]
         if ranked:
             allowed = {i for (i,) in sel.with_entities(GalleryPhoto.id).all()}
             ordered = [pid for pid, _ in ranked if pid in allowed]
@@ -3705,6 +3704,8 @@ def purge_photos(db: Session, rows: list) -> int:
     db.query(PhotoFace).filter(PhotoFace.photo_id.in_(ids)).delete(synchronize_session=False)
     db.query(PhotoPerson).filter(PhotoPerson.photo_id.in_(ids)).delete(synchronize_session=False)
     db.query(PhotoVector).filter(PhotoVector.photo_id.in_(ids)).delete(synchronize_session=False)
+    for owner in {p.user_id for p in rows}:
+        photoindex.forget(owner, [p.id for p in rows if p.user_id == owner])
     db.query(AlbumPhoto).filter(AlbumPhoto.photo_id.in_(ids)).delete(synchronize_session=False)
     db.query(Person).filter(Person.cover_id.in_(ids)).update(
         {Person.cover_id: None}, synchronize_session=False)

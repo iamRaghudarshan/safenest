@@ -162,3 +162,184 @@ def test_parse_months_do_not_eat_ordinary_words():
 def test_distance_counts_a_swap_as_one():
     assert _distance("hdcf", "hdfc", 1) == 1
     assert _distance("insurence", "insurance", 2) == 1
+
+
+# ── photos: by words, by who, by what, and by how they look ──────────────────
+
+def _photo(db, uid, name, labels=(), people=(), taken=date(2025, 6, 1), **kw):
+    from app.models import PhotoPerson
+    p = GalleryPhoto(user_id=uid, filename=name + ".jpg", orig_name=name + ".jpg",
+                     caption=kw.get("caption", ""), place=kw.get("place"),
+                     taken_at=taken, is_trashed=kw.get("trashed", 0), kind="photo")
+    db.add(p)
+    db.commit()
+    for lab in labels:
+        db.add(PhotoLabel(user_id=uid, photo_id=p.id, label=lab, score=0.9))
+    for person in people:
+        db.add(PhotoPerson(photo_id=p.id, person_id=person))
+    db.commit()
+    return p.id
+
+
+def _photo_ids(res):
+    for g in res["groups"]:
+        if g["kind"] == "photos":
+            return [i["id"] for i in g["items"]]
+    return []
+
+
+def _looks(monkeypatch, found: dict, seen: list | None = None):
+    """Stand in for the vision model: `found` is {photo id: margin}."""
+    from app import photoindex, vision
+
+    def fake_search(db, uid, query, limit=300, within=None, floor=None):
+        if seen is not None:
+            seen.append((query, None if within is None else set(within)))
+        hits = [(i, m) for i, m in found.items() if within is None or i in within]
+        return sorted((h for h in hits if h[1] >= 0.03), key=lambda h: -h[1])[:limit]
+
+    monkeypatch.setattr(vision, "clip_available", lambda: True)
+    monkeypatch.setattr(photoindex, "search", fake_search)
+    monkeypatch.setattr(photoindex, "margins",
+                        lambda db, uid, query, ids: {i: found[i] for i in ids if i in found})
+
+
+def test_a_label_is_not_guessed_from_a_near_spelling(db):
+    u = _user(db)
+    cake = _photo(db, u.id, "c1", labels=["cake"])
+    desert = _photo(db, u.id, "d1", labels=["desert"])
+    assert _photo_ids(_search(u, "lake")) == []            # one letter from "cake"
+    assert _photo_ids(_search(u, "dessert")) == [cake]     # not the desert
+    assert _photo_ids(_search(u, "desert")) == [desert]
+    assert _photo_ids(_search(u, "cakes")) == [cake]       # plural
+    assert _photo_ids(_search(u, "desrt")) == []           # too short to guess at
+
+
+def test_everyday_words_for_what_is_in_a_photo(db):
+    u = _user(db)
+    dog = _photo(db, u.id, "p1", labels=["dog"])
+    bike = _photo(db, u.id, "p2", labels=["motorbike"])
+    res = _search(u, "puppy")
+    assert _photo_ids(res) == [dog]
+    assert res["groups"][0]["items"][0]["why"] == "what is in it"
+    assert _photo_ids(_search(u, "bike")) == [bike]
+    # A money synonym must not leak in: "ticket" means trains for expenses only.
+    train = _photo(db, u.id, "p3", labels=["train"])
+    assert train not in _photo_ids(_search(u, "ticket"))
+
+
+def test_a_named_person_in_a_photo(db):
+    u = _user(db)
+    meera = Person(user_id=u.id, name="Meera", is_hidden=0)
+    db.add(meera)
+    db.commit()
+    both = _photo(db, u.id, "m1", labels=["beach"], people=[meera.id])
+    _photo(db, u.id, "m2", labels=["beach"])               # a beach without her
+    alone = _photo(db, u.id, "m3", people=[meera.id])       # her, not at a beach
+    res = _search(u, "meera beach")
+    assert _photo_ids(res) == [both]
+    assert set(_photo_ids(_search(u, "meera"))) == {both, alone}
+    assert set(_photo_ids(_search(u, "mee"))) == {both, alone}     # still typing
+
+
+def test_lookalikes_follow_the_words_and_obey_the_filters(db, monkeypatch):
+    u = _user(db)
+    tagged = _photo(db, u.id, "t1", labels=["temple"])
+    looks = _photo(db, u.id, "t2")                          # no words at all
+    old = _photo(db, u.id, "t3", taken=date(2019, 1, 1))
+    binned = _photo(db, u.id, "t4", trashed=1)
+    _looks(monkeypatch, {tagged: 0.05, looks: 0.06, old: 0.07, binned: 0.09})
+
+    items = next(g for g in _search(u, "temple")["groups"] if g["kind"] == "photos")["items"]
+    assert [i["id"] for i in items] == [tagged, old, looks]  # words first, then by look
+    assert [i["matched"] for i in items] == ["text", "looks", "looks"]
+    # A year narrows the look-alikes too; the bin never comes back.
+    assert _photo_ids(_search(u, "temple 2025")) == [tagged, looks]
+
+
+def test_the_look_orders_photos_that_matched_equally(db, monkeypatch):
+    u = _user(db)
+    a = _photo(db, u.id, "a", labels=["beach"], taken=date(2025, 6, 3))
+    b = _photo(db, u.id, "b", labels=["beach"], taken=date(2025, 6, 2))
+    c = _photo(db, u.id, "c", labels=["beach"], taken=date(2025, 6, 1))
+    captioned = _photo(db, u.id, "d", caption="Beach day", taken=date(2020, 1, 1))
+    _looks(monkeypatch, {a: 0.01, b: 0.05, c: 0.08, captioned: 0.0})
+    # Its caption says so: first. Then the most beach-like, not the newest.
+    assert _photo_ids(_search(u, "beach")) == [captioned, c, b, a]
+
+
+def test_a_name_is_taken_out_of_the_description(db, monkeypatch):
+    u = _user(db)
+    meera = Person(user_id=u.id, name="Meera", is_hidden=0)
+    baby = Person(user_id=u.id, name="Baby", is_hidden=0)
+    db.add_all([meera, baby])
+    db.commit()
+    hers = _photo(db, u.id, "h1", people=[meera.id])
+    other = _photo(db, u.id, "h2")
+    seen: list = []
+    _looks(monkeypatch, {hers: 0.05, other: 0.09}, seen)
+    assert _photo_ids(_search(u, "meera sunset")) == [hers]
+    assert seen[-1] == ("sunset", {hers})                  # her photos, by look
+    # "baby" is something to look for even though somebody is called Baby.
+    _search(u, "baby")
+    assert seen[-1] == ("baby", None)
+
+
+def test_no_lookalikes_for_half_a_query_or_for_noise(db, monkeypatch):
+    u = _user(db)
+    p = _photo(db, u.id, "n1")
+    seen: list = []
+    _looks(monkeypatch, {}, seen)
+    assert _photo_ids(_search(u, "mnbvcx")) == []          # the index declined it
+    assert p not in _photo_ids(_search(u, "zzz qqq"))
+
+
+def test_the_description_keeps_words_that_name_a_kind_of_record(db, monkeypatch):
+    u = _user(db)
+    _photo(db, u.id, "e1")
+    seen: list = []
+    _looks(monkeypatch, {}, seen)
+    _search(u, "people eating")
+    assert seen[-1][0] == "people eating"                  # not just "eating"
+    _search(u, "photos of a birthday card 2024")
+    assert seen[-1][0] == "birthday card"                  # no "photos", no year
+    _search(u, "selfie")
+    assert seen[-1][0] == "selfie"                         # looked for, not a listing
+    before = len(seen)
+    _search(u, "5000")
+    assert len(seen) == before                             # a number describes nothing
+
+
+def test_selfie_searches_rather_than_listing_every_photo(db):
+    u = _user(db)
+    _photo(db, u.id, "s1", caption="Selfie at the fort")
+    _photo(db, u.id, "s2", caption="Garden")
+    res = _search(u, "selfie")
+    assert [i["title"] for g in res["groups"] if g["kind"] == "photos"
+            for i in g["items"]] == ["Selfie at the fort"]
+
+
+def test_show_more_asks_for_a_larger_limit(db, monkeypatch):
+    u = _user(db)
+    for n in range(60):
+        _photo(db, u.id, f"b{n}", labels=["beach"])
+    app = FastAPI()
+    app.include_router(search_router.router)
+    c = TestClient(app)
+
+    def ask(limit):
+        r = c.get("/api/search", params={"q": "beach", "limit": limit},
+                  headers={"Authorization": f"Bearer {create_token(u)}"})
+        g = next(g for g in r.json()["groups"] if g["kind"] == "photos")
+        return [i["id"] for i in g["items"]], g["count"]
+
+    first, count = ask(25)
+    more, _ = ask(50)
+    assert len(first) == 25 and len(more) == 50 and count == 60
+    assert more[:25] == first                              # one ranking, extended
+    assert len(ask(9999)[0]) == 60                         # capped at MAX_LIMIT, not at 25
+
+    # More matches than were scored: the label index still knows how many.
+    monkeypatch.setattr(search_router, "PHOTO_CANDIDATES", 8)
+    shown, count = ask(2)
+    assert len(shown) == 2 and count == 60

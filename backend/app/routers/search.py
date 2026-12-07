@@ -31,6 +31,7 @@ they have no words, so they also go through CLIP, which is already here.
 from __future__ import annotations
 
 import json
+import math
 import re
 import unicodedata
 from datetime import date, timedelta
@@ -39,11 +40,11 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from .. import ist, storage, vision
+from .. import ist, photoindex, storage, vision
 from ..database import get_db
 from ..models import (Album, CreditCard, Document, DocumentFolder, Expense,
                       GalleryPhoto, Habit, Insurance, Investment, Loan, Memory,
-                      Note, NoteItem, Person, PhotoLabel, Reminder, Todo, User,
+                      Note, NoteItem, Person, PhotoLabel, PhotoPerson, Reminder, Todo, User,
                       UserModule, VaultItem)
 from ..security import get_current_user
 from .gallery import _present as _photo_fields, media_url
@@ -51,6 +52,10 @@ from .gallery import _present as _photo_fields, media_url
 router = APIRouter(prefix="/api/search", tags=["search"])
 
 PER_KIND = 6
+#: The most of one kind a caller may ask for. "Show more" asks again with a
+#: larger limit rather than an offset, so every answer is one ranking and two
+#: pages can never disagree about what came before.
+MAX_LIMIT = 200
 #: Most rows of one kind read for scoring. Far above any real household's notes
 #: or loans; it only stops a pathological table from being read whole.
 ROW_CAP = 2000
@@ -96,7 +101,6 @@ MODULE_WORDS = {
     "photo": "photos", "photos": "photos", "picture": "photos",
     "pictures": "photos", "image": "photos", "images": "photos",
     "pic": "photos", "pics": "photos", "video": "photos", "videos": "photos",
-    "selfie": "photos", "selfies": "photos",
     "album": "albums", "albums": "albums",
     "people": "people", "person": "people", "face": "people", "faces": "people",
     "note": "notes", "notes": "notes", "checklist": "notes", "checklists": "notes",
@@ -151,6 +155,11 @@ _MONTHS = {"january": 1, "jan": 1, "february": 2, "feb": 2, "march": 3, "mar": 3
            "october": 10, "oct": 10, "november": 11, "nov": 11, "december": 12,
            "dec": 12}
 
+#: Words that only say "a photo", and so add nothing to a description of one.
+#: ("selfie" is not here, nor a module word: it is something a photo shows.)
+_PHOTO_NOUNS = {"photo", "photos", "picture", "pictures", "image", "images",
+                "pic", "pics", "video", "videos", "album", "albums"}
+
 STOP = {"a", "an", "the", "my", "me", "of", "in", "on", "for", "to", "and",
         "or", "all", "show", "find", "search", "get", "open", "with", "from",
         "where", "is", "are", "what", "which", "last", "this", "year", "month",
@@ -200,9 +209,9 @@ def parse(query: str) -> dict:
         if w in _MONTHS and (w != "may" or out["year"]):
             out["month"] = _MONTHS[w]
 
-    terms = []
+    terms, describe = [], []
     for w in words:
-        if w in STOP or w in MODULE_WORDS:
+        if w in STOP:
             continue
         if w in _MONTHS and (w != "may" or out["year"]):
             continue
@@ -212,9 +221,18 @@ def parse(query: str) -> dict:
             continue
         if len(w) < 2 and not w.isdigit():
             continue
+        # What a picture would be described as keeps the words that name a
+        # kind of record — "people eating", "birthday card" — because to the
+        # vision model they are part of the picture. Only the words that just
+        # mean "a photo" are dropped.
+        if w not in _PHOTO_NOUNS and w not in describe:
+            describe.append(w)
+        if w in MODULE_WORDS:
+            continue
         if w not in terms:
             terms.append(w)
     out["terms"] = terms
+    out["describe"] = describe
     return out
 
 
@@ -500,7 +518,7 @@ def search(q: str = "", limit: int = PER_KIND,
     if len(text) < 2:
         return {"query": text, "groups": [], "total": 0, "understood": {}}
 
-    limit = max(1, min(int(limit or PER_KIND), 25))
+    limit = max(1, min(int(limit or PER_KIND), MAX_LIMIT))
     uid = user.id
     allowed = _allowed(db, user)
     wanted = intent["modules"]
@@ -582,11 +600,92 @@ def search(q: str = "", limit: int = PER_KIND,
 
 # ── photos, albums and people ─────────────────────────────────────────────────
 
-# Below this many photos, CLIP's nearest neighbour means nothing: it returns the
-# closest of a handful whatever is asked. Measured on this library — "qwertyuiop"
-# scored HIGHER than "food" (0.247 vs 0.222). Raw CLIP cosine is not comparable
-# across queries, so no threshold can fix it; only having enough photos can.
-CLIP_MIN_LIBRARY = 50
+# How photos are found, in order of how sure the answer is:
+#
+#   1. WORDS — the caption, the place, who is tagged in it, what the indexer
+#      labelled it ("beach", "receipt"), the file name, text read out of it.
+#   2. LOOKS — CLIP, through photoindex: photos whose margin over their own
+#      baseline clears the match line. Marked "looks" so the screen can say so.
+#
+# A photo found by its words is then ORDERED with the help of how it looks, so
+# of six hundred photos labelled "temple" the most temple-like lead instead of
+# merely the newest. And a query the vision model cannot read ("mnbvcx") gets
+# no look-alikes at all, where it used to get the six nearest photos whatever
+# was typed. photoindex.py has the measurements.
+
+#: Everyday words for the indexer's labels. The label list is short and fixed
+#: (vision.LABELS), so this is too: only words that MEAN the label.
+LABEL_ALIASES: dict[str, tuple[str, ...]] = {
+    "puppy": ("dog",), "puppies": ("dog",), "kitten": ("cat",),
+    "sea": ("beach", "water"), "ocean": ("beach", "water"), "seaside": ("beach",),
+    "river": ("water",), "lake": ("water",), "waterfall": ("water",),
+    "kid": ("child",), "kids": ("child",), "children": ("child",),
+    "infant": ("baby",), "newborn": ("baby",),
+    "bike": ("bicycle", "motorbike"), "cycle": ("bicycle",), "scooter": ("motorbike",),
+    "plane": ("aeroplane",), "airplane": ("aeroplane",), "flight": ("aeroplane",),
+    "laptop": ("computer",), "mobile": ("phone",),
+    "bill": ("receipt",), "invoice": ("receipt",),
+    "hill": ("mountain",), "hills": ("mountain",),
+    "party": ("birthday party",), "bday": ("birthday party",), "marriage": ("wedding",),
+    "pool": ("swimming pool",), "drawing": ("painting",), "idol": ("statue",),
+    "jewelry": ("jewellery",), "jewel": ("jewellery",), "necklace": ("jewellery",),
+    "dress": ("clothing",), "clothes": ("clothing",),
+    "street": ("road",), "shop": ("market",), "graph": ("chart",),
+    "sunrise": ("sunset",), "meal": ("food",),
+    "dinner": ("food",), "lunch": ("food",), "breakfast": ("food",),
+    "juice": ("drink",), "coffee": ("drink",), "tea": ("drink",),
+    "sofa": ("furniture",), "chair": ("furniture",), "table": ("furniture",),
+    "sneakers": ("shoes",), "sandals": ("shoes",), "ship": ("boat",),
+    "crackers": ("fireworks",), "dessert": ("cake", "food"), "sweets": ("cake", "food"),
+}
+
+#: How much the look of a photo can add to a match found by its words: enough
+#: to order photos that matched equally, never enough to lift a label match
+#: over a caption match (0.8 against 1.0). It approaches this, never reaches
+#: it and never flattens, so two strong look-alikes still differ.
+LOOK_MOST = 0.19
+LOOK_SCALE = 0.06
+#: Where a photo found ONLY by its looks starts — under any match by words.
+LOOK_BASE = 0.3
+#: How many look-alikes to consider per search.
+LOOK_HITS = 80
+
+
+def _singular(word: str) -> set[str]:
+    out = {word}
+    if len(word) > 4 and word.endswith("ies"):
+        out.add(word[:-3] + "y")
+    elif len(word) > 4 and word.endswith("es"):
+        out.add(word[:-2])
+    if len(word) > 3 and word.endswith("s"):
+        out.add(word[:-1])
+    return out
+
+
+def _labels_for(word: str) -> set[str]:
+    """The indexer labels this one typed word names.
+
+    Strict on purpose. The general matcher forgives one wrong letter from four
+    letters up, which is right for "insurence" and wrong here: "lake" is one
+    letter from "cake", and a search for lakes must not answer with cakes.
+    So: the word itself, its singular, a known alias, the start of a label
+    from three letters, and a typo only from six.
+    """
+    forms = _singular(word)
+    out: set[str] = set()
+    for f in forms:
+        out.update(LABEL_ALIASES.get(f, ()))
+    for lab in vision.LABELS:
+        words = lab.split()
+        if forms & set(words) or any(len(f) >= 3 and w.startswith(f)
+                                     for f in forms for w in words):
+            out.add(lab)
+    if not out and len(word) >= 6:
+        # A typo only when the word means nothing as it stands — or "dessert"
+        # would be corrected to "desert".
+        out = {lab for lab in vision.LABELS
+               if any(_distance(word, w, 1) <= 1 for w in lab.split())}
+    return out
 
 
 def _visual(db, uid, intent, terms, phrase, need, limit, browsing, wanted,
@@ -666,6 +765,7 @@ def _photos(db, uid, intent, terms, phrase, need, limit, browsing, strict):
         base = base.filter(GalleryPhoto.kind == "video")
     if intent["favourites"]:
         base = base.filter(GalleryPhoto.is_favorite == 1)
+    narrowed = bool(period or intent["videos"] or intent["favourites"])
 
     if browsing or not terms:
         # "videos", "favourite photos", "photos 2024": the newest that fit.
@@ -674,22 +774,48 @@ def _photos(db, uid, intent, terms, phrase, need, limit, browsing, strict):
         rows = base.order_by(GalleryPhoto.taken_at.desc()).limit(limit).all()
         return [_photo_row(p, "browse") for p in rows], 1.0, base.count()
 
-    # Labels the photos were tagged with ("beach", "food"), matched forgivingly
-    # against the user's own vocabulary of labels — a short list.
-    vocab = [r[0] for r in db.query(PhotoLabel.label)
-             .filter(PhotoLabel.user_id == uid).distinct().limit(3000) if r[0]]
-    label_hits = set()
-    for alts in terms:
-        for lab in vocab:
-            if _hit(alts, _Field(lab, 1.0), fuzzy=True) > 0:
-                label_hits.add(lab)
-    tagged = set()
-    if label_hits:
-        tagged = {r[0] for r in db.query(PhotoLabel.photo_id)
-                  .filter(PhotoLabel.user_id == uid,
-                          PhotoLabel.label.in_(sorted(label_hits))).limit(5000)}
+    words = intent["terms"]                 # as typed, one per entry of `terms`
+    # Asking for more ("Show more") widens what is considered in step, so the
+    # hundredth result is chosen as carefully as the sixth.
+    window = max(PHOTO_CANDIDATES, limit * 4)
 
-    # Narrow in SQL: any word in any text column, or a matching label.
+    # WHAT. Labels each typed word names, matched strictly (see _labels_for).
+    word_labels = [_labels_for(w) for w in words]
+    label_hits = set().union(*word_labels) if word_labels else set()
+
+    # WHO. A word that is the name of somebody in the library is that person,
+    # not a description: "meera beach" is Meera, at a beach. A name still being
+    # typed ("mee") finds the person's photos too, but only a whole name word
+    # is taken out of the description — and not when it is also something to
+    # look for: "baby" stays a baby even if somebody called Baby is tagged.
+    who: dict[int, str] = {}
+    sure: set[int] = set()                  # people named by a whole word
+    named: set[int] = set()                 # typed words that were such a name
+    for pid, name in (db.query(Person.id, Person.name)
+                      .filter(Person.user_id == uid, Person.is_hidden == 0,
+                              Person.name.isnot(None), Person.name != "")
+                      .limit(ROW_CAP)):
+        f = _Field(name, 1.0)
+        for k, w in enumerate(words):
+            if w in f.words:
+                who[pid] = name
+                if not word_labels[k]:
+                    sure.add(pid)
+                    named.add(k)
+            elif len(w) >= 3 and any(x.startswith(w) for x in f.words):
+                who[pid] = name
+    in_photo: dict[int, list[str]] = {}
+    of_sure: set[int] = set()               # photos with a surely-named person
+    if who:
+        for photo_id, person_id in (db.query(PhotoPerson.photo_id, PhotoPerson.person_id)
+                                    .filter(PhotoPerson.person_id.in_(sorted(who)))
+                                    .limit(50_000)):
+            in_photo.setdefault(photo_id, []).append(who[person_id])
+            if person_id in sure:
+                of_sure.add(photo_id)
+
+    # Narrow in SQL: any word in any text column, a matching label, or a
+    # matching person. Scoring below decides which of these really answer.
     likes = []
     for alts in terms:
         for a in alts:
@@ -697,60 +823,107 @@ def _photos(db, uid, intent, terms, phrase, need, limit, browsing, strict):
             likes += [GalleryPhoto.caption.like(pat), GalleryPhoto.orig_name.like(pat),
                       GalleryPhoto.ocr_text.like(pat), GalleryPhoto.place.like(pat),
                       GalleryPhoto.camera.like(pat)]
-    if tagged:
-        likes.append(GalleryPhoto.id.in_(sorted(tagged)[:5000]))
-    cands = (base.filter(or_(*likes)).order_by(GalleryPhoto.taken_at.desc())
-             .limit(PHOTO_CANDIDATES).all())
+    labelled = None
+    if label_hits:
+        labelled = GalleryPhoto.id.in_(
+            db.query(PhotoLabel.photo_id).filter(PhotoLabel.user_id == uid,
+                                                 PhotoLabel.label.in_(sorted(label_hits))))
+        likes.append(labelled)
+    if who:
+        # A subquery, not the id list: one person can be in tens of thousands.
+        likes.append(GalleryPhoto.id.in_(
+            db.query(PhotoPerson.photo_id).filter(PhotoPerson.person_id.in_(sorted(who)))))
+    cands = {p.id: p for p in (base.filter(or_(*likes))
+                               .order_by(GalleryPhoto.taken_at.desc())
+                               .limit(window))}
+
+    # LOOKS. The description is the question as asked — including words that
+    # name a kind of record ("people eating", "birthday card") — less the
+    # names of people. Only on the strict pass: look-alikes for half a query
+    # are not an answer. And only for words: a bare number describes nothing.
+    looks: dict[int, float] = {}
+    names = {words[k] for k in named}
+    describe = " ".join(w for w in intent.get("describe", words) if w not in names)
+    visual = bool(strict and any(c.isalpha() for c in describe)
+                  and not intent["videos"] and vision.clip_available())
+    if visual:
+        try:
+            # Somebody named: only their photos. A date or "favourites": only
+            # those, when that set is small enough to hand over; otherwise the
+            # filter is applied to what comes back, below.
+            within = None
+            if sure:
+                within = of_sure
+            elif narrowed:
+                ids = [i for (i,) in base.with_entities(GalleryPhoto.id).limit(50_001)]
+                if len(ids) <= 50_000:
+                    within = set(ids)
+            looks = dict(photoindex.search(db, uid, describe,
+                                           limit=max(LOOK_HITS, limit), within=within))
+            missing = [i for i in looks if i not in cands]
+            if missing:
+                # Through `base`, so a trashed photo or one outside the date
+                # asked for never comes back just because it looks right.
+                for p in base.filter(GalleryPhoto.id.in_(missing)):
+                    cands[p.id] = p
+            looks = {i: m for i, m in looks.items() if i in cands}
+        except Exception:  # noqa: BLE001 — looks are a bonus; words still answer
+            looks = {}
 
     labels: dict[int, list[str]] = {}
-    if cands:
-        for pid, lab in (db.query(PhotoLabel.photo_id, PhotoLabel.label)
-                         .filter(PhotoLabel.photo_id.in_([c.id for c in cands]))):
-            labels.setdefault(pid, []).append(lab or "")
+    if cands and label_hits:
+        ids = sorted(cands)
+        for i in range(0, len(ids), 900):
+            for pid, lab in (db.query(PhotoLabel.photo_id, PhotoLabel.label)
+                             .filter(PhotoLabel.photo_id.in_(ids[i:i + 900]),
+                                     PhotoLabel.label.in_(sorted(label_hits)))):
+                labels.setdefault(pid, []).append(lab or "")
 
+    # A typed word also matches the labels it names: "puppy" is satisfied by a
+    # photo labelled "dog".
+    photo_terms = [alts | word_labels[k] for k, alts in enumerate(terms)]
+
+    # How each candidate looks, to order the ones that matched equally by word.
+    margin: dict[int, float] = dict(looks)
+    if visual and cands:
+        try:
+            margin.update(photoindex.margins(
+                db, uid, describe, [i for i in cands if i not in margin]))
+        except Exception:  # noqa: BLE001
+            pass
+
+    newest = sorted(cands.values(), key=lambda p: (str(p.taken_at or ""), p.id), reverse=True)
     scored = []
-    for i, p in enumerate(cands):
-        fields = [_Field(p.caption, 1.0), _Field(p.place, 0.9, "place"),
+    for i, p in enumerate(newest):
+        fields = [_Field(p.caption, 1.0),
+                  _Field(" ".join(in_photo.get(p.id, [])), 0.95, "who is in it"),
+                  _Field(p.place, 0.9, "place"),
                   _Field(" ".join(labels.get(p.id, [])), 0.8, "what is in it"),
                   _Field(p.orig_name, 0.6, "file name"),
                   _Field((p.ocr_text or "")[:5000], 0.5, "text in the photo"),
                   _Field(p.camera, 0.4, "camera")]
-        s, m, why = _score(fields, terms, phrase)
+        s, m, why = _score(fields, photo_terms, phrase)
+        look = LOOK_MOST * math.tanh(max(0.0, margin.get(p.id, 0.0)) / LOOK_SCALE)
         if m >= need and s > 0:
-            scored.append((s * (1 if strict else 0.6) + 0.05 / (1 + i), p, why))
+            scored.append((s * (1 if strict else 0.6) + 0.05 / (1 + i) + look,
+                           p, "text", why))
+        elif p.id in looks:
+            scored.append((LOOK_BASE + look, p, "looks", None))
     scored.sort(key=lambda s: -s[0])
+
     out = []
-    for _, p, why in scored[:limit]:
-        row = _photo_row(p, "text")
+    for _, p, matched, why in scored[:limit]:
+        row = _photo_row(p, matched)
         if why:
             row["why"] = why
         out.append(row)
-    top = scored[0][0] if scored else None
     count = len(scored)
-
-    # Then by what they look like, when the library is big enough for that
-    # guess to carry information. Flagged as a resemblance, not a match.
-    if strict and len(out) < limit and vision.clip_available() and not intent["videos"]:
-        library = base.count()
-        if library >= CLIP_MIN_LIBRARY:
-            seen = {r["id"] for r in out}
-            try:
-                from .. import indexer
-                for pid, _score_ in indexer.search(db, uid, intent["text"], limit=limit * 2):
-                    if pid in seen:
-                        continue
-                    photo = db.query(GalleryPhoto).filter(GalleryPhoto.id == pid).first()
-                    if photo and not photo.is_trashed and photo.user_id == uid:
-                        out.append(_photo_row(photo, matched="looks"))
-                        seen.add(pid)
-                        count += 1
-                    if len(out) >= limit:
-                        break
-            except Exception:  # noqa: BLE001 — CLIP is a bonus; words still answered
-                pass
-            if top is None and out:
-                top = 0.3
-    return out, top, max(count, len(out))
+    if strict and labelled is not None and len(terms) == 1 and count >= window:
+        # Only the newest few hundred were scored. For one word that names a
+        # label, every photo carrying the label is a match, and the label
+        # index can count those without reading a single photo.
+        count = max(count, base.filter(labelled).count())
+    return out, (scored[0][0] if scored else None), count
 
 
 def _photo_row(p, matched: str) -> dict:

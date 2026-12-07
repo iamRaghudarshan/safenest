@@ -1196,6 +1196,24 @@ def recent(limit: int = 30, user: User = Depends(guard("documents", "view")),
             "starred": [_present(d) for d in starred]}
 
 
+@router.get("/{id:int}")
+def one(id: int, user: User = Depends(guard("documents", "view")),
+        db: Session = Depends(get_db)):
+    """One document, in the same shape as a row of the list.
+
+    For opening a search result directly. The list cannot be relied on to
+    contain it: browsing shows one folder, and the list's own search does not
+    look at the original file name, which is what an untitled document is
+    found by. `:int` keeps the literal paths (/folders, /trash, /kinds,
+    /recent) from ever being read as an id. A trashed document is not found —
+    it opens from the recycle bin, not from here.
+    """
+    d = _owned(db, user.id, id)
+    if d.is_trashed:
+        raise HTTPException(404, "Document not found")
+    return {"item": _present(d)}
+
+
 @router.get("/{id}/versions")
 def versions(id: int, user: User = Depends(guard("documents", "view")),
              db: Session = Depends(get_db)):
