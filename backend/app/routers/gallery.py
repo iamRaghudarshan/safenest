@@ -7,6 +7,7 @@ import json
 import math
 import mimetypes
 import os
+import re
 import shutil
 import tempfile
 import time
@@ -45,6 +46,9 @@ THUMB_MAX = 480
 # Search by what is in the picture is cut at photoindex's match line, so the
 # grid is never filled with the least-bad photos (which reads as broken).
 MAX_SMART_HITS = 400
+# Word matches ranked by relevance in a mixed search; beyond this they are
+# not considered (a word that common is not narrowing anything).
+MAX_WORD_HITS = 3000
 FACE_MATCH = 0.40  # SFace cosine: >=0.363 is same person; 0.40 is a safe margin
 MAX_BYTES = 30 * 1024 * 1024  # 30 MB per photo
 # Videos are far bigger than photos — 30 MB rejected almost every real phone clip
@@ -654,6 +658,7 @@ def index(offset: int = 0, limit: int = 150, fav: int = 0, q: str = "", album: i
     # ignores Alice entirely. Anything the parser cannot place stays in the
     # text and still goes to semantic search, so a query with nothing
     # structured in it behaves exactly as it did before.
+    typed_label = None
     if term and not person and not label:
         people_rows = db.query(Person.id, Person.name).filter(
             Person.user_id == user.id).all()
@@ -661,6 +666,7 @@ def index(offset: int = 0, limit: int = 150, fav: int = 0, q: str = "", album: i
                                list(vision.LABELS))
         if parsed["matched"]:
             person = str(parsed["person_id"] or person or "")
+            typed_label = parsed["label"] or None
             label = parsed["label"] or label
             if parsed["kind"] and not kind:
                 kind = parsed["kind"]
@@ -674,8 +680,47 @@ def index(offset: int = 0, limit: int = 150, fav: int = 0, q: str = "", album: i
             # query was filters, and the filters ARE the answer.
             term = parsed["text"]
 
+    # The plain search box looks at the pictures too. It used to match only
+    # names, captions, places and text in the photo, so "gold" found nothing
+    # unless a file was called gold — searching by what is IN a photo needed a
+    # switch most people never found. Now words and looks answer together:
+    # photos matched by words first, then photos that only look right, each
+    # ordered by how well they look the part. `smart=1` above stays as the
+    # looks-only view.
+    #
+    # A typed word that is a whole label ("beach") is matched by the label AND
+    # by looks, so a beach the indexer did not tag still turns up after the
+    # tagged ones. A label chosen from the category chips stays exact.
+    look_q = term or (typed_label if typed_label and label == typed_label else "")
+    looks: dict[int, float] = {}
+    if look_q and any(c.isalpha() for c in look_q) and vision.clip_available():
+        try:
+            looks = dict(photoindex.search(db, user.id, look_q, limit=MAX_SMART_HITS))
+        except Exception as e:  # noqa: BLE001 — words still answer without looks
+            print(f"[gallery] look search failed for {look_q!r}: {e}", flush=True)
+            looks = {}
+    by_words = None
+    if not term and look_q:
+        by_words = GalleryPhoto.id.in_(db.query(PhotoLabel.photo_id).filter(
+            PhotoLabel.user_id == user.id, PhotoLabel.label == look_q))
+        sel = sel.filter(or_(by_words, GalleryPhoto.id.in_(sorted(looks)))
+                         if looks else by_words)
+        label = ""                      # applied just above, with its look-alikes
     if term:
-        sel = sel.filter(_search_filter(db, user.id, term))
+        by_words = _search_filter(db, user.id, term)
+        # Everyday words for the indexer's labels — the same table the global
+        # search uses, so "gold" finds jewellery on both screens.
+        from .search import _labels_for   # here: search imports this module
+        named = set()
+        for w in re.findall(r"[a-z]+", term.lower()):
+            named |= _labels_for(w)
+        if named:
+            by_words = or_(by_words, GalleryPhoto.id.in_(
+                db.query(PhotoLabel.photo_id).filter(
+                    PhotoLabel.user_id == user.id,
+                    PhotoLabel.label.in_(sorted(named)))))
+        sel = sel.filter(or_(by_words, GalleryPhoto.id.in_(sorted(looks)))
+                         if looks else by_words)
 
     # Browse by category. Kept separate from `q` on purpose: a label is an
     # exact bucket the indexer assigned, while q is a text search, and mixing
@@ -736,6 +781,39 @@ def index(offset: int = 0, limit: int = 150, fav: int = 0, q: str = "", album: i
     # timestamp (models.py) and is what actually puts a day in sequence.
     # Photos with no EXIF time have shot_at NULL and keep falling through to
     # id, which is the only honest answer for them.
+
+    if looks and not near_centre:
+        # Ranked by relevance rather than date, in Python over the matching
+        # ids: word matches (capped) then look-alikes, each by look score.
+        word_ids = [i for (i,) in sel.filter(by_words)
+                    .with_entities(GalleryPhoto.id).order_by(*order)
+                    .limit(MAX_WORD_HITS)]
+        all_ids = {i for (i,) in sel.with_entities(GalleryPhoto.id).all()}
+        margin = dict(looks)
+        try:
+            margin.update(photoindex.margins(
+                db, user.id, look_q, [i for i in word_ids if i not in margin]))
+        except Exception:  # noqa: BLE001 — date order then decides ties
+            pass
+        rank = {i: k for k, i in enumerate(word_ids)}
+        words_first = sorted(word_ids, key=lambda i: (-margin.get(i, -1.0), rank[i]))
+        seen = set(words_first)
+        only_looks = [i for i in sorted(looks, key=lambda i: -looks[i])
+                      if i in all_ids and i not in seen]
+        ordered = words_first + only_looks
+        total = len(ordered)
+        page = ordered[offset:offset + limit]
+        found = {p.id: p for p in (db.query(GalleryPhoto)
+                                   .options(defer(GalleryPhoto.ocr_text))
+                                   .filter(GalleryPhoto.id.in_(page)))} if page else {}
+        items = []
+        for pid in page:
+            p = found.get(pid)
+            if p:
+                items.append({**_present(p),
+                              "matched": "text" if pid in rank else "looks"})
+        return {"items": items, "total": total, "offset": offset,
+                "limit": limit, "mode": "text"}
 
     if near_centre:
         # The box over-selects at its corners, so page after the real distance
