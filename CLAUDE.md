@@ -1695,6 +1695,37 @@ before believing the Mac half cannot be built.**
   TTL therefore have to be set in the dashboard, or with a token that has Zone
   Settings: Edit.
 
+### 14.13 8 December 2026
+
+- **Global search covers every module, settings and photos.**
+  - Web: `screens/Search.tsx`. Phone: `search_screen.dart`.
+  - Released as phone 1.96.2: Android build 227, iOS build 226.
+  - Photos are found by what is in them. `app/photoindex.py` scores each photo
+    by its CLIP match margin over a fixed set of labels. It has two tiers:
+    exact up to 20k photos, and a PCA-128 summary plus exact re-scoring above
+    that. Libraries of 100k photos or more build the index in the background.
+  - It scales to 1M photos: about 170 ms per scan.
+  - Nonsense queries are refused by how the tokeniser splits them.
+- **The Media page's own search box now also finds photos by what is in them.**
+  - In `GET /api/gallery?q=`, word matches and look-alikes are combined and
+    ranked by relevance.
+  - Typing a whole label word (such as "beach") also finds photos that look
+    like it but were never tagged.
+  - `smart=1` is the looks-only view.
+  - Search and Media share `LABEL_ALIASES` in `routers/search.py`, for example
+    gold, bangles and earrings → jewellery.
+  - Tests: `tests/test_gallery_search.py`.
+- **The phone dashboard header (`aurora_header.dart`) shows the profile photo.**
+  Before this it showed only the initial. The fix is committed but not yet built
+  (it goes out in 1.96.3).
+- **Already built, so do not propose these as new:** duplicates and similar
+  photos, suggested albums (`albums_auto.py`), memories, people
+  merge/split/regroup, upload de-duplication (`/gallery/have`) and chunked
+  resume. Real gaps:
+  - a best-shot cover for bursts (the cover is currently the first photo);
+  - expiry and due dates read from documents, with reminders;
+  - search that learns from what gets opened.
+
 ### Earlier runs
 
 #### 23 August – 4 September 2026
