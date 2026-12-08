@@ -1,6 +1,6 @@
 {
-  "version": "1.96.1",
-  "build": 224,
-  "notes": "Home looks neater: clear section headings, and everything fits when your phone uses larger text.",
+  "version": "1.96.2",
+  "build": 227,
+  "notes": "Search finds anything: every module, settings and screens, and photos by what is in them. Opens the exact item, remembers recent searches, and Show more for longer lists.",
   "filename": "app-release.apk"
 }
