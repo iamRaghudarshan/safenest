@@ -200,6 +200,25 @@ def test_a_very_large_library_is_built_in_the_background(db, _fake_model, monkey
     assert photoindex.search(db, UID, "q", limit=1, floor=-1.0)[0][0] == ids[9]
 
 
+def test_a_large_library_rebuilds_beside_the_old_index(db, _fake_model, monkeypatch):
+    vecs = _vectors(80)
+    ids = _store(db, vecs)
+    _fake_model["q"] = vecs[3]
+    assert photoindex.search(db, UID, "q", limit=1, floor=-1.0)[0][0] == ids[3]
+    old = photoindex._indexes[UID]
+    monkeypatch.setattr(photoindex, "BACKGROUND_MIN", 30)
+    # Rows removed behind its back: the count no longer adds up.
+    db.query(PhotoVector).filter(PhotoVector.photo_id == ids[3]).delete()
+    db.commit()
+    old.synced_at = 0
+    photoindex.search(db, UID, "q", floor=-1.0)          # answered by the old index
+    if old.building is not None:
+        old.building.join(10)
+    fresh = photoindex._indexes[UID]
+    assert fresh is not old and fresh.built
+    assert ids[3] not in dict(photoindex.search(db, UID, "q", limit=80, floor=-1.0))
+
+
 def test_one_user_never_sees_anothers_photos(db, _fake_model):
     vecs = _vectors(40)
     mine = _store(db, vecs[:20])

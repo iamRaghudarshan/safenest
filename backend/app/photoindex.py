@@ -294,7 +294,12 @@ class _Index:
             if n < have or n > have + len(self.dirty):
                 # Rows went (a purge, a restore) or the count cannot be
                 # explained: start again rather than serve ids that are not there.
-                self.build(db)
+                if n >= BACKGROUND_MIN:
+                    # A million rows is far too long to hold a request for:
+                    # rebuild beside this index and swap it in when ready.
+                    _rebuild_apart(self)
+                else:
+                    self.build(db)
                 return
             self.seen_count = n
         if self.dirty:
@@ -464,6 +469,36 @@ def _build_apart(idx: _Index) -> None:
     finally:
         idx.building = None
         db.close()
+
+
+def _rebuild_apart(old: _Index) -> None:
+    """Build a fresh index for a large library on its own thread, keep
+    answering from `old` meanwhile, then swap. Called with old.lock held."""
+    if old.building is not None:
+        return
+    fresh = _Index(old.uid)
+
+    def run():
+        from .database import SessionLocal
+        db = SessionLocal()
+        try:
+            fresh.build(db)
+            with old.lock:
+                # Changes the indexer reported while the build ran. One the
+                # build already read is harmless: it is folded as a re-embed.
+                fresh.dirty |= old.dirty
+                with _lock:
+                    if _indexes.get(old.uid) is old:
+                        _indexes[old.uid] = fresh
+        except Exception as e:  # noqa: BLE001 — the old index keeps serving
+            print(f"[photoindex] rebuild failed for user {old.uid}: {e}")
+        finally:
+            old.building = None
+            db.close()
+
+    old.building = threading.Thread(target=run, daemon=True,
+                                    name=f"photoindex-rebuild-{old.uid}")
+    old.building.start()
 
 
 def threshold(query: str) -> float | None:
