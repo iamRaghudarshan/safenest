@@ -4,7 +4,7 @@ from datetime import date, datetime
 from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from .. import ist
+from .. import ist, money
 from ..database import get_db
 from ..helpers import audit, changes, snapshot, to_dict
 from ..models import Loan, LoanPayment, Reminder, User
@@ -49,6 +49,27 @@ def _emi_status(loan: Loan, db: Session, today: date) -> dict:
         "next_emi_fmt": due.strftime("%d-%m-%Y"),
         "days_until": (due - today).days,
     }
+
+
+@router.get("/plan")
+def plan(id: int = 0, lump: float = 0, extra: float = 0,
+         user: User = Depends(guard("loans", "view")), db: Session = Depends(get_db)):
+    """Which loan to prepay first, and — for one loan — what a one-off
+    prepayment and/or a bigger EMI would save."""
+    rows = (db.query(Loan).filter(Loan.user_id == user.id, Loan.status != "closed")
+            .limit(500).all())
+    loans = [{"id": r.id, "lender": r.lender or r.loan_type or "Loan",
+              "outstanding": float(r.outstanding or 0), "interest_rate": float(r.interest_rate or 0),
+              "emi": float(r.emi or 0)} for r in rows]
+    out = {"order": money.payoff_order(loans)}
+    if id:
+        ln = next((x for x in loans if x["id"] == id), None)
+        if ln is None:
+            raise HTTPException(404, "loan not found")
+        out["loan"] = {**ln, "result": money.prepay(
+            ln["outstanding"], ln["interest_rate"], ln["emi"],
+            lump=max(0.0, min(lump, 1e10)), extra_monthly=max(0.0, min(extra, 1e9)))}
+    return out
 
 
 @router.get("")

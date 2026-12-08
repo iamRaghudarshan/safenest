@@ -22,7 +22,8 @@ from .models import (Album, AlbumPhoto, AuditLog, AutoImport, CardPayment, Credi
                      GalleryPhoto, Habit, HabitLog, Insurance, Investment, Loan,
                      LoanPayment, Master, MasterList, Memory, MemoryFact, Note, NoteItem,
                      Notification, NotificationPref, Person, PhotoFace, PhotoLabel,
-                     PhotoPerson, PhotoVector, PushSubscription, Reminder, Suggestion,
+                     PhotoPerson, PhotoVector, PushSubscription, Reminder, SearchOpen,
+                     Suggestion,
                      SyncOp, Todo, TrackPlace, TrackPoint, UserModule, VaultItem)
 from . import storage
 
@@ -48,6 +49,7 @@ OWNED_MODELS = [
     ("device tokens", DeviceToken), ("sync records", SyncOp),
     ("memories", Memory), ("memory facts", MemoryFact),
     ("location points", TrackPoint), ("places", TrackPlace),
+    ("search history", SearchOpen),
 ]
 
 # Tables that carry a user_id but are NOT one person's data, each with the reason.

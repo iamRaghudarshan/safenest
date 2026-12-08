@@ -247,6 +247,25 @@ class Reminder(Base):
     updated_at = Column(FlexDateTime)
 
 
+class SearchOpen(Base):
+    """What a person opened from search, so it ranks higher next time.
+
+    One row per (user, query, item), counted up on each open. Only the
+    normalised query words are kept — not the results shown — and the global
+    search reads it back to lift what was actually chosen.
+    """
+    __tablename__ = "search_opens"
+    __table_args__ = (UniqueConstraint("user_id", "query", "kind", "item_id",
+                                       name="uq_search_open"),)
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, index=True)
+    query = Column(String(80))
+    kind = Column(String(20))
+    item_id = Column(Integer)
+    count = Column(Integer, default=1)
+    last_at = Column(FlexDateTime)
+
+
 class Todo(Base):
     __tablename__ = "todos"
     id = Column(Integer, primary_key=True)

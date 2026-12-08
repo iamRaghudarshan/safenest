@@ -3,7 +3,7 @@ from datetime import datetime
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
-from .. import ist
+from .. import ist, passwords
 from ..crypto import decrypt_vault, encrypt_vault
 from ..database import get_db
 from ..helpers import audit
@@ -20,6 +20,37 @@ def index(user: User = Depends(guard("vault", "view")), db: Session = Depends(ge
     items = [{"id": r.id, "title": r.title, "username": r.username, "url": r.url,
               "category": r.category, "has_password": bool(r.password_enc)} for r in rows]
     return {"items": items}
+
+
+@router.get("/health")
+def vault_health(request: Request, response: Response,
+                 user: User = Depends(guard("vault", "view")), db: Session = Depends(get_db)):
+    """Weak and reused passwords, checked on this computer.
+
+    Every password is decrypted here to be measured and is never returned:
+    the answer names items and reasons only. Rate limited and audited like a
+    reveal, because it does open the whole vault, even if only to look.
+    """
+    rate_limit(request, f"vault-health:{user.id}", limit=10, window=300)
+    rows = db.query(VaultItem).filter(VaultItem.user_id == user.id).all()
+    pairs = []
+    for r in rows:
+        if not r.password_enc:
+            continue
+        try:
+            pairs.append((r.id, decrypt_vault(r.password_enc, r.user_id, r.id)))
+        except Exception:  # noqa: BLE001 — an unreadable old row is skipped, not fatal
+            continue
+    out = passwords.health(pairs)
+    del pairs
+    titles = {r.id: r.title for r in rows}
+    for it in out["items"]:
+        it["title"] = titles.get(it["id"])
+        it["reused_with"] = [{"id": j, "title": titles.get(j)} for j in it["reused_with"]]
+    audit(db, user.id, "vault_health", "vault", None,
+          {"label": f"checked {out['checked']}"}, request=request)
+    response.headers["Cache-Control"] = "no-store"
+    return out
 
 
 @router.post("/{id}/reveal")

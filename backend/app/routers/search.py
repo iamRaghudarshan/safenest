@@ -36,7 +36,7 @@ import re
 import unicodedata
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Body, Depends
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
@@ -44,8 +44,8 @@ from .. import ist, photoindex, storage, vision
 from ..database import get_db
 from ..models import (Album, CreditCard, Document, DocumentFolder, Expense,
                       GalleryPhoto, Habit, Insurance, Investment, Loan, Memory,
-                      Note, NoteItem, Person, PhotoLabel, PhotoPerson, Reminder, Todo, User,
-                      UserModule, VaultItem)
+                      Note, NoteItem, Person, PhotoLabel, PhotoPerson, Reminder,
+                      SearchOpen, Todo, User, UserModule, VaultItem)
 from ..security import get_current_user
 from .gallery import _present as _photo_fields, media_url
 
@@ -540,6 +540,9 @@ def search(q: str = "", limit: int = PER_KIND,
         def add(kind, label, scored, present):
             if not scored:
                 return
+            if learned:
+                scored = [(sc + learned.get((kind, getattr(r, "id", None)), 0.0), r, why)
+                          for sc, r, why in scored]
             scored.sort(key=lambda s: -s[0])
             items = []
             for sc, row, why in scored[:limit]:
@@ -577,8 +580,16 @@ def search(q: str = "", limit: int = PER_KIND,
 
         for g in _visual(db, uid, intent, terms, phrase, need, limit, browsing,
                          wanted, permitted, strict):
+            if learned:
+                # Photos, people and albums arrive already cut to `limit`, so
+                # here an opened item can only move up within what is shown.
+                pos = {id(it): i for i, it in enumerate(g["items"])}
+                g["items"].sort(key=lambda it: (-learned.get((g["kind"], it.get("id")), 0.0),
+                                                pos[id(it)]))
             groups.append(g)
         return groups
+
+    learned = _learned(db, uid, intent["terms"]) if not browsing else {}
 
     groups = run(strict=True)
     relaxed = False
@@ -596,6 +607,75 @@ def search(q: str = "", limit: int = PER_KIND,
     if relaxed and groups:
         out["relaxed"] = True
     return out
+
+
+# ── learning from what is opened ─────────────────────────────────────────────
+
+#: The most an item can be lifted by having been chosen before: under one
+#: whole-word match (1.0), so learning reorders close results and never puts
+#: an unrelated item above a real match.
+LEARN_MOST = 0.35
+#: Interest in a past choice halves every this many days.
+LEARN_HALF_LIFE = 60
+_KINDS_LEARNED = 64            # per query, enough for every group's first page
+
+
+def _query_key(terms: list[str]) -> str:
+    return " ".join(sorted(set(terms)))[:80]
+
+
+def _learned(db, uid: int, terms: list[str]) -> dict[tuple[str, int], float]:
+    """(kind, id) → bonus for items opened from this query or one sharing a
+    word with it. The exact same query counts fully, a shared word half."""
+    if not terms:
+        return {}
+    key = _query_key(terms)
+    words = set(terms)
+    now = ist.now()
+    out: dict[tuple[str, int], float] = {}
+    rows = (db.query(SearchOpen).filter(SearchOpen.user_id == uid)
+            .order_by(SearchOpen.last_at.desc()).limit(2000).all())
+    for r in rows:
+        qw = set((r.query or "").split())
+        same = r.query == key
+        if not same and not (qw & words):
+            continue
+        try:
+            age = max(0.0, (now - r.last_at).total_seconds() / 86400) if r.last_at else 365
+        except TypeError:
+            age = 30
+        b = LEARN_MOST * min(1.0, math.log1p(r.count or 1) / math.log(6))
+        b *= 0.5 ** (age / LEARN_HALF_LIFE) * (1.0 if same else 0.5)
+        k = (r.kind, r.item_id)
+        out[k] = min(LEARN_MOST, out.get(k, 0.0) + b)
+    return out
+
+
+@router.post("/opened")
+def opened(body: dict = Body(...), user: User = Depends(get_current_user),
+           db: Session = Depends(get_db)):
+    """Record that a result was opened from a search. Fire-and-forget from the
+    client; a bad body is ignored rather than failing the tap it came from."""
+    terms = parse(str(body.get("q") or ""))["terms"]
+    kind = str(body.get("kind") or "")[:20]
+    try:
+        item_id = int(body.get("id"))
+    except (TypeError, ValueError):
+        return {"ok": False}
+    if not terms or kind not in KIND_ORDER:
+        return {"ok": False}
+    key = _query_key(terms)
+    row = (db.query(SearchOpen).filter(SearchOpen.user_id == user.id, SearchOpen.query == key,
+                                       SearchOpen.kind == kind, SearchOpen.item_id == item_id)
+           .first())
+    if row:
+        row.count = (row.count or 0) + 1
+        row.last_at = ist.now()
+    else:
+        db.add(SearchOpen(user_id=user.id, query=key, kind=kind, item_id=item_id,
+                          count=1, last_at=ist.now()))
+    db.commit()
+    return {"ok": True}
 
 
 # ── photos, albums and people ─────────────────────────────────────────────────

@@ -4,7 +4,7 @@ from datetime import date, datetime
 from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from .. import ist
+from .. import ist, money
 from ..database import get_db
 from ..helpers import audit, changes, snapshot, to_dict
 from ..models import CardPayment, CreditCard, Reminder, User
@@ -47,6 +47,16 @@ def _payment_status(card: CreditCard, db: Session, today: date) -> dict:
         "next_due_fmt": due.strftime("%d-%m-%Y"),
         "days_until": (due - today).days,
     }
+
+
+@router.get("/best")
+def best(user: User = Depends(guard("cards", "view")), db: Session = Depends(get_db)):
+    """The card that gives the longest interest-free wait for a purchase
+    today, and each card's best day to buy."""
+    rows = db.query(CreditCard).filter(CreditCard.user_id == user.id).limit(100).all()
+    return {"cards": money.best_card(
+        [{"id": c.id, "bank": c.bank, "last4": c.last4, "billing_day": c.billing_day,
+          "due_date": c.due_date} for c in rows], ist.today())}
 
 
 @router.get("")

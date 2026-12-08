@@ -5,7 +5,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from .. import ist
-from .. import dialect
+from .. import dialect, spending
 from ..database import get_db
 from ..helpers import audit, changes, snapshot, to_dict
 from ..models import Expense, User
@@ -38,6 +38,41 @@ def index(month: str | None = None, kind: str | None = None,
     income = float(sums.get("income") or 0)
     expense = float(sums.get("expense") or 0)
     return {"items": [to_dict(r) for r in rows], "totals": {"income": income, "expense": expense}}
+
+
+#: How much history the suggestions and insights read: about two years of a
+#: busy household, which is plenty and keeps each call to one small query.
+HISTORY_ROWS = 3000
+
+
+def _history(db: Session, uid: int) -> list[dict]:
+    rows = (db.query(Expense.kind, Expense.category, Expense.amount,
+                     Expense.txn_date, Expense.note)
+            .filter(Expense.user_id == uid)
+            .order_by(Expense.txn_date.desc(), Expense.id.desc())
+            .limit(HISTORY_ROWS).all())
+    return [{"kind": k, "category": c, "amount": float(a or 0), "txn_date": d, "note": n}
+            for k, c, a, d, n in rows]
+
+
+@router.get("/suggest")
+def suggest(note: str = "", user: User = Depends(guard("expenses", "view")),
+            db: Session = Depends(get_db)):
+    """The category this description most likely belongs to, or null.
+    Asked while typing, so it returns nothing rather than a weak guess."""
+    note = (note or "").strip()[:120]
+    return {"suggestion": spending.suggest_category(note, _history(db, user.id))}
+
+
+@router.get("/insights")
+def insights(user: User = Depends(guard("expenses", "view")), db: Session = Depends(get_db)):
+    """Repeat payments, this month against the usual, and where it will end."""
+    rows = _history(db, user.id)
+    today = ist.today()
+    rec = spending.recurring(rows, today)
+    return {"recurring": rec,
+            "recurring_per_month": round(sum(r["per_month"] for r in rec), 2),
+            "outlook": spending.month_outlook(rows, today)}
 
 
 def _month_span(month: str) -> tuple[date, date] | None:

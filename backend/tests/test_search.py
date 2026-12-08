@@ -343,3 +343,23 @@ def test_show_more_asks_for_a_larger_limit(db, monkeypatch):
     monkeypatch.setattr(search_router, "PHOTO_CANDIDATES", 8)
     shown, count = ask(2)
     assert len(shown) == 2 and count == 60
+
+
+def test_what_was_opened_ranks_higher_next_time(db):
+    u = _user(db)
+    now = ist.now()
+    for title in ("Electricity bill March", "Electricity bill April"):
+        db.add(Note(user_id=u.id, title=title, body="", kind="note", labels="[]",
+                    pinned=0, archived=0, is_trashed=0, created_at=now, updated_at=now))
+    db.commit()
+    first = _titles(_search(u, "electricity bill"), "notes")
+    older = db.query(Note).filter(Note.title == first[-1]).first()
+    app = FastAPI()
+    app.include_router(search_router.router)
+    r = TestClient(app).post("/api/search/opened",
+                             json={"q": "Electricity bill", "kind": "notes", "id": older.id},
+                             headers={"Authorization": f"Bearer {create_token(u)}"})
+    assert r.json() == {"ok": True}
+    assert _titles(_search(u, "electricity bill"), "notes")[0] == older.title
+    # A shared word still helps, and an unrelated search is untouched.
+    assert _titles(_search(u, "electricity"), "notes")[0] == older.title

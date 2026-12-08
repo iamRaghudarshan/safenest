@@ -36,6 +36,50 @@ MAX_DISTANCE = 6
 MIN_GROUP = 3
 
 
+#: Sharpness measured once per photo per process: a burst is re-read on every
+#: page of the timeline, and the thumbnail does not change.
+_SHARP: dict[str, float] = {}
+_SHARP_MAX = 20_000
+
+
+def sharpness(path: str) -> float:
+    """Variance of the Laplacian over the thumbnail, in grey — the standard
+    measure of focus: a blurred frame has soft edges and a low variance.
+    0.0 when the file cannot be read, so an unreadable frame never wins."""
+    if path in _SHARP:
+        return _SHARP[path]
+    try:
+        import numpy as np
+        from PIL import Image
+        with Image.open(path) as im:
+            g = np.asarray(im.convert("L").resize((256, 256)), dtype=np.float32)
+        lap = (g[:-2, 1:-1] + g[2:, 1:-1] + g[1:-1, :-2] + g[1:-1, 2:]
+               - 4 * g[1:-1, 1:-1])
+        v = float(lap.var())
+    except Exception:  # noqa: BLE001 — missing or damaged thumbnail
+        v = 0.0
+    if len(_SHARP) >= _SHARP_MAX:
+        _SHARP.clear()
+    _SHARP[path] = v
+    return v
+
+
+def best(run: list, sharp: dict, faces: dict) -> object:
+    """The frame to show for a burst: the sharpest, with a bonus for each
+    face in it (up to three) — of eight frames of the family, the one where
+    everyone is in focus and nobody turned away. Ties keep the earliest, so
+    an unmeasured burst still shows its first frame, as before.
+
+    ``sharp`` and ``faces`` map photo id → value; missing means 0.
+    """
+    top = max(sharp.get(p.id, 0.0) for p in run) or 1.0
+
+    def score(p):
+        return sharp.get(p.id, 0.0) / top + 0.15 * min(3, faces.get(p.id, 0))
+
+    return max(run, key=lambda p: (score(p), -run.index(p)))
+
+
 def _bits(h: str | None) -> int | None:
     if not h:
         return None

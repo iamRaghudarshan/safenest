@@ -3,16 +3,24 @@ from datetime import date, datetime
 from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from .. import ist
+from .. import ist, whenparse
 from ..database import get_db
 from ..digest import pretty_time
 from ..helpers import audit, changes, snapshot, to_dict
 from ..models import Reminder, User
-from ..security import guard
+from ..security import get_current_user, guard
 
 router = APIRouter(prefix="/api/reminders", tags=["reminders"])
 FIELDS = ["title", "module_ref", "due_date", "due_time", "recurrence",
           "notify_push", "notify_email", "is_done"]
+
+
+@router.get("/parse")
+def parse_text(text: str = "", kind: str = "reminder", user: User = Depends(get_current_user)):
+    """The date, time and repeat in what was typed — "pay rent every 5th",
+    "call bank tomorrow 4pm" — for both the Reminders and To-do forms to
+    fill in while the person types. Saves nothing."""
+    return whenparse.parse((text or "")[:200], ist.today(), yearly=(kind != "todo"))
 
 
 def _clean_time(v) -> str | None:

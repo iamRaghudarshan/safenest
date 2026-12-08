@@ -850,14 +850,26 @@ def index(offset: int = 0, limit: int = 150, fav: int = 0, q: str = "", album: i
         # side to be wrong on: the alternative is reading past the page to find
         # out, on every request, for every page.
         by_id = {p.id: it for p, it in zip(rows, items)}
-        for run in _bursts.group(rows):
-            if len(run) < _bursts.MIN_GROUP:
-                continue
-            lead = by_id[run[0].id]
+        runs = [r for r in _bursts.group(rows) if len(r) >= _bursts.MIN_GROUP]
+        # The cover is the BEST frame, not the first: the sharpest, with a
+        # bonus for faces. Measured on the thumbnail, cached per process.
+        in_runs = [p.id for r in runs for p in r]
+        faces: dict[int, int] = {}
+        if in_runs:
+            for pid, n in (db.query(PhotoFace.photo_id, func.count(PhotoFace.id))
+                           .filter(PhotoFace.photo_id.in_(in_runs))
+                           .group_by(PhotoFace.photo_id)):
+                faces[pid] = int(n)
+        for run in runs:
+            sharp = {p.id: _bursts.sharpness(storage.media_path(
+                storage.GALLERY, p.user_id, storage.THUMB, p.filename)) for p in run}
+            top = _bursts.best(run, sharp, faces)
+            lead = by_id[top.id]
             lead["burst_count"] = len(run)
             lead["burst_ids"] = [x.id for x in run]
-            for other in run[1:]:
-                by_id[other.id]["burst_of"] = run[0].id
+            for other in run:
+                if other.id != top.id:
+                    by_id[other.id]["burst_of"] = top.id
     return {"items": items, "total": total, "offset": offset,
             "limit": limit, "mode": "smart" if smart else "text"}
 
