@@ -129,7 +129,8 @@ def test_amounts_dates_synonyms_and_scan_text(db):
 def test_trash_and_secrets_never_match(db):
     u = _user(db)
     _seed(db, u.id)
-    assert _titles(_search(u, "old pan copy"), "documents") == []
+    # The live "PAN card" may come back by meaning; the binned copy never does.
+    assert "Old PAN copy" not in _titles(_search(u, "old pan copy"), "documents")
     assert _titles(_search(u, "secret"), "vault") == []
     assert _titles(_search(u, "netbanking"), "vault") == ["Netbanking"]
 
@@ -374,3 +375,24 @@ def test_a_search_by_meaning_finds_a_record_named_differently(db):
     db.commit()
     assert _titles(_search(u, "vehicle cover"), "notes") == ["Car insurance renewal"]
     assert _titles(_search(u, "house lease"), "notes") == ["Flat rent agreement"]
+
+
+def test_meaning_finds_records_that_share_no_word(db):
+    """'mortgage' and 'heart doctor' share no word with what they mean."""
+    import pytest
+    from app import meaning
+    if not meaning.available():
+        pytest.skip("meaning model not installed")
+    u = _user(db)
+    now = ist.now()
+    for t in ("SBI home loan EMI schedule", "Doctor appointment cardiology",
+              "Netflix subscription", "Passport"):
+        db.add(Document(user_id=u.id, title=t, is_trashed=0, created_at=now,
+                        updated_at=now))
+    db.commit()
+    assert _titles(_search(u, "mortgage"), "documents")[:1] == ["SBI home loan EMI schedule"]
+    assert _titles(_search(u, "heart doctor"), "documents")[:1] == ["Doctor appointment cardiology"]
+    # Words still lead: an exact word beats anything found by meaning.
+    assert _titles(_search(u, "passport"), "documents")[:1] == ["Passport"]
+    # And nothing unrelated is dragged in.
+    assert _titles(_search(u, "pizza recipe"), "documents") == []

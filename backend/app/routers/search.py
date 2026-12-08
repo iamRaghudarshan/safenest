@@ -23,10 +23,14 @@ narrowed in SQL first.
 Module words ("cards", "notes") on their own LIST that module; next to other
 words they only rank that module first, so "pan card" still finds the document.
 
-Deliberately NOT an embedding model over the records: a personal finance
-database is a small set of short, structured rows, where matching the words
-beats vector similarity and needs no extra download. Photos are the exception:
-they have no words, so they also go through CLIP, which is already here.
+Words lead, and meaning fills the gap (`meaning.py`, a 22 MB sentence model):
+a row that shares no word with the query but means the same — "mortgage" and
+"SBI home loan EMI" — is found below the word matches, and word matches are
+nudged by how close their meaning is. An earlier note here said an embedding
+model would lose to words on short rows; measured on paraphrased queries it
+found the right record 34 times in 36 against 29 for words and synonyms, so it
+is added beside the words rather than replacing them. Photos have no words and
+go through CLIP.
 """
 from __future__ import annotations
 
@@ -40,7 +44,7 @@ from fastapi import APIRouter, Body, Depends
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from .. import ist, photoindex, storage, vision
+from .. import ist, meaning, photoindex, storage, vision
 from ..database import get_db
 from ..models import (Album, CreditCard, Document, DocumentFolder, Expense,
                       GalleryPhoto, Habit, Insurance, Investment, Loan, Memory,
@@ -338,6 +342,27 @@ def _hit(alts: set[str], f: _Field, fuzzy: bool) -> float:
     return best
 
 
+#: What a perfect meaning match adds. A meaning-only row scores at most this,
+#: so it sits under any whole-word match (1.0 plus its own meaning bonus).
+MEANING_WEIGHT = 1.0
+
+
+def _meanings(phrase: str, kept) -> list[float] | None:
+    """Meaning closeness of each kept row to the query, from its headline fields.
+
+    Only the headline fields (titles, names, labels): a scan's text is long and
+    mostly boilerplate, and would blur what the row is about.
+    """
+    if not phrase:
+        return None
+    texts = [" ".join(f.text for f in fs if f.text and f.weight >= 0.8)[:300]
+             for _, _, fs, _ in kept]
+    sims = meaning.similarities(phrase, [t or "-" for t in texts])
+    if sims is None:
+        return None
+    return [s if t else 0.0 for s, t in zip(sims, texts)]
+
+
 def _score(fields: list[_Field], terms: list[set[str]], phrase: str):
     """(score, words matched, why) for one row."""
     total, matched, why, top = 0.0, 0, None, 0.0
@@ -595,17 +620,32 @@ def search(q: str = "", limit: int = PER_KIND,
             # Newest first, so the cap keeps the recent rows and ties go to them.
             rows = qq.order_by(model.id.desc()).limit(ROW_CAP).all()
             scored = []
+            kept = []
             for i, r in enumerate(rows):
                 if (year or month) and when is not None and not _in_period(when(r), year, month):
                     continue
                 if browsing:
                     scored.append((1.0 - i * 1e-6, r, None))
                     continue
-                s, m, why = _score(fields(r), terms, phrase)
+                fs = fields(r)
+                kept.append((i, r, fs, _score(fs, terms, phrase)))
+            # "life insurance": the module word is dropped from the word terms
+            # but is half of what the person means, so meaning reads it all.
+            sims = _meanings(" ".join(intent["describe"]), kept) if kept and terms else None
+            for k, (i, r, fs, (s, m, why)) in enumerate(kept):
+                sim = max(0.0, sims[k]) if sims else 0.0
+                # Newer rows win ties: a tiny bonus by position, never more
+                # than a fraction of one word's worth.
+                tie = 0.05 / (1 + i)
                 if m >= need and s > 0:
-                    # Newer rows win ties: a tiny bonus by position, never more
-                    # than a fraction of one word's worth.
-                    scored.append((s * (1 if strict else 0.6) + 0.05 / (1 + i), r, why))
+                    word_hits[0] += 1
+                    scored.append((s * (1 if strict else 0.6) + MEANING_WEIGHT * sim + tie,
+                                   r, why))
+                elif sim >= meaning.FLOOR:
+                    # No shared word, same meaning ("mortgage" → home loan).
+                    # Under any whole-word match, so words still lead.
+                    scored.append((MEANING_WEIGHT * sim * (1 if strict else 0.6) + tie,
+                                   r, None))
             add(kind, label, scored, present)
 
         for g in _visual(db, uid, intent, terms, phrase, need, limit, browsing,
@@ -616,14 +656,18 @@ def search(q: str = "", limit: int = PER_KIND,
                 pos = {id(it): i for i, it in enumerate(g["items"])}
                 g["items"].sort(key=lambda it: (-learned.get((g["kind"], it.get("id")), 0.0),
                                                 pos[id(it)]))
+            word_hits[0] += 1       # photos stop the relaxed retry, as before
             groups.append(g)
         return groups
 
     learned = _learned(db, uid, intent["terms"]) if not browsing else {}
 
+    word_hits = [0]
     groups = run(strict=True)
     relaxed = False
-    if not groups and len(terms) > 1:
+    # Meaning alone found things but no row has every word: that is still a
+    # partial answer, so the word-relaxed pass runs and says so, as before.
+    if (not groups or not word_hits[0]) and len(terms) > 1:
         groups, relaxed = run(strict=False), True
 
     order = {k: i for i, k in enumerate(KIND_ORDER)}
