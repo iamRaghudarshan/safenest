@@ -260,3 +260,29 @@ def test_keyboard_noise_is_recognised_by_the_real_tokeniser(monkeypatch):
         assert photoindex.query_quality(word) == "rare", word
     for word in ("qwertyuiop", "mnbvcx", "xkcd blorf", "fjdkslah", "plm okn"):
         assert photoindex.query_quality(word) == "junk", word
+
+
+def test_a_description_is_split_into_the_things_it_asks_for():
+    assert photoindex.parts("beach") == ["beach"]
+    assert photoindex.parts("red car") == ["red car"]
+    assert photoindex.parts("people at a temple") == ["people", "temple"]
+    assert photoindex.parts("wedding jewellery") == ["wedding", "jewellery"]
+    assert photoindex.parts("child in a red shirt at the beach") == ["child", "red shirt", "beach"]
+    assert photoindex.parts("group of people eating ice cream") == ["group of people", "ice cream", "eating"]
+
+
+def test_several_things_rank_by_the_one_shown_least(db, _fake_model):
+    vecs = _vectors(300)
+    ids = _store(db, vecs)
+    a, b = vecs[10], vecs[20]
+    both = (a + b) / np.linalg.norm(a + b)
+    pair = _store(db, both[None, :], first_id=5000)[0]
+    _fake_model["temple"] = a
+    _fake_model["people"] = b
+    _fake_model["people at a temple"] = both
+    got = [p for p, _ in photoindex.search(db, UID, "people at a temple", limit=5, floor=-1.0)]
+    # The photo with BOTH leads, ahead of one that is only a temple.
+    assert got[0] == pair
+    assert got.index(pair) < (got.index(ids[10]) if ids[10] in got else 99)
+    m = photoindex.margins(db, UID, "people at a temple", [pair, ids[10], ids[30]])
+    assert set(m) == {pair, ids[10], ids[30]} and m[pair] > m[ids[10]]

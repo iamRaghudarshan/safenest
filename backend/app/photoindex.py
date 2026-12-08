@@ -509,6 +509,80 @@ def threshold(query: str) -> float | None:
     return RARE_MARGIN if quality == "rare" else MATCH_MARGIN
 
 
+# ── descriptions with several things in them ────────────────────────────────
+#
+# CLIP reads "people at a temple" as one blurred idea, and a photo strong on
+# one half wins over one that has both. Scoring each part on its own and
+# keeping the WEAKEST is a soft AND: a photo ranks by the part it shows least.
+# Measured on a real 25k-photo library, 8 Dec 2026 (share of the top 30
+# carrying both labels): "people at a temple" 0.30 → 0.57, "wedding
+# jewellery" 0.63 → 0.97, "birthday cake" 0.90 → 0.97; none got worse.
+# A little of the whole phrase is kept (PHRASE_SHARE) so a compound the
+# split tears apart ("ice cream") is not lost entirely.
+
+#: Words that join parts and describe nothing.
+_JOIN = {"a", "an", "the", "at", "in", "on", "with", "and", "near", "by", "of",
+         "for", "from", "to", "my", "our", "his", "her", "their", "some", "while",
+         "under", "inside", "outside", "beside", "next", "having", "wearing"}
+#: Words that describe the next word rather than standing alone.
+_DESCRIBES = {"red", "blue", "green", "yellow", "black", "white", "pink", "orange",
+              "purple", "brown", "grey", "gray", "golden", "silver", "big", "small",
+              "little", "old", "new", "young", "cute", "happy", "dark", "bright",
+              "tall", "long", "short"}
+#: Parts that are one thing although they are several words.
+_WHOLE = ("group of people", "birthday party", "swimming pool", "ice cream",
+          "christmas tree", "sea shore", "living room", "south indian")
+PHRASE_SHARE = 0.25
+MAX_PARTS = 4
+
+
+def parts(query: str) -> list[str]:
+    """The separate things a description asks for. One part means "treat it
+    whole", which is what every one-idea query ("beach", "red car") gets."""
+    q = " ".join((query or "").lower().split())
+    keep: list[str] = []
+    for w in _WHOLE:
+        if w in q:
+            keep.append(w)
+            q = q.replace(w, " ")
+    words = [w for w in q.split() if w not in _JOIN]
+    out, pending = [], []
+    for k, w in enumerate(words):
+        if w in _DESCRIBES and k + 1 < len(words):
+            pending.append(w)
+            continue
+        out.append(" ".join(pending + [w]))
+        pending = []
+    out += pending
+    out = keep + out
+    return out[:MAX_PARTS] if len(out) > 1 else [" ".join((query or "").lower().split())]
+
+
+def _composite(idx, db, query: str, pieces: list[str], ids=None, limit: int = 300):
+    """{photo id: combined margin} for a several-part description, over
+    `ids` when given, else over the best candidates of each part."""
+    qf = _embed(query)
+    qs = [(p, _embed(p)) for p in pieces if threshold(p) is not None]
+    qs = [(p, v) for p, v in qs if v is not None]
+    if qf is None or len(qs) < 2:
+        return None
+    if ids is None:
+        cand: set[int] = set()
+        for _, v in qs:
+            cand |= {pid for pid, _ in idx.margins_all(db, v, None, max(limit, 400))}
+        cand |= {pid for pid, _ in idx.margins_all(db, qf, None, max(limit, 400))}
+        ids = sorted(cand)
+    full = idx.margins_for(db, qf, ids)
+    each = [idx.margins_for(db, v, ids) for _, v in qs]
+    out = {}
+    for pid in ids:
+        if pid not in full:
+            continue
+        weakest = min(m.get(pid, -1.0) for m in each)
+        out[pid] = PHRASE_SHARE * full[pid] + (1 - PHRASE_SHARE) * weakest
+    return out
+
+
 def search(db, uid: int, query: str, limit: int = 300, within=None,
            floor: float | None = None) -> list[tuple[int, float]]:
     """Photos that look like `query`: [(photo id, margin)], best first.
@@ -534,7 +608,14 @@ def search(db, uid: int, query: str, limit: int = 300, within=None,
     idx = _index(db, uid)
     if idx is None:
         return []
+    pieces = parts(query)
     with idx.lock:
+        if len(pieces) > 1:
+            ids = None if inside is None else [int(i) for i in inside]
+            mixed = _composite(idx, db, query, pieces, ids=ids, limit=limit)
+            if mixed is not None:
+                ranked = sorted(mixed.items(), key=lambda kv: -kv[1])[:limit]
+                return [(pid, round(m, 4)) for pid, m in ranked if m >= line]
         ranked = idx.margins_all(db, q, inside, limit)
     return [(pid, round(m, 4)) for pid, m in ranked if m >= line]
 
@@ -551,7 +632,12 @@ def margins(db, uid: int, query: str, ids) -> dict[int, float]:
     idx = _index(db, uid)
     if idx is None:
         return {}
+    pieces = parts(query)
     with idx.lock:
+        if len(pieces) > 1:
+            mixed = _composite(idx, db, query, pieces, ids=[int(i) for i in ids])
+            if mixed is not None:
+                return mixed
         return idx.margins_for(db, q, ids)
 
 

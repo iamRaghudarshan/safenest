@@ -363,3 +363,14 @@ def test_what_was_opened_ranks_higher_next_time(db):
     assert _titles(_search(u, "electricity bill"), "notes")[0] == older.title
     # A shared word still helps, and an unrelated search is untouched.
     assert _titles(_search(u, "electricity"), "notes")[0] == older.title
+
+
+def test_a_search_by_meaning_finds_a_record_named_differently(db):
+    u = _user(db)
+    now = ist.now()
+    for title in ("Car insurance renewal", "Flat rent agreement", "Grocery list"):
+        db.add(Note(user_id=u.id, title=title, body="", kind="note", labels="[]",
+                    pinned=0, archived=0, is_trashed=0, created_at=now, updated_at=now))
+    db.commit()
+    assert _titles(_search(u, "vehicle cover"), "notes") == ["Car insurance renewal"]
+    assert _titles(_search(u, "house lease"), "notes") == ["Flat rent agreement"]

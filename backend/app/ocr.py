@@ -102,6 +102,57 @@ def _prepare(pil) -> np.ndarray | None:
         return None
 
 
+#: A first reading that SAW text but kept fewer than this many confident
+#: characters, or whose lines averaged under WEAK_SCORE, is read again from an
+#: enhanced copy — the blurry receipt, the faint print, the handwritten note,
+#: the small screenshot. A photo with no text at all is not read twice, so the
+#: extra cost lands only on the pictures that need it.
+WEAK_CHARS = 40
+WEAK_SCORE = 0.80
+#: Small images are enlarged to this before the second reading: the recogniser
+#: needs letters a dozen pixels tall, and a 640px phone screenshot has fewer.
+ENLARGE_TO = 1600
+
+
+def _run(engine, frame) -> tuple[list[str], list[float]]:
+    try:
+        with _lock:
+            result = engine(frame)
+    except Exception as exc:
+        print(f"[ocr] failed on an image: {exc}")
+        return [], []
+    texts = [str(t).strip() for t in (getattr(result, "txts", None) or [])]
+    scores = list(getattr(result, "scores", None) or [])
+    scores = [float(scores[i]) if i < len(scores) else 1.0 for i in range(len(texts))]
+    return texts, scores
+
+
+def _kept(texts, scores) -> list[str]:
+    return [t for t, s in zip(texts, scores) if t and s >= MIN_SCORE]
+
+
+def _enhanced(pil):
+    """Grey, contrast stretched, enlarged when small, sharpened: what makes
+    faint or soft lettering readable to the recogniser."""
+    from PIL import ImageFilter, ImageOps
+    g = ImageOps.autocontrast(pil.convert("L"), cutoff=1)
+    w, h = g.size
+    if max(w, h) < ENLARGE_TO:
+        k = ENLARGE_TO / max(w, h)
+        g = g.resize((max(1, int(w * k)), max(1, int(h * k))))
+    g = g.filter(ImageFilter.UnsharpMask(radius=2, percent=160, threshold=2))
+    return g.convert("RGB")
+
+
+def weak(texts, scores) -> bool:
+    """Saw text, but read little of it, or read it unsurely."""
+    if not texts:
+        return False
+    kept = _kept(texts, scores)
+    mean = sum(scores) / len(scores) if scores else 1.0
+    return sum(len(t) for t in kept) < WEAK_CHARS or mean < WEAK_SCORE
+
+
 def read_image(pil) -> str:
     """All the text in one image, in reading order. Empty string if none."""
     engine = _get()
@@ -110,20 +161,19 @@ def read_image(pil) -> str:
     frame = _prepare(pil)
     if frame is None:
         return ""
-    try:
-        with _lock:
-            result = engine(frame)
-    except Exception as exc:
-        print(f"[ocr] failed on an image: {exc}")
-        return ""
-
-    texts = getattr(result, "txts", None) or []
-    scores = getattr(result, "scores", None) or []
-    lines = []
-    for i, text in enumerate(texts):
-        score = scores[i] if i < len(scores) else 1.0
-        if text and float(score) >= MIN_SCORE:
-            lines.append(str(text).strip())
+    texts, scores = _run(engine, frame)
+    lines = _kept(texts, scores)
+    if weak(texts, scores):
+        try:
+            again = _prepare(_enhanced(pil))
+        except Exception:  # noqa: BLE001 — the first reading still stands
+            again = None
+        if again is not None:
+            t2, s2 = _run(engine, again)
+            better = _kept(t2, s2)
+            # Whichever reading kept more confident text.
+            if sum(len(t) for t in better) > sum(len(t) for t in lines):
+                lines = better
     return "\n".join(l for l in lines if l)
 
 

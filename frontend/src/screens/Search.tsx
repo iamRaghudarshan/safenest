@@ -193,6 +193,10 @@ export default function Search() {
   /** Open the exact thing that was found, not just the screen it lives on. */
   function openItem(kind: string, item: SearchHit) {
     remember(q)
+    // Tell the server what was chosen, so it ranks first for these words next
+    // time. Fire-and-forget: a failure must never stand between a tap and the item.
+    api('/api/search/opened', { method: 'POST', body: { q, kind, id: item.id } })
+      .catch(() => { /* learning is a bonus */ })
     if (kind === 'photos') {
       // A server from before photo rows carried the full picture: open Photos.
       if ((item as unknown as Photo).url) setPhoto(item as unknown as Photo); else go('gallery')

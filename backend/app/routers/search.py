@@ -143,6 +143,36 @@ SYNONYMS = [
     {"receipt", "receipts", "invoice", "invoices", "bill", "bills"},
     {"tax", "itr", "gst"},
     {"favourite", "favourites", "favorite", "favorites", "starred"},
+    # Words that MEAN the same thing in a household's papers, so a search by
+    # meaning finds a record named differently: "vehicle cover" → the policy
+    # called "Car insurance". Curated rather than learned: measured on 8 Dec
+    # 2026, the CLIP text model ranked the right related word in its top three
+    # only 7 times in 15 ("cover" → "insurance" came 25th), which is noise.
+    {"insurance", "insured", "policy", "policies", "cover", "coverage", "premium",
+     "mediclaim", "lic", "insurer", "assurance"},
+    {"mediclaim", "health"},
+    {"car", "auto", "automobile", "motor", "fourwheeler"},
+    {"bike", "motorbike", "motorcycle", "scooty", "twowheeler"},
+    {"vehicle", "car", "bike", "rc"},
+    {"loan", "loans", "emi", "mortgage", "borrowing"},
+    {"house", "home", "flat", "apartment", "property", "villa"},
+    {"rent", "lease", "landlord", "tenancy", "tenant"},
+    {"salary", "wages", "income", "ctc", "stipend", "earnings"},
+    {"school", "college", "education", "course", "university", "admission"},
+    {"certificate", "certificates", "cert", "degree", "diploma", "marksheet"},
+    {"voter", "epic", "election"},
+    {"bank", "passbook", "statement", "savings"},
+    {"investment", "investments", "sip", "stocks", "shares", "equity", "portfolio"},
+    {"gold", "jewellery", "jewelry", "ornament", "ornaments"},
+    {"warranty", "guarantee"},
+    {"electricity", "bescom", "tneb", "msedcl", "tangedco"},
+    {"doctor", "clinic", "prescription", "checkup"},
+    {"travel", "holiday", "vacation", "tour", "hotel", "booking"},
+    {"phone", "cellphone", "smartphone"},
+    {"property", "deed", "khata", "patta"},
+    {"tax", "incometax", "form16", "tds"},
+    {"subscription", "subscriptions", "netflix", "ott", "streaming"},
+    {"marriage", "spouse", "husband", "wife"},
 ]
 _SYN: dict[str, set[str]] = {}
 for _group in SYNONYMS:
