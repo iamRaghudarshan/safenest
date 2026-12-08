@@ -35,7 +35,7 @@ export default function Loans() {
         { label: 'Outstanding', value: money(items.filter((l) => l.status !== 'closed').reduce((a, l) => a + Number(l.outstanding || 0), 0), true) },
         { label: 'EMI a month', value: money(items.filter((l) => l.status !== 'closed').reduce((a, l) => a + Number(l.emi || 0), 0), true) },
         { label: 'Unpaid', value: `${items.filter((l) => l.status !== 'closed' && !l.paid_this_month).length} this month`, tone: items.some((l) => l.status !== 'closed' && !l.paid_this_month) ? 'warn' : 'good' },
-      ]} loading={loading} empty={items.length === 0} onAdd={() => setEdit('new')} error={error} onRetry={reload} onRefresh={refresh}>
+      ]} before={<PayoffOrder version={items} onOpen={(id) => { const l = items.find((x) => x.id === id); if (l) setEdit(l) }} />} loading={loading} empty={items.length === 0} onAdd={() => setEdit('new')} error={error} onRetry={reload} onRefresh={refresh}>
       {items.map((l) => {
         const dl = dueLabel(l.days_until ?? null)
         const pct = l.principal ? Math.max(0, Math.min(100, Math.round((l.principal - l.outstanding) / l.principal * 100))) : 0
@@ -121,6 +121,7 @@ function LoanForm({ initial, onSave, onDelete, onChanged, onClose }: { initial: 
         <Segment value={f.status || 'active'} onChange={(v) => set('status', v)}
           options={[{ value: 'active', label: 'Active' }, { value: 'closed', label: 'Closed' }]} />
       </Field>
+      {initial && initial.status !== 'closed' && <PrepayPlanner loanId={initial.id} />}
       {initial && (
         <>
           <div className="section-title" style={{ marginTop: 8 }}>EMI payment history</div>
@@ -146,5 +147,76 @@ function LoanForm({ initial, onSave, onDelete, onChanged, onClose }: { initial: 
       {initial && <HistoryLink entity="loan" id={initial.id} label={initial.lender} block />}
       {initial && <button className="btn danger block" style={{ marginTop: 10 }} onClick={() => { if (window.confirm('Delete this loan? This cannot be undone.')) onDelete(initial.id) }}>Delete loan</button>}
     </Sheet>
+  )
+}
+
+type Order = { id: number; lender: string; rate: number; outstanding: number; months_left: number | null; saves_per_10k: number | null }
+
+/** Which loan spare money should go to first: highest rate, with what ₹10,000
+ *  on each would save, so the order explains itself. Only shown for 2+ loans. */
+function PayoffOrder({ version, onOpen }: { version: unknown; onOpen: (id: number) => void }) {
+  const [order, setOrder] = useState<Order[]>([])
+  useEffect(() => {
+    let live = true
+    api<{ order: Order[] }>('/api/loans/plan').then((d) => { if (live) setOrder(d.order) }).catch(() => { /* a tip only */ })
+    return () => { live = false }
+  }, [version])
+  if (order.length < 2) return null
+  return (
+    <div className="card plan-card">
+      <div className="plan-h">Pay off first</div>
+      <p className="plan-sub">Spare money saves the most on the highest interest rate.</p>
+      {order.slice(0, 4).map((o, i) => (
+        <button key={o.id} type="button" className="plan-row" onClick={() => onOpen(o.id)}>
+          <span className={`plan-n${i === 0 ? ' first' : ''}`}>{i + 1}</span>
+          <span className="plan-main"><b>{o.lender}</b><small>{o.rate}% · {money(o.outstanding)} left</small></span>
+          {o.saves_per_10k != null && <span className="plan-save">₹10,000 extra saves <b>{money(o.saves_per_10k)}</b></span>}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+type Prepay = { months_before: number; months_after: number; months_saved: number; interest_saved: number } | null
+
+function monthsText(n: number) {
+  const y = Math.floor(n / 12), m = n % 12
+  return [y ? `${y} yr` : '', m ? `${m} mo` : ''].filter(Boolean).join(' ') || '0 mo'
+}
+function closesOn(months: number) {
+  const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + months)
+  return d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })
+}
+
+/** What a one-off prepayment or a bigger EMI would do to this loan. */
+function PrepayPlanner({ loanId }: { loanId: number }) {
+  const [mode, setMode] = useState<'lump' | 'extra'>('lump')
+  const [amount, setAmount] = useState('')
+  const [res, setRes] = useState<Prepay | undefined>(undefined)
+  useEffect(() => {
+    const n = Number(amount)
+    if (!n || n <= 0) { setRes(undefined); return }
+    let live = true
+    const t = window.setTimeout(() => {
+      api<{ loan: { result: Prepay } }>(`/api/loans/plan?id=${loanId}&${mode}=${n}`)
+        .then((d) => { if (live) setRes(d.loan.result) })
+        .catch(() => { if (live) setRes(null) })
+    }, 300)
+    return () => { live = false; window.clearTimeout(t) }
+  }, [amount, mode, loanId])
+  return (
+    <div className="plan-box">
+      <div className="section-title" style={{ marginTop: 0 }}>Prepay planner</div>
+      <Segment value={mode} onChange={setMode}
+        options={[{ value: 'lump', label: 'Pay once now' }, { value: 'extra', label: 'Extra every month' }]} />
+      <div style={{ marginTop: 10 }}><Field label={mode === 'lump' ? 'Amount to prepay' : 'Extra a month'}><Money value={amount} onChange={setAmount} /></Field></div>
+      {res === null && <p className="plan-sub">Add the outstanding amount, EMI and interest rate to see what a prepayment saves.</p>}
+      {res && (
+        <div className="plan-result">
+          <b>{money(res.interest_saved)} interest saved</b>
+          <span>{res.months_saved > 0 ? `${monthsText(res.months_saved)} earlier · closes ${closesOn(res.months_after)}` : `Closes ${closesOn(res.months_after)}`}</span>
+        </div>
+      )}
+    </div>
   )
 }

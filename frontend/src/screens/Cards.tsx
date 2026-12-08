@@ -104,7 +104,7 @@ export default function Cards() {
         { label: 'Total limit', value: money(items.reduce((a, c) => a + Number(c.credit_limit || 0), 0), true) },
         { label: 'Due in 7 days', value: String(items.filter((c) => !c.paid_this_month && c.days_until != null && c.days_until <= 7).length),
           tone: items.some((c) => !c.paid_this_month && c.days_until != null && c.days_until <= 7) ? 'warn' : 'good' },
-      ]} loading={loading} empty={items.length === 0} onAdd={() => setEdit('new')} error={error} onRetry={reload} onRefresh={refresh}>
+      ]} before={<BestCard version={items} />} loading={loading} empty={items.length === 0} onAdd={() => setEdit('new')} error={error} onRetry={reload} onRefresh={refresh}>
       {items.map((c) => (
         <CardFace key={c.id} card={c} onEdit={() => setEdit(c)} onPay={() => pay(c.id)} />
       ))}
@@ -199,5 +199,37 @@ function CardForm({ initial, onSave, onDelete, onChanged, onClose }: {
       {initial && <HistoryLink entity="card" id={initial.id} label={`${initial.bank} ••${initial.last4}`} block />}
       {initial && <button className="btn danger block" style={{ marginTop: 10 }} onClick={() => { if (window.confirm('Delete this card? This cannot be undone.')) onDelete(initial.id) }}>Delete card</button>}
     </Sheet>
+  )
+}
+
+type Best = { id: number; bank: string; last4: string | null; statement: string; due: string; days: number; best_day: string; estimated?: boolean }
+
+/** Which card to buy with today for the longest interest-free wait, and the
+ *  best day to buy on each of the others. Needs a statement day and due day. */
+function BestCard({ version }: { version: unknown }) {
+  const [cards, setCards] = useState<Best[]>([])
+  useEffect(() => {
+    let live = true
+    api<{ cards: Best[] }>('/api/cards/best').then((d) => { if (live) setCards(d.cards) }).catch(() => { /* a tip only */ })
+    return () => { live = false }
+  }, [version])
+  if (cards.length === 0) return null
+  const [top, ...rest] = cards
+  const name = (c: Best) => `${c.bank}${c.last4 ? ` ••${c.last4}` : ''}`
+  return (
+    <div className="card plan-card">
+      <div className="plan-h">Best card today</div>
+      <div className="plan-row static">
+        <span className="plan-n first">✓</span>
+        <span className="plan-main"><b>Use {name(top)} today</b><small>{top.days} days interest-free · bill due {fmtDate(top.due)}</small></span>
+      </div>
+      {rest.slice(0, 3).map((c) => (
+        <div key={c.id} className="plan-row static">
+          <span className="plan-n">{c.days}</span>
+          <span className="plan-main"><b>{name(c)}</b><small>{c.days} days today · best day to buy: {fmtDate(c.best_day)}</small></span>
+        </div>
+      ))}
+      {cards.some((c) => c.estimated) && <p className="plan-sub" style={{ margin: '6px 0 0' }}>Assumes each statement comes about 20 days before its due date.</p>}
+    </div>
   )
 }

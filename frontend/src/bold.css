@@ -1366,6 +1366,59 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
 .exp-row-amt { font-weight: 700; font-size: 14px; color: #0f172a; white-space: nowrap; }
 .exp-row-amt.inc { color: #15803d; }
 
+/* This month against the usual, and repeat payments (spending.py). */
+.exp-insight, .exp-repeat { padding: 12px 14px; }
+.exp-big { font-size: 22px; font-weight: 800; line-height: 1.2; }
+.exp-fc { display: block; font-size: 13px; font-weight: 700; color: #c2410c; margin-top: 2px; }
+.exp-usual { font-size: 12.5px; color: #64748b; margin-top: 2px; }
+.exp-alert { margin-top: 8px; font-size: 12.5px; color: #9a3412; background: #fff7ed; border-radius: 8px; padding: 7px 9px; }
+.exp-h-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.exp-h-row b { font-size: 13.5px; }
+.exp-rep { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid #f1f5f9; }
+.exp-rep:first-of-type { border-top: 0; }
+.exp-up { font-size: 11px; font-weight: 700; color: #b91c1c; background: #fee2e2; border-radius: 99px; padding: 1px 7px; margin-left: 6px; }
+.exp-suggest { display: inline-flex; align-items: center; gap: 6px; margin: 2px 0 10px; padding: 5px 10px; border: 1px dashed color-mix(in srgb, var(--sh, #ea580c) 45%, #fff);
+  border-radius: 99px; background: #fff; font: inherit; font-size: 12.5px; font-weight: 600; color: #9a3412; cursor: pointer; }
+.exp-suggest:hover { background: #fff7ed; }
+
+/* Loans "pay off first", the prepay planner, and Cards "best card today" (money.py). */
+.plan-card { padding: 12px 14px; margin-bottom: 14px; }
+.plan-h { font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #64748b; }
+.plan-sub { margin: 4px 0 8px; font-size: 12.5px; color: #64748b; }
+.plan-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 4px; border: 0; border-top: 1px solid #f1f5f9;
+  background: none; font: inherit; text-align: left; color: inherit; border-radius: 8px; flex-wrap: wrap; }
+.plan-row:first-of-type { border-top: 0; }
+button.plan-row { cursor: pointer; }
+button.plan-row:hover { background: #f8fafc; }
+.plan-n { flex: none; min-width: 26px; height: 26px; padding: 0 4px; border-radius: 8px; display: grid; place-items: center; font-size: 12.5px; font-weight: 800;
+  background: #f1f5f9; color: #475569; }
+.plan-n.first { background: var(--mod, #4338ca); color: #fff; }
+.plan-main { flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; }
+.plan-main b { font-size: 14px; }
+.plan-main small { font-size: 12px; color: #64748b; }
+.plan-save { font-size: 12.5px; color: #475569; }
+.plan-box { padding: 12px; border-radius: 14px; background: #f8fafc; border: 1px solid #eef2f7; margin: 4px 0 14px; }
+.plan-result { margin-top: 2px; padding: 10px 12px; border-radius: 10px; background: #f0fdf4; color: #166534; display: flex; flex-direction: column; gap: 2px; }
+.plan-result b { font-size: 17px; }
+.plan-result span { font-size: 12.5px; }
+
+/* Vault password health (passwords.py). */
+.vh-top { display: flex; align-items: center; gap: 12px; margin: 8px 0 6px; }
+.vh-score { flex: none; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; font-size: 17px; font-weight: 800;
+  color: #b91c1c; background: #fee2e2; }
+.vh-score.mid { color: #b45309; background: #fef3c7; }
+.vh-score.ok { color: #15803d; background: #dcfce7; }
+.vh-tag { flex: none; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; color: #92400e; background: #fef3c7; }
+.vh-tag.bad { color: #b91c1c; background: #fee2e2; }
+.vh-change { font-size: 12.5px; font-weight: 700; color: var(--mod, #334155); }
+
+/* Plain-words dates in To-do and Reminders (whenparse.py). */
+.pw-chips { margin: -4px 0 12px; display: flex; flex-direction: column; gap: 5px; }
+.pw-chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.pw-chip { font-size: 12.5px; font-weight: 700; padding: 4px 10px; border-radius: 99px; background: #ede9fe; color: #5b21b6; }
+.pw-chip.hi { background: #fee2e2; color: #b91c1c; }
+.pw-chips small { font-size: 12px; color: #64748b; }
+
 /* The day popup. */
 .exp-pop-date { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
 .exp-pop-sum { display: flex; gap: 8px; margin-bottom: 12px; }

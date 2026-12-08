@@ -67,3 +67,22 @@ def test_best_card_today():
              {"id": 3, "bank": "No dates", "billing_day": None, "due_date": None}]
     ranked = money.best_card(cards, date(2026, 12, 16))
     assert [c["id"] for c in ranked] == [1, 2]
+
+
+def test_statement_day_is_estimated_twenty_days_before_due():
+    from app.money import statement_day_for
+    assert statement_day_for(25) == 5
+    assert statement_day_for(5) == 15            # previous month
+    assert statement_day_for(19) == 28           # never a day some months lack
+    assert all(1 <= statement_day_for(d) <= 28 for d in range(1, 32))
+
+
+def test_best_card_route_estimates_when_only_the_due_day_is_known():
+    """The card form saves the due day in both columns; the answer must not
+    treat it as the statement day (that gave ~30 days for every card)."""
+    from datetime import date
+    from app.money import best_card, statement_day_for
+    on = date(2026, 12, 8)
+    r = best_card([{"id": 1, "bank": "A", "last4": "1", "billing_day": statement_day_for(25),
+                    "due_date": date(2026, 12, 25)}], on)[0]
+    assert r["statement"] == "2027-01-05" and r["due"] == "2027-01-25" and r["days"] == 48

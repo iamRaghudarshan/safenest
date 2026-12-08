@@ -167,6 +167,7 @@ export default function Expenses() {
 
           {/* Beside it: where the money went, and the latest entries. */}
           <div className="exp-side">
+            {isThisMonth && <Insights version={items} />}
             <div className="card exp-cats">
               <div className="exp-h">Where it went</div>
               {byCat.length === 0 ? <p className="exp-none">Nothing spent in {MONTHS[m - 1]} yet.</p> : (
@@ -205,6 +206,61 @@ export default function Expenses() {
   )
 }
 
+type Outlook = {
+  spent: number; forecast: number; usual: number; months_compared: number
+  unusual: { category: string; so_far: number; usual: number }[]
+}
+type Repeat = { key: string; merchant: string; category: string; every: string; amount: number
+  usual: number; per_month: number; next_due: string; went_up: boolean }
+
+/** This month against the usual months, where it will end, and repeat payments.
+ *  Re-asked whenever the month's entries change, so a new entry shows at once. */
+function Insights({ version }: { version: unknown }) {
+  const [data, setData] = useState<{ outlook: Outlook; recurring: Repeat[]; recurring_per_month: number } | null>(null)
+  useEffect(() => {
+    let live = true
+    api<{ outlook: Outlook; recurring: Repeat[]; recurring_per_month: number }>('/api/expenses/insights')
+      .then((d) => { if (live) setData(d) })
+      .catch(() => { /* optional extras: the page works without them */ })
+    return () => { live = false }
+  }, [version])
+  if (!data) return null
+  const o = data.outlook
+  const rec = data.recurring.slice(0, 6)
+  return (
+    <>
+      {o.months_compared > 0 && (
+        <div className="card exp-insight">
+          <div className="exp-h">This month</div>
+          <div className="exp-big tabnum">{money(o.spent)}
+            {o.forecast > o.spent && <span className="exp-fc">≈ {money(o.forecast)} by month end</span>}</div>
+          <div className="exp-usual">Usual: {money(o.usual)} · compared with {o.months_compared} month{o.months_compared === 1 ? '' : 's'}</div>
+          {o.unusual.slice(0, 2).map((c) => (
+            <div key={c.category} className="exp-alert">
+              <b>{c.category} {money(c.so_far)}</b> · {c.usual > 0 ? `${(c.so_far / c.usual).toFixed(1)}× your usual ${money(c.usual)}` : 'more than usual'}
+            </div>
+          ))}
+        </div>
+      )}
+      {rec.length > 0 && (
+        <div className="card exp-repeat">
+          <div className="exp-h exp-h-row"><span>Repeat payments</span><b className="tabnum">{money(data.recurring_per_month)} / month</b></div>
+          {rec.map((r) => (
+            <div key={r.key} className="exp-rep">
+              <span className="exp-cat-ic" style={{ background: `color-mix(in srgb, ${catMeta(r.category).c} 16%, #fff)` }}>{catMeta(r.category).e}</span>
+              <span className="exp-row-main">
+                <b>{r.merchant}{r.went_up && <span className="exp-up">up from {money(r.usual)}</span>}</b>
+                <small>{r.every[0].toUpperCase() + r.every.slice(1)}{r.every !== 'monthly' ? ` · ${money(r.per_month)} a month` : ''} · next {fmtDate(r.next_due)}</small>
+              </span>
+              <span className="exp-row-amt tabnum">{money(r.amount)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+
 /** One day: its entries (edit / delete each) and a form to add or edit one. */
 function DayPopup({ date, items, editId, onClose, onDate, onChanged }: {
   date: string; items: Expense[]; onClose: () => void; onDate: (d: string) => void
@@ -219,9 +275,31 @@ function DayPopup({ date, items, editId, onClose, onDate, onChanged }: {
   const [method, setMethod] = useState('UPI')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  // The category the note most likely belongs to, learnt from past entries.
+  // Pre-selected only until the person picks one themselves.
+  const [suggested, setSuggested] = useState<string | null>(null)
+  const [picked, setPicked] = useState(false)
   const cats = kind === 'income' ? INC_CATS : EXP_CATS
 
-  const reset = () => { setEditing(null); setKind('expense'); setAmount(''); setCategory('Food'); setMethod('UPI'); setNote('') }
+  useEffect(() => {
+    const text = note.trim()
+    if (kind !== 'expense' || editing || text.length < 3) { setSuggested(null); return }
+    let live = true
+    const t = window.setTimeout(() => {
+      api<{ suggestion: { category: string } | null }>(`/api/expenses/suggest?note=${encodeURIComponent(text)}`)
+        .then((r) => {
+          if (!live) return
+          const c = r.suggestion?.category
+          const ok = c && EXP_CATS.includes(c) ? c : null
+          setSuggested(ok)
+          if (ok && !picked) setCategory(ok)
+        })
+        .catch(() => { /* a hint only: typing goes on without it */ })
+    }, 350)
+    return () => { live = false; window.clearTimeout(t) }
+  }, [note, kind, editing, picked])
+
+  const reset = () => { setEditing(null); setKind('expense'); setAmount(''); setCategory('Food'); setMethod('UPI'); setNote(''); setPicked(false); setSuggested(null) }
   const edit = (e: Expense) => {
     setEditing(e); setKind(e.kind === 'income' ? 'income' : 'expense'); setAmount(String(e.amount))
     setCategory(e.category); setMethod(e.method || 'UPI'); setNote(e.note || '')
@@ -291,11 +369,19 @@ function DayPopup({ date, items, editId, onClose, onDate, onChanged }: {
           <div className="exp-catpick">
             {cats.map((c) => (
               <button key={c} type="button" className={`exp-catbtn${category === c ? ' on' : ''}`} style={{ '--cc': catMeta(c).c } as React.CSSProperties}
-                onClick={() => setCategory(c)}><span>{catMeta(c).e}</span>{c}</button>
+                onClick={() => { setCategory(c); setPicked(true) }}><span>{catMeta(c).e}</span>{c}</button>
             ))}
           </div>
         </Field>
         <Field label="Note (optional)"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Lunch with team" /></Field>
+        {suggested && suggested !== category && (
+          <button type="button" className="exp-suggest" onClick={() => { setCategory(suggested); setPicked(true) }}>
+            {catMeta(suggested).e} Looks like {suggested} · use it
+          </button>
+        )}
+        {suggested && suggested === category && !picked && (
+          <div className="exp-usual" style={{ margin: '-4px 0 10px' }}>{catMeta(suggested).e} {suggested} picked from your note. Tap another category to change it.</div>
+        )}
         <button className="btn block" onClick={save} disabled={busy || !amount || Number(amount) <= 0}>
           {busy ? 'Saving…' : editing ? 'Save changes' : `Add ${kind}`}
         </button>

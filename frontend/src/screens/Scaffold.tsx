@@ -67,7 +67,7 @@ function LoadError({ message, onRetry }: { message: string; onRetry?: () => void
 /** A figure shown in a module's banner: "Outstanding ₹12.5L". */
 export type BandStat = { label: string; value: ReactNode; hint?: string; tone?: 'good' | 'warn' }
 
-export function ModuleScreen({ mod, sub, loading, empty, error, onRetry, children, onAdd, onRefresh, headerRight, stats, grid }: {
+export function ModuleScreen({ mod, sub, loading, empty, error, onRetry, children, onAdd, onRefresh, headerRight, stats, grid, before }: {
   mod: ModuleKey; sub?: string; loading?: boolean; empty?: boolean
   error?: string; onRetry?: () => void
   children: ReactNode; onAdd?: () => void; onRefresh?: () => Promise<unknown> | void; headerRight?: ReactNode
@@ -75,6 +75,8 @@ export function ModuleScreen({ mod, sub, loading, empty, error, onRetry, childre
   stats?: BandStat[]
   /** Lay the items out as a grid of cards on a computer (loans, cards, policies). */
   grid?: boolean
+  /** Full-width content above the list, e.g. a tip drawn from the records. */
+  before?: ReactNode
 }) {
   const { back, canBack } = useNav()
   const { can } = useAuth()
@@ -89,6 +91,7 @@ export function ModuleScreen({ mod, sub, loading, empty, error, onRetry, childre
     ? <Skeleton />
     : (
       <>
+        {before}
         <div className={`list${grid ? ' mod-grid' : ''}`}>{children}</div>
         {/* After the list, so a screen's own header content (e.g. the Expenses
             month summary) still sits above the "nothing here yet" message.

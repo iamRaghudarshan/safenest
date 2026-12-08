@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { PlainWordChips, usePlainWords } from '../plainWords'
 import { api } from '../api'
 import { useResource } from '../useResource'
 import { useToast } from '../toast'
@@ -100,21 +101,34 @@ function TodoForm({ edit, onSave, onClose }: { edit?: Todo | null; onSave: (b: P
   const [priority, setPriority] = useState<Todo['priority']>(edit?.priority || 'medium')
   const [due_date, setDue] = useState(edit?.due_date || '')
   const [recurrence, setRec] = useState(edit?.recurrence || 'none')
+  // A new task reads its date and repeat from the words ("car service next
+  // friday"). A field the person set by hand is never overwritten.
+  const parsed = usePlainWords(title, 'todo', !edit)
+  const [touched, setTouched] = useState({ date: false, rec: false, prio: false })
+  useEffect(() => {
+    if (edit) return            // an existing task keeps exactly what it has
+    if (!touched.date) setDue(parsed?.due_date || '')
+    if (!touched.rec) setRec(parsed && parsed.recurrence !== 'yearly' ? parsed.recurrence : 'none')
+    if (!touched.prio) setPriority(parsed?.priority === 'high' ? 'high' : 'medium')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [parsed])
+  const finalTitle = parsed ? parsed.title : title
   return (
     <Sheet title={edit ? 'Edit task' : 'New task'} onClose={onClose}>
-      <Field label="Task"><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Call the accountant" autoFocus /></Field>
+      <Field label="Task"><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={edit ? 'Call the accountant' : 'Call bank tomorrow, or car service next friday'} autoFocus /></Field>
+      {parsed && <PlainWordChips p={parsed} showTime={false} />}
       <Field label="Priority">
-        <Segment value={priority} onChange={setPriority}
+        <Segment value={priority} onChange={(v) => { setPriority(v); setTouched((t) => ({ ...t, prio: true })) }}
           options={[{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }]} />
       </Field>
       <div className="row2">
-        <Field label="Due date (optional)"><DateField value={due_date} onChange={(v) => setDue(v)} /></Field>
+        <Field label="Due date (optional)"><DateField value={due_date} onChange={(v) => { setDue(v); setTouched((t) => ({ ...t, date: true })) }} /></Field>
         {/* The column and its default have always existed; nothing ever sent a
             value, so a task that comes back every week could not be written down.
             No "yearly" here — unlike reminders, this column does not allow it. */}
-        <Field label="Repeat"><select className="select" value={recurrence} onChange={(e) => setRec(e.target.value)}><option value="none">Once</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></Field>
+        <Field label="Repeat"><select className="select" value={recurrence} onChange={(e) => { setRec(e.target.value); setTouched((t) => ({ ...t, rec: true })) }}><option value="none">Once</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></Field>
       </div>
-      <button className="btn block" onClick={() => onSave({ title, priority, due_date, recurrence })} disabled={!title.trim()}>{edit ? 'Save changes' : 'Add task'}</button>
+      <button className="btn block" onClick={() => onSave({ title: finalTitle, priority, due_date, recurrence })} disabled={!finalTitle.trim()}>{edit ? 'Save changes' : 'Add task'}</button>
     </Sheet>
   )
 }

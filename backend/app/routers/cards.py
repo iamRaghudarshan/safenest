@@ -54,9 +54,24 @@ def best(user: User = Depends(guard("cards", "view")), db: Session = Depends(get
     """The card that gives the longest interest-free wait for a purchase
     today, and each card's best day to buy."""
     rows = db.query(CreditCard).filter(CreditCard.user_id == user.id).limit(100).all()
-    return {"cards": money.best_card(
-        [{"id": c.id, "bank": c.bank, "last4": c.last4, "billing_day": c.billing_day,
-          "due_date": c.due_date} for c in rows], ist.today())}
+    cards = []
+    for c in rows:
+        due_day = c.due_date.day if c.due_date else c.billing_day
+        if not due_day:
+            continue
+        stmt, estimated = c.billing_day, False
+        # The card form asks only for the due day and saves it in both
+        # columns, so the statement day is usually unknown. Indian cards are
+        # due about 20 days after the statement; estimate it that way and say so.
+        if not stmt or stmt == due_day:
+            stmt, estimated = money.statement_day_for(due_day), True
+        cards.append({"id": c.id, "bank": c.bank, "last4": c.last4, "billing_day": stmt,
+                      "due_date": c.due_date or date(2000, 1, due_day), "estimated": estimated})
+    ranked = money.best_card(cards, ist.today())
+    est = {c["id"]: c["estimated"] for c in cards}
+    for r in ranked:
+        r["estimated"] = est.get(r["id"], False)
+    return {"cards": ranked}
 
 
 @router.get("")

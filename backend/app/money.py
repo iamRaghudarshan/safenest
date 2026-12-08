@@ -114,6 +114,17 @@ def free_days(billing_day: int, due_day: int, on: date) -> dict:
             "days": (due - on).days, "best_day": best.isoformat()}
 
 
+#: Days from statement to payment due on a typical Indian card (18–22 is usual).
+GRACE_DAYS = 20
+
+
+def statement_day_for(due_day: int) -> int:
+    """The statement day a card due on ``due_day`` most likely has: GRACE_DAYS
+    earlier, wrapping into the previous month (due 5th → statement 16th)."""
+    d = int(due_day) - GRACE_DAYS
+    return d if d >= 1 else d + 30 if d + 30 <= 28 else 28
+
+
 def best_card(cards: list[dict], on: date) -> list[dict]:
     """Cards ranked by interest-free days for a purchase today."""
     out = []

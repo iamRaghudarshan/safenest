@@ -12,6 +12,7 @@ import { MODULES } from '../modules'
 import type { Reminder, ModuleKey } from '../types'
 import { DateField, TimeField } from '../DatePicker'
 import { useOpenTarget } from '../openTarget'
+import { PlainWordChips, usePlainWords } from '../plainWords'
 
 const MOD_OPTS: (ModuleKey | 'general')[] = ['general', 'loans', 'cards', 'insurance', 'investments', 'expenses', 'todo']
 
@@ -114,28 +115,41 @@ function ReminderForm({ edit, onSave, onClose }: { edit?: Reminder | null; onSav
   const [due_date, setDue] = useState(edit?.due_date || '')
   const [due_time, setTime] = useState(edit?.due_time || '')
   const [recurrence, setRec] = useState(edit?.recurrence || 'none')
+  // A new reminder reads its date, time and repeat from the words ("pay rent
+  // every 5th"). A field set by hand is never overwritten.
+  const parsed = usePlainWords(title, 'reminder', !edit)
+  const [touched, setTouched] = useState({ date: false, time: false, rec: false })
+  useEffect(() => {
+    if (edit) return            // an existing reminder keeps exactly what it has
+    if (!touched.date) setDue(parsed?.due_date || '')
+    if (!touched.time) setTime(parsed?.due_time || '')
+    if (!touched.rec) setRec(parsed?.recurrence || 'none')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [parsed])
+  const finalTitle = parsed ? parsed.title : title
 
   return (
     <Sheet title={edit ? 'Edit reminder' : 'New reminder'} onClose={onClose}>
-      <Field label="Title"><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Pay electricity bill" autoFocus /></Field>
+      <Field label="Title"><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={edit ? 'Pay electricity bill' : 'Type it the way you would say it: pay rent every 5th'} autoFocus /></Field>
+      {parsed && <PlainWordChips p={parsed} />}
       <div className="row2">
         <Field label="Module"><select className="select" value={module_ref} onChange={(e) => setMod(e.target.value)}>{MOD_OPTS.map((m) => <option key={m} value={m}>{m === 'general' ? 'General' : MODULES[m as ModuleKey]?.label || m}</option>)}</select></Field>
         {/* Daily and weekly have been valid in the column since the beginning and
             were simply never offered, so a reminder to take something every
             morning could not be expressed. */}
-        <Field label="Repeat"><select className="select" value={recurrence} onChange={(e) => setRec(e.target.value)}><option value="none">Once</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></Field>
+        <Field label="Repeat"><select className="select" value={recurrence} onChange={(e) => { setRec(e.target.value); setTouched((t) => ({ ...t, rec: true })) }}><option value="none">Once</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></Field>
       </div>
       <div className="row2">
-        <Field label="Due date"><DateField value={due_date} onChange={(v) => setDue(v)} /></Field>
+        <Field label="Due date"><DateField value={due_date} onChange={(v) => { setDue(v); setTouched((t) => ({ ...t, date: true })) }} /></Field>
         {/* Optional on purpose. A reminder with no time arrives with the daily
             summary, which is how every reminder worked until now — filling this
             in is what asks to be told at a particular hour instead. */}
-        <Field label="Time (optional)"><TimeField value={due_time} onChange={(v) => setTime(v)} placeholder="Any time that day" /></Field>
+        <Field label="Time (optional)"><TimeField value={due_time} onChange={(v) => { setTime(v); setTouched((t) => ({ ...t, time: true })) }} placeholder="Any time that day" /></Field>
       </div>
       {due_time && !due_date && <div className="hint" style={{ color: 'var(--warn)' }}>Pick a date too — an hour on its own has no day to fall on.</div>}
       <button className="btn block"
-        onClick={() => onSave({ title, module_ref: module_ref === 'general' ? null : module_ref, due_date, due_time, recurrence })}
-        disabled={!title.trim() || (!!due_time && !due_date)}>{edit ? 'Save changes' : 'Set reminder'}</button>
+        onClick={() => onSave({ title: finalTitle, module_ref: module_ref === 'general' ? null : module_ref, due_date, due_time, recurrence })}
+        disabled={!finalTitle.trim() || (!!due_time && !due_date)}>{edit ? 'Save changes' : 'Set reminder'}</button>
     </Sheet>
   )
 }

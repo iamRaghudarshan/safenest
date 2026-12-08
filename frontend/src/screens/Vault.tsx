@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, errorMessage } from '../api'
 import { useResource } from '../useResource'
 import { useToast } from '../toast'
@@ -21,6 +21,9 @@ export default function Vault() {
   const [edit, setEdit] = useState<VaultItem | null | 'new'>(null)
   useOpenTarget('vault', items, loading, setEdit)
   const [revealed, setRevealed] = useState<Record<number, string>>({})
+  // Bumped after a save or delete: the health check is rate limited, so it is
+  // asked on open and after changes, not on every refresh.
+  const [checked, setChecked] = useState(0)
 
   async function reveal(id: number) {
     if (revealed[id]) { setRevealed((r) => { const n = { ...r }; delete n[id]; return n }); return }
@@ -42,11 +45,11 @@ export default function Vault() {
     try {
       if (edit === 'new') { await create(body); toast('Saved to vault') }
       else if (edit) { await update(edit.id, body); toast('Updated') }
-      setEdit(null)
+      setEdit(null); setChecked((n) => n + 1)
     } catch (e) { toast(errorMessage(e, 'Could not save')) }
   }
   async function del(id: number) {
-    try { await remove(id); toast('Deleted'); setEdit(null) }
+    try { await remove(id); toast('Deleted'); setEdit(null); setChecked((n) => n + 1) }
     catch (e) { toast(errorMessage(e, 'Could not delete')) }
   }
 
@@ -55,7 +58,8 @@ export default function Vault() {
       stats={[
         { label: 'Items', value: String(items.length) },
         { label: 'With password', value: String(items.filter((v) => v.has_password).length) },
-      ]} loading={loading} empty={items.length === 0} onAdd={() => setEdit('new')} error={error} onRetry={reload} onRefresh={refresh}>
+      ]} before={items.some((v) => v.has_password) ? <PasswordHealth version={checked} onOpen={(id) => { const v = items.find((x) => x.id === id); if (v) setEdit(v) }} /> : null}
+      loading={loading} empty={items.length === 0} onAdd={() => setEdit('new')} error={error} onRetry={reload} onRefresh={refresh}>
       {items.map((v) => {
         const col = colorFor(v.category)
         const letter = (v.title || '?').trim().charAt(0).toUpperCase()
@@ -107,10 +111,76 @@ function VaultForm({ initial, onSave, onDelete, onClose }: {
             value={f.password || ''} onChange={(e) => set('password', e.target.value)} placeholder="••••••••" />
           <button type="button" className="pw-toggle" onClick={() => setShowPw((s) => !s)}>{showPw ? 'Hide' : 'Show'}</button>
         </div>
+        <button type="button" className="linkish" style={{ marginTop: 6 }}
+          onClick={() => { set('password', strongPassword()); setShowPw(true) }}>Make a strong password</button>
       </Field>
       <button className="btn block" onClick={() => onSave(f)} disabled={!f.title}>{initial ? 'Save changes' : 'Save to vault'}</button>
       {initial && <HistoryLink entity="vault" id={initial.id} label={initial.title} block />}
       {initial && <button className="btn danger block" style={{ marginTop: 10 }} onClick={() => { if (window.confirm('Delete this item? This cannot be undone.')) onDelete(initial.id) }}>Delete item</button>}
     </Sheet>
+  )
+}
+
+/** 16 characters from a crypto-random source, skipping look-alikes (0/O, 1/l). */
+function strongPassword(len = 16): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%&*?-_'
+  const out: string[] = []
+  const buf = new Uint32Array(1)
+  while (out.length < len) {
+    crypto.getRandomValues(buf)
+    // Reject the top sliver so every character is equally likely.
+    if (buf[0] >= Math.floor(0x100000000 / chars.length) * chars.length) continue
+    out.push(chars[buf[0] % chars.length])
+  }
+  return out.join('')
+}
+
+type Health = {
+  score: number | null; checked: number; weak: number; reused: number
+  items: { id: number; title: string; score: number; label: string; reasons: string[]; reused_with: number[] }[]
+}
+
+/** Weak and reused passwords. Measured on the server that holds them; only
+ *  names and reasons come back, never a password. */
+function PasswordHealth({ version, onOpen }: { version: number; onOpen: (id: number) => void }) {
+  const [h, setH] = useState<Health | null>(null)
+  const [all, setAll] = useState(false)
+  useEffect(() => {
+    let live = true
+    api<Health>('/api/vault/health').then((d) => { if (live) setH(d) }).catch(() => { /* rate limited or offline: hide */ })
+    return () => { live = false }
+  }, [version])
+  if (!h || !h.checked) return null
+  const names = new Map(h.items.map((i) => [i.id, i.title]))
+  const bad = h.items.filter((i) => i.score < 3 || i.reused_with.length)
+    .sort((a, b) => a.score - b.score || b.reused_with.length - a.reused_with.length)
+  const fine = h.checked - bad.length
+  const shown = all ? bad : bad.slice(0, 5)
+  return (
+    <div className="card plan-card">
+      <div className="plan-h">Password health</div>
+      <div className="vh-top">
+        <span className={`vh-score${(h.score ?? 0) >= 80 ? ' ok' : (h.score ?? 0) >= 50 ? ' mid' : ''}`}>{h.score ?? 0}</span>
+        <span className="plan-main">
+          <b>{fine} of {h.checked} passwords are fine</b>
+          <small>{h.weak} weak · {h.reused} used on more than one site</small>
+        </span>
+      </div>
+      {shown.map((i) => {
+        const tag = i.score <= 1 ? i.label : i.reused_with.length ? 'Reused' : 'Could be stronger'
+        const why = i.reused_with.length
+          ? `Same as ${i.reused_with.map((j) => names.get(j) || 'another item').slice(0, 3).join(', ')}`
+          : i.reasons[0] || ''
+        return (
+          <button key={i.id} type="button" className="plan-row" onClick={() => onOpen(i.id)}>
+            <span className={`vh-tag${i.score <= 1 ? ' bad' : ''}`}>{tag}</span>
+            <span className="plan-main"><b>{i.title}</b>{why && <small>{why}</small>}</span>
+            <span className="vh-change">Change</span>
+          </button>
+        )
+      })}
+      {bad.length > 5 && <button className="linkish" onClick={() => setAll((a) => !a)}>{all ? 'Show fewer' : `Show all ${bad.length}`}</button>}
+      <p className="plan-sub" style={{ margin: '6px 0 0' }}>Checked on your SafeNest server. Nothing is sent anywhere else.</p>
+    </div>
   )
 }
