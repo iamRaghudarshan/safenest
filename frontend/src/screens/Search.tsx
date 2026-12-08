@@ -55,6 +55,8 @@ const TRY = [
 ]
 
 const DEBOUNCE_MS = 250
+/** The deepest "Show more" goes, per kind (the server's own ceiling). */
+const MAX_DEPTH = 200
 const RECENT_KEY = 'search_recent_v1'
 const MAX_RECENT = 10
 
@@ -124,9 +126,34 @@ export default function Search() {
   }, [])
 
   useEffect(() => {
+    setDepth(25); setEnded(new Set())
     const t = window.setTimeout(() => run(q, filter), DEBOUNCE_MS)
     return () => window.clearTimeout(t)
   }, [q, filter, run])
+
+  /** "Show more": the same question with a larger limit. The server returns
+   *  one ranking, longer, so the list only ever grows at its end. */
+  const [depth, setDepth] = useState(25)
+  const [moreBusy, setMoreBusy] = useState(false)
+  /** Kinds a bigger request did not lengthen (an older server caps at 25). */
+  const [ended, setEnded] = useState<Set<string>>(() => new Set())
+  async function showMore(kind: string, had: number) {
+    if (moreBusy || depth >= MAX_DEPTH) return
+    const next = Math.min(MAX_DEPTH, depth * 2)
+    const mine = ++latest.current
+    setMoreBusy(true)
+    try {
+      const out = await api<SearchResults>(`/api/search?q=${encodeURIComponent(q)}&limit=${next}`)
+      if (mine !== latest.current) return
+      const got = out.groups.find((g) => g.kind === kind)?.items.length ?? 0
+      if (got <= had) setEnded((s) => new Set(s).add(kind))
+      setDeep(out); setDepth(next)
+    } catch {
+      if (mine === latest.current) toast('Could not load more — try again')
+    } finally {
+      if (mine === latest.current) setMoreBusy(false)
+    }
+  }
 
   const remember = useCallback((text: string) => {
     const t = text.trim()
@@ -384,6 +411,14 @@ export default function Search() {
                   </button>
                 ))}
               </div>
+            )}
+            {view !== 'all' && g.count > g.items.length && (
+              depth >= MAX_DEPTH || ended.has(g.kind)
+                ? <p className="sx-end">Showing the best {g.items.length} of {g.count}</p>
+                : <button className="sx-more" disabled={moreBusy}
+                    onClick={() => showMore(g.kind, g.items.length)}>
+                    {moreBusy ? 'Loading…' : `Show more ${g.label.toLowerCase()}`}
+                  </button>
             )}
           </section>
         )

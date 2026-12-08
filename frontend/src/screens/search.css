@@ -119,3 +119,11 @@
 /* A setting that search jumped to. */
 .sx-flash { animation: sx-flash 2.2s ease-out; border-radius: 12px; }
 @keyframes sx-flash { 0%, 40% { box-shadow: 0 0 0 3px #c026d3; background: color-mix(in srgb, #c026d3 12%, transparent); } 100% { box-shadow: 0 0 0 3px transparent; } }
+
+/* "Show more" under a group in a filtered view. */
+.sx-more { width: 100%; min-height: 44px; border: 1px dashed color-mix(in srgb, var(--sx-accent) 45%, var(--line));
+  background: color-mix(in srgb, var(--sx-accent) 6%, var(--card)); color: var(--sx-accent); border-radius: 14px;
+  font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.sx-more:hover:not(:disabled) { background: color-mix(in srgb, var(--sx-accent) 12%, var(--card)); }
+.sx-more:disabled { opacity: .6; cursor: progress; }
+.sx-end { text-align: center; font-size: 13px; color: var(--ink-faint); padding: 4px 0; }
