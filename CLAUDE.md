@@ -1721,10 +1721,31 @@ before believing the Mac half cannot be built.**
 - **Already built, so do not propose these as new:** duplicates and similar
   photos, suggested albums (`albums_auto.py`), memories, people
   merge/split/regroup, upload de-duplication (`/gallery/have`) and chunked
-  resume. Real gaps:
-  - a best-shot cover for bursts (the cover is currently the first photo);
-  - expiry and due dates read from documents, with reminders;
-  - search that learns from what gets opened.
+  resume. Since then, the best-shot burst cover and search that learns from
+  what gets opened have also been built (below). Still a real gap: expiry and
+  due dates read from documents, with reminders.
+- **Records are also matched by meaning** (`app/meaning.py`, commit `950992a`).
+  - A 22 MB sentence model, all-MiniLM-L6-v2 (Apache-2.0), in
+    `backend/models/text/`. That folder is gitignored like the other models;
+    `NOTICE.txt` there has the hashes and the fetch commands.
+  - Without the model, search falls back to words alone.
+  - Word matches still lead. A record that shares no word with the query but
+    means the same ("mortgage" → home loan) is listed below them, if its
+    similarity is at least `FLOOR = 0.35`.
+  - If no record matches every word, the relaxed pass still runs and flags its
+    results as partial.
+  - Measured on 36 reworded queries: the right record was in the top 3 for 34,
+    against 29 for words alone. Twelve unrelated queries matched nothing.
+  - Test: `test_meaning_finds_records_that_share_no_word`.
+- **A stronger photo model was measured and rejected (8 Dec).**
+  - The candidates were CLIP ViT-B/16 and ViT-L/14. Ground truth came from
+    *other* models, the OCR text length and the face detector's counts. The
+    photo labels could not be used, because the current model produced them.
+  - Mean AUC: current B/32 0.730, B/16 0.682, L/14 0.657.
+  - Speed: 36, 127 and 567 ms per photo.
+  - Switching would also mean re-measuring every calibrated threshold:
+    `DOCUMENT_MARGIN`, the label thresholds and the look margins. Do not
+    re-propose it without new numbers.
 
 ### Earlier runs
 
