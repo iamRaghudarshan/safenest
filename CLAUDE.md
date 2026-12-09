@@ -1737,6 +1737,20 @@ before believing the Mac half cannot be built.**
   - Measured on 36 reworded queries: the right record was in the top 3 for 34,
     against 29 for words alone. Twelve unrelated queries matched nothing.
   - Test: `test_meaning_finds_records_that_share_no_word`.
+- **Screens for the smart features shipped on 9 Dec: web, plus phone 1.96.3**
+  (Android build 229, iOS build 228).
+  - Expenses: this month against the usual, repeat payments, and a category
+    suggested from the note.
+  - Loans: the pay-off order and the prepay planner.
+  - Cards: the best card today.
+  - Vault: password health, plus a strong-password button.
+  - To-do and Reminders: dates read from plain words.
+  - The card form stores only the due day, so `/api/cards/best` estimates the
+    statement day as 20 days earlier (`money.statement_day_for`) and flags the
+    result `estimated`.
+  - The APK went to both `releases/` and `mobile/`, verified through the public
+    download and `/api/mobile/latest`.
+  - Not yet tried on a real phone.
 - **A stronger photo model was measured and rejected (8 Dec).**
   - The candidates were CLIP ViT-B/16 and ViT-L/14. Ground truth came from
     *other* models, the OCR text length and the face detector's counts. The
