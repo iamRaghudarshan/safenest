@@ -1,6 +1,6 @@
 {
-  "version": "1.96.4",
-  "build": 233,
-  "notes": "Home is now the first screen: iPhone-style widgets for Photos, Drive, your licence, money due, this computer and storage. Hide any widget with the edit button.",
+  "version": "1.97.0",
+  "build": 237,
+  "notes": "A new look for Home: a greeting card that follows the time of day with your photo, glass cards, a compact tile for each module, and full details for your licence, this computer and storage.",
   "filename": "app-release.apk"
 }
