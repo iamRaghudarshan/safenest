@@ -1,6 +1,6 @@
 {
-  "version": "1.96.3",
-  "build": 229,
-  "notes": "Smarter money and to-dos: this month against your usual, repeat payments, a category suggested as you type, which loan to pay off first and what prepaying saves, the best card to use today, password health in the Vault, and dates read from plain words (\"pay rent every 5th\"). Also: profile photo on the dashboard, and search that learns what you open.",
+  "version": "1.96.4",
+  "build": 233,
+  "notes": "Home is now the first screen: iPhone-style widgets for Photos, Drive, your licence, money due, this computer and storage. Hide any widget with the edit button.",
   "filename": "app-release.apk"
 }
