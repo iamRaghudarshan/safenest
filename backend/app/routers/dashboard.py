@@ -9,7 +9,7 @@ from .. import dialect
 from .. import sheetfile
 from ..database import get_db
 from ..models import (CardPayment, CreditCard, Document, Expense, GalleryPhoto, Habit, HabitLog, Insurance,
-                      Investment, Loan, LoanPayment, Reminder, Todo, User, VaultItem)
+                      Investment, Loan, LoanPayment, Note, Reminder, Todo, User, VaultItem)
 from ..security import get_current_user
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
@@ -85,6 +85,7 @@ def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_
             "habits": count(Habit, Habit.archived == 0),
             "gallery": count(GalleryPhoto, GalleryPhoto.is_trashed == 0),
             "vault": count(VaultItem),
+            "notes": count(Note, Note.is_trashed == 0, Note.archived == 0),
             "documents": count(Document, Document.is_trashed == 0),
             # Spreadsheets are documents; the Sheets tile counts the ones it
             # can open. Same rows, one kind, so it stays in step with Documents.
