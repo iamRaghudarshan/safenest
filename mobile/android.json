@@ -1,6 +1,6 @@
 {
-  "version": "1.97.0",
-  "build": 237,
-  "notes": "A new look for Home: a greeting card that follows the time of day with your photo, glass cards, a compact tile for each module, and full details for your licence, this computer and storage.",
+  "version": "1.97.1",
+  "build": 239,
+  "notes": "Home gets a soft lavender look: light background, frosted white cards with clear dark text.",
   "filename": "app-release.apk"
 }
