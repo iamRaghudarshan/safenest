@@ -3395,3 +3395,17 @@ html.on-auth .auth-bg { opacity: 0.3; }
 .cov-tip small{font-size:12.5px;color:var(--ink-soft);line-height:1.45}
 .cov-ti{width:30px;height:30px;border-radius:9px;flex:none;display:grid;place-items:center;font-weight:800}
 .cov-ti.bad{background:#FDE5EB;color:#C81E4A}.cov-ti.warn{background:#FEF2DC;color:#B45309}.cov-ti.good{background:#E3F5EC;color:#0B7A50}.cov-ti.info{background:#E4ECFF;color:#2563EB}
+/* Next due as bill tickets (design C, 11 Dec 2026) */
+.cov-tickets{display:flex;flex-direction:column;gap:8px}
+.cov-tk{display:flex;border-radius:16px;overflow:hidden;background:var(--card,#fff);border:1px solid var(--line);cursor:pointer;min-height:96px}
+.cov-tk-l{width:84px;flex:none;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:10px 0}
+.cov-tk-l small{font-size:10.5px;opacity:.9;text-transform:uppercase;letter-spacing:.1em}
+.cov-tk-l b{font-size:30px;line-height:1.05}
+.cov-tk-l span{font-size:11px;font-weight:700}
+.cov-tk-r{flex:1;min-width:0;padding:10px 12px 10px 14px;display:flex;flex-direction:column;gap:3px;border-left:2px dashed var(--line)}
+.cov-tk-h{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.cov-tk-h b{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cov-tk-r small{font-size:12px;color:var(--ink-soft)}
+.cov-tk-act{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:auto}
+.cov-tk-am{font-size:18px;font-weight:800;font-variant-numeric:tabular-nums}
+.cov-tk-pay{border:0;border-radius:9px;padding:6px 12px;font-weight:800;font-size:12px;color:#fff;cursor:pointer}

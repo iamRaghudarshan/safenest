@@ -227,7 +227,7 @@ function CardForm({ initial, onSave, onDelete, onChanged, onClose }: {
   )
 }
 
-type OvNext = { id: number; name: string; bank: string; due_fmt: string; days: number; amount: number | null; bill_fmt: string | null }
+type OvNext = { id: number; name: string; bank: string; due: string; due_fmt: string; days: number; amount: number | null; bill_fmt: string | null }
 type OvBest = { id: number; name: string; bank: string; days: number; pay_by_fmt: string; best_day: string; best_day_fmt: string; best_days: number; estimated: boolean }
 type OvMark = { id: number; bank: string; kind: 'bill' | 'due'; day: number; paid: boolean }
 type Ov = {
@@ -277,22 +277,27 @@ function Overview({ version, onPay, onOpen }: { version: unknown; onPay: (id: nu
       {first && (
         <>
           <div className="cov-h">Next due</div>
-          <div className="card cov-box">
-            {d.next.slice(0, 2).map((n, i) => {
+          {/* Design C: each bill a ticket, the due date big on its bank's colour. */}
+          <div className="cov-tickets">
+            {d.next.slice(0, 3).map((n) => {
               const [label, tone] = dayPill(n.days)
+              const due = new Date(n.due + 'T00:00:00')
               return (
-                <div key={n.id}>
-                  <div className={`cov-next${i ? ' sep' : ''}`} onClick={() => onOpen(n.id)}>
-                    <span className="cov-logo" style={{ background: gradientFor(n.bank || '') }}>{(n.bank || 'Card').split(' ')[0].slice(0, 5)}</span>
-                    <span className="cov-t"><b>{n.name}</b><small>Due {n.due_fmt}{n.bill_fmt ? ` · bill was ${n.bill_fmt}` : ''}</small></span>
-                    <span className="cov-amt"><b>{n.amount ? inr(n.amount) : '—'}</b><span className={`pill ${tone}`}>{label}</span></span>
+                <div key={n.id} className="cov-tk" onClick={() => onOpen(n.id)}>
+                  <div className="cov-tk-l" style={{ background: gradientFor(n.bank || '') }}>
+                    <small>{due.toLocaleString('en-IN', { month: 'short' })}</small>
+                    <b>{due.getDate()}</b>
+                    <span>{due.toLocaleString('en-IN', { weekday: 'short' })}</span>
                   </div>
-                  {i === 0 && (
-                    <div className="cov-acts">
-                      <button className="btn" onClick={() => onPay(n.id)}>Mark as paid</button>
-                      <button className="btn ghost" onClick={() => onOpen(n.id)}>Open card</button>
+                  <div className="cov-tk-r">
+                    <div className="cov-tk-h"><b>{n.name}</b><span className={`pill ${tone}`}>{label}</span></div>
+                    <small>{n.bill_fmt ? `Bill was ${n.bill_fmt}` : `Due ${n.due_fmt}`}</small>
+                    <div className="cov-tk-act">
+                      {n.amount ? <span className="cov-tk-am">{inr(n.amount)}</span> : <small>Amount not added</small>}
+                      <button className="cov-tk-pay" style={{ background: bankColour(n.bank || '') }}
+                        onClick={(e) => { e.stopPropagation(); onPay(n.id) }}>Mark paid</button>
                     </div>
-                  )}
+                  </div>
                 </div>
               )
             })}
