@@ -217,8 +217,8 @@ export interface Loan {
 
 export interface Card {
   id: number; bank: string; last4: string; credit_limit: number
-  billing_day: number; due_date: string | null
-  due_day: number; next_due: string; next_due_fmt: string; days_until: number
+  billing_day: number; due_date: string | null; statement_amount?: number | null
+  due_day: number; bill_day?: number | null; next_due: string; next_due_fmt: string; days_until: number
   period?: string; paid_this_month?: boolean; paid_date?: string | null; last_paid?: string | null
 }
 

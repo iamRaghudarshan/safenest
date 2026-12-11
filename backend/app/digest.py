@@ -9,7 +9,7 @@ from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
-from . import ist
+from . import ist, money
 from .models import (CardPayment, CreditCard, Document, Insurance, Loan, LoanPayment,
                      NotificationPref, Reminder, Todo)
 
@@ -67,7 +67,7 @@ def build(db: Session, user_id: int, pref: NotificationPref | None = None) -> di
         for c in db.query(CreditCard).filter(CreditCard.user_id == user_id):
             if c.id in paid_cards:
                 continue
-            day = int(c.billing_day or (c.due_date.day if c.due_date else 1))
+            day = money.card_days(c.billing_day, c.due_date)[0]
             days = (_due_on(day, today.year, today.month) - today).days
             label = f"{c.bank or 'Card'} bill"
             if c.statement_amount:

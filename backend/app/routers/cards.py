@@ -11,7 +11,9 @@ from ..models import CardPayment, CreditCard, Reminder, User
 from ..security import guard
 
 router = APIRouter(prefix="/api/cards", tags=["cards"])
-FIELDS = ["bank", "last4", "credit_limit", "billing_day", "due_date"]
+# statement_amount was in the table and never accepted here, so a bill amount
+# typed on the phone was dropped. The overview needs it for "still to pay".
+FIELDS = ["bank", "last4", "credit_limit", "billing_day", "due_date", "statement_amount"]
 
 
 def _due_on(day: int, y: int, m: int) -> date:
@@ -23,7 +25,7 @@ def _due_on(day: int, y: int, m: int) -> date:
 def _payment_status(card: CreditCard, db: Session, today: date) -> dict:
     """Paid/unpaid for the CURRENT calendar month; the due shown is this month's
     bill if unpaid, else next month's. Also returns the most-recent paid date."""
-    day = int(card.billing_day or (card.due_date.day if card.due_date else 1))
+    day, bill_day = money.card_days(card.billing_day, card.due_date)
     period = today.strftime("%Y-%m")
     pay = (db.query(CardPayment)
            .filter(CardPayment.card_id == card.id, CardPayment.period == period).first())
@@ -39,6 +41,7 @@ def _payment_status(card: CreditCard, db: Session, today: date) -> dict:
 
     return {
         "due_day": day,
+        "bill_day": bill_day,
         "period": period,
         "paid_this_month": bool(pay),
         "paid_date": pay.paid_date.strftime("%d-%m-%Y") if pay and pay.paid_date else None,
@@ -72,6 +75,23 @@ def best(user: User = Depends(guard("cards", "view")), db: Session = Depends(get
     for r in ranked:
         r["estimated"] = est.get(r["id"], False)
     return {"cards": ranked}
+
+
+@router.get("/overview")
+def overview(user: User = Depends(guard("cards", "view")), db: Session = Depends(get_db)):
+    """What the cards screen leads with: this month's total, the next bills,
+    the month's bill and due days, the card to buy with today, and tips."""
+    today = ist.today()
+    cards = []
+    for c in db.query(CreditCard).filter(CreditCard.user_id == user.id).limit(100):
+        st = _payment_status(c, db, today)
+        cards.append({"id": c.id, "bank": c.bank, "last4": c.last4,
+                      "limit": float(c.credit_limit) if c.credit_limit else None,
+                      "amount": float(c.statement_amount) if c.statement_amount else None,
+                      "bill_day": st["bill_day"], "due_day": st["due_day"],
+                      "paid": st["paid_this_month"], "days_until": st["days_until"],
+                      "next_due": date.fromisoformat(st["next_due"])})
+    return money.card_overview(cards, today)
 
 
 @router.get("")

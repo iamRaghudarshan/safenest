@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from .. import ist
+from .. import ist, money
 from .. import dialect
 from ..database import get_db
 from ..models import (CardPayment, CreditCard, Expense, GalleryPhoto, Insurance,
@@ -84,7 +84,7 @@ def briefing(user: User = Depends(get_current_user), db: Session = Depends(get_d
     for c in db.query(CreditCard).filter(CreditCard.user_id == uid):
         if c.id in paid_card_ids:
             continue
-        day = int(c.billing_day or (c.due_date.day if c.due_date else 1))
+        day = money.card_days(c.billing_day, c.due_date)[0]
         due = _due_on(day, today.year, today.month)
         bills.append({"type": "card", "id": c.id, "name": f"{c.bank or 'Card'} bill",
                       "sub": (c.last4 or ""), "amount": float(c.statement_amount) if c.statement_amount else None,

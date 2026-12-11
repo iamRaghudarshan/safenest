@@ -60,8 +60,15 @@ function CardFace({ card, compact, onEdit, onPay }: {
           <div className="cc-label">{paid ? 'Next due' : 'Payment due'}</div>
           <div className="cc-val">{card.due_day ? (card.next_due_fmt || `${ordinal(card.due_day)} monthly`) : '—'}</div>
         </div>
+        {card.bill_day ? (
+          <div>
+            <div className="cc-label">Bill date</div>
+            <div className="cc-val">{ordinal(card.bill_day)} monthly</div>
+          </div>
+        ) : null}
         <div style={{ textAlign: 'right' }}>
-          {card.credit_limit ? <><div className="cc-label">Limit</div><div className="cc-val">{money(card.credit_limit, true)}</div></> : null}
+          {card.statement_amount ? <><div className="cc-label">This bill</div><div className="cc-val">{money(card.statement_amount)}</div></>
+            : card.credit_limit ? <><div className="cc-label">Limit</div><div className="cc-val">{money(card.credit_limit, true)}</div></> : null}
         </div>
       </div>
       {dl && <span className={`pill ${dl.tone} cc-pill`}>{dl.text}</span>}
@@ -104,7 +111,7 @@ export default function Cards() {
         { label: 'Total limit', value: money(items.reduce((a, c) => a + Number(c.credit_limit || 0), 0), true) },
         { label: 'Due in 7 days', value: String(items.filter((c) => !c.paid_this_month && c.days_until != null && c.days_until <= 7).length),
           tone: items.some((c) => !c.paid_this_month && c.days_until != null && c.days_until <= 7) ? 'warn' : 'good' },
-      ]} before={<BestCard version={items} />} loading={loading} empty={items.length === 0} onAdd={() => setEdit('new')} error={error} onRetry={reload} onRefresh={refresh}>
+      ]} before={<Overview version={items} onPay={pay} onOpen={(id) => { const c = items.find((x) => x.id === id); if (c) setEdit(c) }} />} loading={loading} empty={items.length === 0} onAdd={() => setEdit('new')} error={error} onRetry={reload} onRefresh={refresh}>
       {items.map((c) => (
         <CardFace key={c.id} card={c} onEdit={() => setEdit(c)} onPay={() => pay(c.id)} />
       ))}
@@ -120,7 +127,12 @@ function CardForm({ initial, onSave, onDelete, onChanged, onClose }: {
   const [bank, setBank] = useState(initial?.bank || '')
   const [last4, setLast4] = useState(initial?.last4 || '')
   const [limit, setLimit] = useState<string>(initial?.credit_limit != null ? String(initial.credit_limit) : '')
+  // Two different days: the statement (bill) is made on one, and must be
+  // paid by the other, about twenty days later. This form used to ask for
+  // one day and save it as both, so reminders chased the bill day.
   const [day, setDay] = useState<number | undefined>(initial?.due_day || initial?.billing_day || undefined)
+  const [billDay, setBillDay] = useState<number | undefined>(initial?.bill_day || undefined)
+  const [billAmt, setBillAmt] = useState<string>(initial?.statement_amount ? String(initial.statement_amount) : '')
   const [history, setHistory] = useState<CardPayment[] | null>(null)
 
   const loadHistory = () => {
@@ -137,7 +149,7 @@ function CardForm({ initial, onSave, onDelete, onChanged, onClose }: {
   const valid = bank.trim() && day
   function submit() {
     if (!day) return
-    onSave({ bank: bank.trim(), last4, credit_limit: Number(limit) || undefined, billing_day: day, due_date: nextDueISO(day) })
+    onSave({ bank: bank.trim(), last4, credit_limit: Number(limit) || undefined, billing_day: billDay, due_date: nextDueISO(day), statement_amount: Number(billAmt) || undefined })
   }
 
   return (
@@ -159,6 +171,14 @@ function CardForm({ initial, onSave, onDelete, onChanged, onClose }: {
         <Field label="Credit limit"><Money value={limit} onChange={setLimit} /></Field>
       </div>
 
+      <Field label={billDay ? `Bill date — ${ordinal(billDay)} of every month` : 'Bill date (statement day, on your statement)'}>
+        <div className="dayscroll">
+          {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+            <button key={d} type="button" className={billDay === d ? 'on' : ''} onClick={() => setBillDay(d)}>{d}</button>
+          ))}
+        </div>
+      </Field>
+
       <Field label={day ? `Payment due — ${ordinal(day)} of every month` : 'Payment due day'}>
         <div className="dayscroll">
           {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
@@ -166,6 +186,11 @@ function CardForm({ initial, onSave, onDelete, onChanged, onClose }: {
           ))}
         </div>
       </Field>
+      {billDay && day && billDay === day && (
+        <p className="form-hint warn">The bill date and the due date are usually about 20 days apart. Check your statement.</p>
+      )}
+
+      <Field label="This month's bill (optional)"><Money value={billAmt} onChange={setBillAmt} /></Field>
 
       {/* payment history */}
       {initial && (
@@ -192,7 +217,7 @@ function CardForm({ initial, onSave, onDelete, onChanged, onClose }: {
 
       {!valid && (
         <p className="form-hint warn">
-          {!bank.trim() ? 'Enter the bank name' : 'Enter the statement/billing day'}
+          {!bank.trim() ? 'Enter the bank name' : 'Pick the payment due day'}
         </p>
       )}
       <button className="btn block" onClick={submit} disabled={!valid}>{initial ? 'Save changes' : 'Add card'}</button>
@@ -202,34 +227,129 @@ function CardForm({ initial, onSave, onDelete, onChanged, onClose }: {
   )
 }
 
-type Best = { id: number; bank: string; last4: string | null; statement: string; due: string; days: number; best_day: string; estimated?: boolean }
+type OvNext = { id: number; name: string; bank: string; due_fmt: string; days: number; amount: number | null; bill_fmt: string | null }
+type OvBest = { id: number; name: string; bank: string; days: number; pay_by_fmt: string; best_day: string; best_day_fmt: string; best_days: number; estimated: boolean }
+type OvMark = { id: number; bank: string; kind: 'bill' | 'due'; day: number; paid: boolean }
+type Ov = {
+  summary: { to_pay: number; to_pay_unknown: number; paid: number; total: number; total_limit: number; used_pct: number | null; month: string }
+  next: OvNext[]; best: OvBest[]; tips: { tone: string; title: string; body: string }[]
+  month: { days: number; today: number; label: string; marks: OvMark[] }
+}
 
-/** Which card to buy with today for the longest interest-free wait, and the
- *  best day to buy on each of the others. Needs a statement day and due day. */
-function BestCard({ version }: { version: unknown }) {
-  const [cards, setCards] = useState<Best[]>([])
+const dayPill = (d: number): [string, string] =>
+  d < 0 ? [`${-d}d late`, 'danger'] : d === 0 ? ['today', 'danger'] : d === 1 ? ['tomorrow', 'danger']
+    : d <= 3 ? [`in ${d} days`, 'danger'] : d <= 14 ? [`in ${d} days`, 'warn'] : [`in ${d} days`, 'ok']
+const inr = (n: number) => '₹' + Math.round(n).toLocaleString('en-IN')
+/** The bank's colour for dots and bars: the end colour of its card gradient. */
+const bankColour = (bank: string) => (gradientFor(bank).match(/#[0-9a-f]{6}/gi) || ['#A81B62']).pop()!
+
+/** Design v1 (11 Dec 2026): this month, the next bills, the month's bill and
+ *  due days, the card to buy with today, and tips — from /api/cards/overview. */
+function Overview({ version, onPay, onOpen }: { version: unknown; onPay: (id: number) => void; onOpen: (id: number) => void }) {
+  const [d, setD] = useState<Ov | null>(null)
   useEffect(() => {
     let live = true
-    api<{ cards: Best[] }>('/api/cards/best').then((d) => { if (live) setCards(d.cards) }).catch(() => { /* a tip only */ })
+    api<Ov>('/api/cards/overview').then((r) => { if (live) setD(r) }).catch(() => { /* the list still works */ })
     return () => { live = false }
   }, [version])
-  if (cards.length === 0) return null
-  const [top, ...rest] = cards
-  const name = (c: Best) => `${c.bank}${c.last4 ? ` ••${c.last4}` : ''}`
+  if (!d || d.summary.total === 0) return null
+  const s = d.summary
+  const most = Math.max(1, ...d.best.map((b) => b.days))
+  const jump = d.best.find((b) => {
+    const wait = Math.round((new Date(b.best_day).getTime() - new Date(new Date().toDateString()).getTime()) / 864e5)
+    return wait >= 1 && wait <= 3 && b.best_days - b.days >= 10
+  })
+  const first = d.next[0]
   return (
-    <div className="card plan-card">
-      <div className="plan-h">Best card today</div>
-      <div className="plan-row static">
-        <span className="plan-n first">✓</span>
-        <span className="plan-main"><b>Use {name(top)} today</b><small>{top.days} days interest-free · bill due {fmtDate(top.due)}</small></span>
-      </div>
-      {rest.slice(0, 3).map((c) => (
-        <div key={c.id} className="plan-row static">
-          <span className="plan-n">{c.days}</span>
-          <span className="plan-main"><b>{name(c)}</b><small>{c.days} days today · best day to buy: {fmtDate(c.best_day)}</small></span>
+    <div className="cov">
+      <div className="cov-sum">
+        <small>{s.month} · still to pay</small>
+        <div className="cov-big">{s.to_pay > 0 ? inr(s.to_pay) : s.paid === s.total ? 'All paid ✓' : '—'}</div>
+        {s.to_pay_unknown > 0 && <small>+ {s.to_pay_unknown} bill{s.to_pay_unknown === 1 ? '' : 's'} with no amount yet. Add it on the card.</small>}
+        <div className="cov-prog"><i style={{ width: `${(s.paid / s.total) * 100}%` }} /></div>
+        <div className="cov-stats">
+          <div><b>{s.paid} of {s.total}</b><span>bills paid</span></div>
+          <div><b>{s.total_limit ? money(s.total_limit, true) : '—'}</b><span>total limit</span></div>
+          <div><b>{s.used_pct == null ? '—' : `${s.used_pct}%`}</b><span>limit in use</span></div>
         </div>
-      ))}
-      {cards.some((c) => c.estimated) && <p className="plan-sub" style={{ margin: '6px 0 0' }}>Assumes each statement comes about 20 days before its due date.</p>}
+      </div>
+
+      {first && (
+        <>
+          <div className="cov-h">Next due</div>
+          <div className="card cov-box">
+            {d.next.slice(0, 2).map((n, i) => {
+              const [label, tone] = dayPill(n.days)
+              return (
+                <div key={n.id}>
+                  <div className={`cov-next${i ? ' sep' : ''}`} onClick={() => onOpen(n.id)}>
+                    <span className="cov-logo" style={{ background: gradientFor(n.bank || '') }}>{(n.bank || 'Card').split(' ')[0].slice(0, 5)}</span>
+                    <span className="cov-t"><b>{n.name}</b><small>Due {n.due_fmt}{n.bill_fmt ? ` · bill was ${n.bill_fmt}` : ''}</small></span>
+                    <span className="cov-amt"><b>{n.amount ? inr(n.amount) : '—'}</b><span className={`pill ${tone}`}>{label}</span></span>
+                  </div>
+                  {i === 0 && (
+                    <div className="cov-acts">
+                      <button className="btn" onClick={() => onPay(n.id)}>Mark as paid</button>
+                      <button className="btn ghost" onClick={() => onOpen(n.id)}>Open card</button>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </>
+      )}
+
+      <div className="card cov-box">
+        <div className="cov-h in">{d.month.label} at a glance</div>
+        <div className="cov-strip" style={{ gridTemplateColumns: `repeat(${d.month.days}, 1fr)` }}>
+          {Array.from({ length: d.month.days }, (_, i) => i + 1).map((day) => {
+            const bill = d.month.marks.find((m) => m.day === day && m.kind === 'bill')
+            const due = d.month.marks.find((m) => m.day === day && m.kind === 'due')
+            return (
+              <div key={day} className={day === d.month.today ? 'today' : ''} title={[bill && `${bill.bank} bill`, due && `${due.bank} due${due.paid ? ' (paid)' : ''}`].filter(Boolean).join(' · ') || undefined}>
+                {bill && <i className="bill" style={{ borderColor: bankColour(bill.bank || '') }} />}
+                {due && <i className="due" style={{ background: bankColour(due.bank || ''), opacity: due.paid ? 0.35 : 1 }} />}
+              </div>
+            )
+          })}
+        </div>
+        <div className="cov-scale"><span>1</span><span>Today {d.month.today}</span><span>{d.month.days}</span></div>
+        <div className="cov-legend"><span><i className="ring" />Bill date</span><span><i />Due date</span><span><i className="faded" />Paid</span></div>
+      </div>
+
+      {d.best.length > 0 && (
+        <>
+          <div className="cov-h">Buy with which card today</div>
+          <div className="card cov-box">
+            <div className="cov-win">✦ <span><b>Use {d.best[0].bank || 'this card'} today</b>: pay by {d.best[0].pay_by_fmt}, <b>{d.best[0].days} days</b> interest-free.</span></div>
+            {d.best.slice(0, 5).map((b) => (
+              <div key={b.id} className="cov-fd">
+                <span>{b.bank || 'Card'}</span>
+                <span className="tr"><i style={{ width: `${(b.days / most) * 100}%`, background: bankColour(b.bank || '') }} /></span>
+                <b>{b.days} days</b>
+              </div>
+            ))}
+            {jump && <p className="cov-note">{jump.bank} goes up to {jump.best_days} days from {jump.best_day_fmt}. Its bill is made the day before.</p>}
+            {d.best.some((b) => b.estimated) && <p className="cov-note">Cards with no bill date are worked out as if the bill comes 20 days before the due date.</p>}
+          </div>
+        </>
+      )}
+
+      {d.tips.length > 0 && (
+        <>
+          <div className="cov-h">Tips for your cards</div>
+          <div className="card cov-box">
+            {d.tips.map((t, i) => (
+              <div key={i} className="cov-tip">
+                <span className={`cov-ti ${t.tone}`}>{t.tone === 'bad' ? '!' : t.tone === 'warn' ? '%' : t.tone === 'good' ? '✓' : '⏳'}</span>
+                <span><b>{t.title}</b><small>{t.body}</small></span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      <div className="cov-h">Your cards · {s.total}</div>
     </div>
   )
 }

@@ -125,6 +125,23 @@ def statement_day_for(due_day: int) -> int:
     return d if d >= 1 else d + 30 if d + 30 <= 28 else 28
 
 
+def card_days(billing_day, due_date) -> tuple[int, int | None]:
+    """(payment due day, statement/bill day or None) for a card.
+
+    The bill day and the due day are different days — the statement is made
+    on one and must be paid about twenty days later. Reminders, the digest and
+    Home's bills used to read ``billing_day`` FIRST as the due day, so a card
+    billed on the 5th and due on the 25th was chased on the 5th. The due day
+    comes from ``due_date``; ``billing_day`` is only its fallback.
+
+    Older web cards saved one day into both columns; a bill day equal to the
+    due day never happens on a real card, so it is reported as unknown.
+    """
+    due = due_date.day if due_date else (int(billing_day) if billing_day else 1)
+    bill = int(billing_day) if billing_day and int(billing_day) != due else None
+    return due, bill
+
+
 def best_card(cards: list[dict], on: date) -> list[dict]:
     """Cards ranked by interest-free days for a purchase today."""
     out = []
@@ -143,3 +160,140 @@ def best_card(cards: list[dict], on: date) -> list[dict]:
         out.append({"id": c.get("id"), "bank": c.get("bank"), "last4": c.get("last4"), **f})
     out.sort(key=lambda x: -x["days"])
     return out
+
+
+# ── 6. The credit-card overview (cards screen, phone and web) ───────────────
+
+_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+_DAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+
+def _fmt(d: date, weekday: bool = False) -> str:
+    s = f"{d.day} {_MON[d.month - 1]}"
+    return f"{_DAY[d.weekday()]} {s}" if weekday else s
+
+
+def inr(v: float) -> str:
+    """₹48,200 / ₹3,00,000 — Indian digit grouping, no paise."""
+    n = int(round(float(v)))
+    s = str(abs(n))
+    if len(s) > 3:
+        head, tail = s[:-3], s[-3:]
+        parts = []
+        while len(head) > 2:
+            parts.insert(0, head[-2:])
+            head = head[:-2]
+        if head:
+            parts.insert(0, head)
+        s = ",".join(parts + [tail])
+    return ("-" if n < 0 else "") + "₹" + s
+
+
+def _bill_before(due: date, bill_day: int) -> date:
+    """The statement date whose bill is due on ``due``."""
+    b = _on_day(due.year, due.month, bill_day)
+    if b >= due:
+        y, m = (due.year - 1, 12) if due.month == 1 else (due.year, due.month - 1)
+        b = _on_day(y, m, bill_day)
+    return b
+
+
+#: Indian banks ask for about this share of the bill as the minimum due.
+MIN_DUE_SHARE = 0.05
+
+
+def card_overview(cards: list[dict], today: date) -> dict:
+    """Everything the cards screen leads with, from what the person entered.
+
+    Each card: id, bank, last4, limit, amount (this bill, may be None),
+    bill_day (None when unknown), due_day, paid (this month), next_due (date),
+    days_until. Pure — ``today`` is passed in — so every rule has a test.
+    """
+    def name(c):
+        return f"{c.get('bank') or 'Card'}" + (f" ••{c['last4']}" if c.get("last4") else "")
+
+    unpaid = [c for c in cards if not c.get("paid")]
+    with_amount = [c for c in cards if c.get("amount")]
+    total_limit = sum(float(c["limit"]) for c in cards if c.get("limit"))
+    used = sum(float(c["amount"]) for c in with_amount)
+    summary = {
+        "to_pay": round(sum(float(c["amount"]) for c in unpaid if c.get("amount"))),
+        "to_pay_unknown": sum(1 for c in unpaid if not c.get("amount")),
+        "paid": len(cards) - len(unpaid),
+        "total": len(cards),
+        "total_limit": round(total_limit),
+        "used_pct": round(used / total_limit * 100) if total_limit and with_amount else None,
+        "month": _MON[today.month - 1],
+    }
+
+    nxt = []
+    for c in sorted(unpaid, key=lambda c: c["days_until"])[:3]:
+        due = c["next_due"]
+        bill = _bill_before(due, c["bill_day"]) if c.get("bill_day") else None
+        nxt.append({"id": c["id"], "name": name(c), "bank": c.get("bank"),
+                    "due": due.isoformat(), "due_fmt": _fmt(due, True), "days": c["days_until"],
+                    "amount": c.get("amount"),
+                    "bill_fmt": _fmt(bill) if bill else None})
+
+    last = monthrange(today.year, today.month)[1]
+    marks = []
+    for c in cards:
+        marks.append({"id": c["id"], "bank": c.get("bank"), "kind": "due",
+                      "day": min(c["due_day"], last), "paid": bool(c.get("paid"))})
+        if c.get("bill_day"):
+            marks.append({"id": c["id"], "bank": c.get("bank"), "kind": "bill",
+                          "day": min(c["bill_day"], last), "paid": False})
+
+    best = []
+    for c in cards:
+        bd = c.get("bill_day") or statement_day_for(c["due_day"])
+        f = free_days(int(bd), int(c["due_day"]), today)
+        later = free_days(int(bd), int(c["due_day"]), date.fromisoformat(f["best_day"]))
+        best.append({"id": c["id"], "name": name(c), "bank": c.get("bank"), "days": f["days"],
+                     "pay_by": f["due"], "pay_by_fmt": _fmt(date.fromisoformat(f["due"])),
+                     "best_day": f["best_day"], "best_day_fmt": _fmt(date.fromisoformat(f["best_day"])),
+                     "best_days": later["days"], "estimated": not c.get("bill_day")})
+    best.sort(key=lambda b: -b["days"])
+
+    tips: list[dict] = []
+    for c in sorted(unpaid, key=lambda c: c["days_until"]):
+        d = c["days_until"]
+        if d < 0:
+            tips.append({"tone": "bad", "title": f"{name(c)} bill is {-d} day{'s' if d != -1 else ''} late",
+                         "body": "Pay it today. Late fees go up to ₹1,300, and interest is charged on the whole bill."})
+        elif d <= 7:
+            safe = c["next_due"] - timedelta(days=2)
+            when = "today" if safe <= today else f"by {_fmt(safe, True)}"
+            tips.append({"tone": "bad" if d <= 3 else "warn", "title": f"Pay {name(c)} {when}",
+                         "body": f"It is due {_fmt(c['next_due'], True)}. A bank transfer can take a working day to reach the card."})
+    for b in best:
+        c = next(x for x in cards if x["id"] == b["id"])
+        if not c.get("bill_day"):
+            continue
+        wait = (date.fromisoformat(b["best_day"]) - today).days
+        if 1 <= wait <= 3 and b["best_days"] - b["days"] >= 10:
+            tips.append({"tone": "info", "title": f"Wait until {_fmt(date.fromisoformat(b['best_day']), True)} for big {c.get('bank') or 'card'} purchases",
+                         "body": f"Its bill is made the day before. Buy then and you get {b['best_days']} days to pay instead of {b['days']}."})
+    for c in sorted(unpaid, key=lambda c: c["days_until"]):
+        if c.get("amount") and c["days_until"] >= 0:
+            amt = float(c["amount"])
+            tips.append({"tone": "good", "title": f"Pay the full {inr(amt)} on {c.get('bank') or 'this card'}",
+                         "body": f"Paying only the minimum (about {inr(amt * MIN_DUE_SHARE)}) brings interest of about 3.5% a month on the whole bill, and new purchases lose their interest-free days."})
+            break
+    high = [c for c in with_amount if c.get("limit") and float(c["amount"]) / float(c["limit"]) > 0.30]
+    if high:
+        c = max(high, key=lambda c: float(c["amount"]) / float(c["limit"]))
+        pct = round(float(c["amount"]) / float(c["limit"]) * 100)
+        tips.append({"tone": "warn", "title": f"{c.get('bank') or 'A card'} is {pct}% used",
+                     "body": "Try to keep each card under 30% used on its bill date. It helps your credit score."})
+    elif summary["used_pct"] is not None:
+        tips.append({"tone": "good", "title": f"Your cards are {summary['used_pct']}% used",
+                     "body": "Under 30% is good for your credit score. Paying before the bill date keeps it low."})
+    missing = [c for c in cards if not c.get("bill_day")]
+    if missing:
+        tips.append({"tone": "info", "title": f"Add the bill date for {name(missing[0])}",
+                     "body": "It's on your statement as \"Statement date\". It makes the best-card advice exact."})
+
+    return {"summary": summary, "next": nxt,
+            "month": {"days": last, "today": today.day, "label": f"{_MON[today.month - 1]} {today.year}", "marks": marks},
+            "best": best, "tips": tips[:4]}

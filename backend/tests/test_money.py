@@ -86,3 +86,51 @@ def test_best_card_route_estimates_when_only_the_due_day_is_known():
     r = best_card([{"id": 1, "bank": "A", "last4": "1", "billing_day": statement_day_for(25),
                     "due_date": date(2026, 12, 25)}], on)[0]
     assert r["statement"] == "2027-01-05" and r["due"] == "2027-01-25" and r["days"] == 48
+
+
+def test_the_due_day_is_never_read_from_the_bill_day():
+    # Billed on the 5th, due on the 25th: reminders must chase the 25th.
+    assert money.card_days(5, date(2026, 12, 25)) == (25, 5)
+    # Older web cards saved one day in both columns: bill day unknown.
+    assert money.card_days(25, date(2026, 12, 25)) == (25, None)
+    # No due date at all: the only day known stands in for it.
+    assert money.card_days(7, None) == (7, None)
+    assert money.card_days(None, None) == (1, None)
+
+
+def _cards():
+    T = date(2026, 12, 11)
+    return T, [
+        dict(id=1, bank="HDFC", last4="4242", limit=300000, amount=48200, bill_day=3, due_day=23,
+             paid=False, days_until=12, next_due=date(2026, 12, 23)),
+        dict(id=2, bank="ICICI", last4="1107", limit=200000, amount=None, bill_day=18, due_day=6,
+             paid=True, days_until=26, next_due=date(2027, 1, 6)),
+        dict(id=3, bank="SBI", last4="8890", limit=150000, amount=21750, bill_day=25, due_day=14,
+             paid=False, days_until=3, next_due=date(2026, 12, 14)),
+        dict(id=4, bank="Axis", last4="5521", limit=200000, amount=None, bill_day=12, due_day=1,
+             paid=True, days_until=21, next_due=date(2027, 1, 1)),
+    ]
+
+
+def test_overview_totals_next_bills_and_best_card():
+    T, cards = _cards()
+    o = money.card_overview(cards, T)
+    assert o["summary"]["to_pay"] == 69950
+    assert (o["summary"]["paid"], o["summary"]["total"], o["summary"]["used_pct"]) == (2, 4, 8)
+    assert [n["id"] for n in o["next"]] == [3, 1]
+    assert o["next"][0]["bill_fmt"] == "25 Nov"          # the bill BEFORE the due date
+    assert (o["best"][0]["id"], o["best"][0]["days"]) == (1, 43)
+    assert len(o["tips"]) <= 4
+
+
+def test_overview_tips_say_what_to_do_first():
+    T, cards = _cards()
+    titles = [t["title"] for t in money.card_overview(cards, T)["tips"]]
+    assert titles[0].startswith("Pay SBI")               # due in 3 days leads
+    assert any("Wait until Sun 13 Dec" in t for t in titles)  # Axis bills tomorrow
+
+
+def test_indian_money_grouping():
+    assert money.inr(300000) == "₹3,00,000"
+    assert money.inr(48200) == "₹48,200"
+    assert money.inr(999) == "₹999"

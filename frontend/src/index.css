@@ -3344,3 +3344,54 @@ html.on-auth .auth-bg { opacity: 0.3; }
 .se-fail { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
   padding: 24px; text-align: center; color: var(--ink-soft); }
 .se-fail .big { font-size: 46px; color: var(--c-sheets); }
+
+/* ── Credit cards overview (design v1, 11 Dec 2026) ── */
+.cov{display:flex;flex-direction:column;gap:10px;margin-bottom:6px}
+.cov-sum{border-radius:18px;padding:16px;color:#fff;background:linear-gradient(135deg,#A81B62,#6D1A7E);position:relative;overflow:hidden}
+.cov-sum small{opacity:.85;font-size:12px;display:block}
+.cov-big{font-size:28px;font-weight:800;margin:2px 0 6px;font-variant-numeric:tabular-nums}
+.cov-prog{height:6px;border-radius:99px;background:rgba(255,255,255,.22);overflow:hidden;margin:6px 0 12px}
+.cov-prog i{display:block;height:100%;background:#fff;border-radius:99px}
+.cov-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.cov-stats div{background:rgba(255,255,255,.14);border-radius:12px;padding:8px 10px}
+.cov-stats b{display:block;font-size:14px}
+.cov-stats span{font-size:11px;opacity:.85}
+.cov-h{font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-soft);margin:8px 2px -2px}
+.cov-h.in{margin:0 0 8px}
+.cov-box{padding:13px}
+.cov-next{display:flex;gap:10px;align-items:center;cursor:pointer}
+.cov-next.sep{border-top:1px solid var(--line);padding-top:11px;margin-top:11px}
+.cov-logo{width:44px;height:29px;border-radius:6px;flex:none;display:grid;place-items:center;color:#fff;font-size:9.5px;font-weight:800}
+.cov-t{flex:1;min-width:0}
+.cov-t b{display:block;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cov-t small{font-size:12px;color:var(--ink-soft)}
+.cov-amt{text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.cov-amt b{font-size:15px;font-variant-numeric:tabular-nums}
+.cov-acts{display:flex;gap:8px;margin-top:10px}
+.cov-acts .btn:first-child{flex:1}
+.cov-strip{display:grid;gap:1px}
+.cov-strip div{height:32px;border-radius:3px;background:var(--line);position:relative}
+.cov-strip div.today{background:var(--ink)}
+.cov-strip i{position:absolute;left:50%;transform:translateX(-50%);width:7px;height:7px;border-radius:50%}
+.cov-strip i.bill{top:4px;border:2px solid;box-sizing:border-box}
+.cov-strip i.due{bottom:4px}
+.cov-scale{display:flex;justify-content:space-between;font-size:10.5px;color:var(--ink-soft);margin-top:4px}
+.cov-legend{display:flex;gap:14px;font-size:11px;color:var(--ink-soft);margin-top:6px;flex-wrap:wrap}
+.cov-legend span{display:inline-flex;align-items:center;gap:5px}
+.cov-legend i{width:8px;height:8px;border-radius:50%;background:currentColor;display:inline-block}
+.cov-legend i.ring{background:none;border:2px solid currentColor;box-sizing:border-box}
+.cov-legend i.faded{opacity:.35}
+.cov-win{display:flex;gap:10px;align-items:center;background:#E3F5EC;color:#1C1424;border-radius:12px;padding:10px 11px;margin-bottom:6px;font-size:13px}
+.cov-win b{color:#0B7A50}
+.cov-fd{display:grid;grid-template-columns:72px 1fr 56px;gap:8px;align-items:center;margin:7px 0;font-size:12.5px}
+.cov-fd span:first-child{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cov-fd .tr{height:10px;border-radius:99px;background:var(--line);overflow:hidden}
+.cov-fd .tr i{display:block;height:100%;border-radius:99px}
+.cov-fd b{text-align:right}
+.cov-note{font-size:12px;color:var(--ink-soft);margin:6px 0 0}
+.cov-tip{display:flex;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.cov-tip:first-child{border-top:0;padding-top:0}
+.cov-tip b{display:block;font-size:13.5px}
+.cov-tip small{font-size:12.5px;color:var(--ink-soft);line-height:1.45}
+.cov-ti{width:30px;height:30px;border-radius:9px;flex:none;display:grid;place-items:center;font-weight:800}
+.cov-ti.bad{background:#FDE5EB;color:#C81E4A}.cov-ti.warn{background:#FEF2DC;color:#B45309}.cov-ti.good{background:#E3F5EC;color:#0B7A50}.cov-ti.info{background:#E4ECFF;color:#2563EB}
