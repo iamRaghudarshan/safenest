@@ -155,6 +155,9 @@ def addresses(request: Request, user: User = Depends(get_current_user),
         "public": public,
         "server_id": server_id(),
         "lan_key": lan_key_b64(),
+        # Display only: lets the phone say which Wi-Fi to join when a direct
+        # connection fails. Trusted for nothing.
+        "wifi": lanaccess.wifi_name(),
     }
 
 

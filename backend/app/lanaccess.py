@@ -232,6 +232,52 @@ def lan_address() -> str:
         s.close()
 
 
+_wifi_cache: tuple[float, str] = (0.0, "")
+
+
+def parse_wifi_name(netsh_out: str) -> str:
+    """The SSID from `netsh wlan show interfaces`, or "".
+
+    Matches the "SSID" line only, never "BSSID", and only for an interface
+    that is connected. Pure, so it has a test.
+    """
+    connected = False
+    for raw in (netsh_out or "").splitlines():
+        key, sep, val = raw.partition(":")
+        if not sep:
+            continue
+        k, v = key.strip().lower(), val.strip()
+        if k == "state":
+            connected = v.lower() == "connected"
+        elif k == "ssid" and connected and v:
+            return v
+    return ""
+
+
+def wifi_name() -> str:
+    """The Wi-Fi network this computer is on, or "" (cable, none, not Windows).
+
+    Shown by the phone when a direct connection fails ("join PTSPL_WAP 2"), so
+    the person compares two names instead of guessing. Cached five minutes:
+    the phone asks for addresses often and netsh is slow.
+    """
+    global _wifi_cache
+    if not _WINDOWS:
+        return ""
+    import time
+    at, name = _wifi_cache
+    if time.time() - at < 300:
+        return name
+    try:
+        r = subprocess.run(["netsh", "wlan", "show", "interfaces"],
+                           capture_output=True, text=True, timeout=8, **_no_window())
+        name = parse_wifi_name(r.stdout or "")
+    except Exception:
+        name = ""
+    _wifi_cache = (time.time(), name)
+    return name
+
+
 def lan_url(port: int | None = None) -> str:
     ip = lan_address()
     if not ip:

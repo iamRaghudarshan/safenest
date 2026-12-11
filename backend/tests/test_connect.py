@@ -71,6 +71,25 @@ def test_addresses_returns_lan_public_id_and_key(db, monkeypatch):
     assert len(connect.lan_key()) == 32
 
 
+def test_addresses_name_the_computers_wifi(db, monkeypatch):
+    u = _user(db)
+    monkeypatch.setattr(lanaccess, "wifi_name", lambda: "Home Net")
+    r = _client(client=("127.0.0.1", 1)).get(
+        "/api/connect/addresses", headers={"Authorization": f"Bearer {create_token(u)}"})
+    assert r.status_code == 200, r.text
+    assert r.json()["wifi"] == "Home Net"
+
+
+def test_wifi_name_reads_ssid_not_bssid_and_only_when_connected():
+    out = ("    Name                   : Wi-Fi\n"
+           "    State                  : connected\n"
+           "    SSID                   : Home Net\n"
+           "    BSSID                  : aa:bb:cc:dd:ee:ff\n")
+    assert lanaccess.parse_wifi_name(out) == "Home Net"
+    assert lanaccess.parse_wifi_name(out.replace(": connected", ": disconnected")) == ""
+    assert lanaccess.parse_wifi_name("") == ""
+
+
 def test_addresses_never_offers_plain_http_as_public(db, monkeypatch):
     u = _user(db)
     monkeypatch.setattr(connect.weburl, "public_url", lambda _db: "http://app.example.com")
