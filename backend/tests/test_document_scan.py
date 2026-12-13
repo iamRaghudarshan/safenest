@@ -90,13 +90,24 @@ def test_every_scanned_page_is_a4_whatever_size_it_was_cropped_to(db):
     assert r.json()["item"]["pages"] == 3
 
 
-def test_a_landscape_page_is_a4_turned_sideways(db):
+def test_a_landscape_page_is_the_same_portrait_a4_sheet(db):
+    # One page size per file: a landscape scan is laid across the portrait
+    # sheet, never given a sideways sheet of its own.
     u = _user(db)
     r = _client(u).post("/api/documents/scan", data={"title": "Card"},
-                        files=_pages([(1200, 1700), (1700, 1000)]))
+                        files=_pages([(1200, 1700), (1700, 1000), (3000, 900), (500, 2600)]))
     assert r.status_code == 200, r.text
     boxes = _media_boxes(_stored_pdf(db, r.json()["item"]))
-    assert _is_a4(boxes[0]) and _is_a4(boxes[1], landscape=True), boxes
+    assert len(boxes) == 4 and len(set(boxes)) == 1, boxes
+    assert _is_a4(boxes[0]), boxes
+
+
+def test_landscape_content_is_laid_across_the_sheet_not_rotated():
+    sheet = documents_router.a4_page(Image.new("RGB", (1700, 1000), (0, 0, 0)))
+    assert sheet.size == documents_router._A4_PX
+    # Full width, white above and below.
+    assert sheet.getpixel((3, sheet.height // 2)) == (0, 0, 0)
+    assert sheet.getpixel((sheet.width // 2, 5)) == (255, 255, 255)
 
 
 def test_a4_page_keeps_the_shape_and_centres_it_on_white():
@@ -146,3 +157,137 @@ def test_a_plain_upload_can_go_straight_into_a_folder(db):
                         files={"file": ("photo.jpg", _jpeg(600, 800), "image/jpeg")})
     assert r.status_code == 200, r.text
     assert r.json()["item"]["folder_id"] == f.id
+
+
+# --- auto clean-up --------------------------------------------------------
+
+def _photographed_page():
+    """White paper, black text, a yellow lamp, a dim corner and a hand shadow."""
+    import numpy as np
+    from PIL import ImageDraw, ImageFilter
+    w, h = 1240, 1754
+    img = Image.new("RGB", (w, h), (255, 255, 255))
+    d = ImageDraw.Draw(img)
+    for i in range(30):
+        d.rectangle((90, 220 + i * 48, 1100, 236 + i * 48), fill=(25, 25, 25))   # lines of "text"
+    d.ellipse((900, 1450, 1120, 1650), outline=(30, 60, 200), width=10)          # blue stamp
+    clean = np.asarray(img)
+    arr = clean.astype(np.float32)
+    yy, xx = np.mgrid[0:h, 0:w]
+    light = 0.95 - 0.45 * np.clip((xx / w * 0.7 + yy / h * 0.6) - 0.4, 0, 1)
+    shadow = np.where((xx > 700) & (yy < 700), 0.65, 1.0)
+    tint = np.array([1.0, 0.93, 0.75])
+    photo = np.clip(arr * light[..., None] * shadow[..., None] * tint, 0, 255).astype(np.uint8)
+    return clean, Image.fromarray(photo).filter(ImageFilter.GaussianBlur(1.1))
+
+
+def test_cleanup_makes_the_paper_evenly_white_and_neutral():
+    import numpy as np
+    clean, photo = _photographed_page()
+    out = np.asarray(documents_router.enhance_page(photo)).astype(int)
+    before = np.asarray(photo).astype(int)
+    paper = clean.min(axis=2) > 250
+    assert before[paper].mean() < 190                     # dim and shadowed
+    assert out[paper].mean() > 245                        # white
+    assert np.percentile(out[paper].mean(axis=1), 10) > 225   # evenly: even the darkest corner
+    cast = (out[paper][:, 2] - out[paper][:, 0]).mean()
+    assert abs(cast) < 6                                  # yellow lamp gone
+
+
+def test_cleanup_makes_text_black_and_keeps_coloured_ink():
+    import numpy as np
+    clean, photo = _photographed_page()
+    out = np.asarray(documents_router.enhance_page(photo)).astype(int)
+    before = np.asarray(photo).astype(int)
+    ink = clean.max(axis=2) < 60
+    assert out[ink].mean() < before[ink].mean() and out[ink].mean() < 20   # near-black
+    stamp = (clean[..., 2] > 150) & (clean[..., 0] < 60)
+    r, g, b = out[stamp].mean(axis=0)
+    assert b > r + 25                                     # still blue, not grey
+
+
+def test_cleanup_never_costs_the_page(monkeypatch):
+    # A blank page has no ink: stays white, does not turn to noise.
+    import numpy as np
+    blank = Image.new("RGB", (800, 1100), (236, 232, 220))
+    out = np.asarray(documents_router.enhance_page(blank)).astype(int)
+    assert out.mean() > 245 and out.std() < 4
+    # Anything going wrong inside returns the page as it was.
+    import cv2
+    monkeypatch.setattr(cv2, "cvtColor", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x")))
+    src = Image.new("RGB", (50, 60), (10, 20, 30))
+    assert documents_router.enhance_page(src).getpixel((0, 0)) == (10, 20, 30)
+
+
+def test_scan_cleans_up_only_when_asked(db):
+    import numpy as np
+    u = _user(db)
+    _, photo = _photographed_page()
+    buf = io.BytesIO()
+    photo.save(buf, format="JPEG", quality=90)
+    files = [("files", ("p.jpg", buf.getvalue(), "image/jpeg"))]
+    c = _client(u)
+    plain = c.post("/api/documents/scan", data={"title": "a"}, files=files).json()["item"]
+    clean = c.post("/api/documents/scan", data={"title": "b", "enhance": "1"}, files=files).json()["item"]
+    # The thumbnail is the first page: brighter paper when cleaned up.
+    def thumb_mean(item):
+        d = db.get(Document, item["id"])
+        p = storage.media_path(storage.DOCUMENTS, d.user_id, storage.THUMB, f"{d.filename}.jpg")
+        return np.asarray(Image.open(p).convert("L")).mean()
+    assert thumb_mean(clean) > thumb_mean(plain) + 20
+
+
+def test_an_image_upload_can_be_cleaned_up_too(db):
+    u = _user(db)
+    _, photo = _photographed_page()
+    buf = io.BytesIO()
+    photo.save(buf, format="PNG")
+    r = _client(u).post("/api/documents", data={"title": "Page", "enhance": "1"},
+                        files={"file": ("page.png", buf.getvalue(), "image/png")})
+    assert r.status_code == 200, r.text
+    item = r.json()["item"]
+    d = db.get(Document, item["id"])
+    assert d.ext == "jpg" and d.mime == "image/jpeg"
+    with open(storage.media_path(storage.DOCUMENTS, d.user_id, storage.ORIGINAL, d.filename), "rb") as fh:
+        assert fh.read(3) == bytes([0xFF, 0xD8, 0xFF])   # really a JPEG now
+
+
+def _id_card():
+    from PIL import ImageDraw
+    card = Image.new("RGB", (1700, 1070), (170, 205, 235))
+    d = ImageDraw.Draw(card)
+    d.rectangle((0, 0, 1700, 180), fill=(20, 70, 150))          # blue band
+    d.rectangle((80, 260, 480, 760), fill=(150, 110, 90))       # face photo
+    for i in range(6):
+        d.rectangle((560, 300 + i * 70, 1500, 330 + i * 70), fill=(60, 60, 70))
+    return card
+
+
+def test_a_colourful_card_keeps_its_colours_and_its_photo():
+    # Found on the first real check: a flat-coloured area was divided by
+    # itself and came out WHITE. A card is now recognised and only sharpened.
+    card = _id_card()
+    out = documents_router.enhance_page(card)
+    bg0, bg1 = card.getpixel((1000, 900)), out.getpixel((1000, 900))
+    assert all(abs(a - b) <= 10 for a, b in zip(bg0, bg1)), (bg0, bg1)   # still pale blue
+    p0, p1 = card.getpixel((200, 500)), out.getpixel((200, 500))
+    assert p1[0] > p1[2] + 40 and sum(p1) < sum(p0)                     # photo still brown, not white
+    t0, t1 = card.getpixel((800, 315)), out.getpixel((800, 315))
+    assert sum(t1) < sum(t0) - 60                                        # text darker
+    band = out.getpixel((800, 90))
+    assert band[2] > band[0] + 60                                        # band still blue
+
+
+def test_a_photo_on_a_paper_page_is_kept_not_erased():
+    import numpy as np
+    from PIL import ImageDraw
+    doc = Image.new("RGB", (1240, 1754), "white")
+    d = ImageDraw.Draw(doc)
+    for i in range(20):
+        d.rectangle((90, 700 + i * 48, 1100, 714 + i * 48), fill=(25, 25, 25))
+    yy, xx = np.mgrid[0:360, 0:300]
+    face = np.clip(90 + 60 * np.sin(xx / 40) + 40 * np.cos(yy / 50), 0, 255).astype(np.uint8)
+    doc.paste(Image.fromarray(np.stack([face] * 3, axis=-1)), (90, 200))
+    out = np.asarray(documents_router.enhance_page(doc)).astype(int)[200:560, 90:390]
+    assert out.mean() < 215                       # not washed to white
+    assert out.std() > face.std() * 0.8           # its detail is still there

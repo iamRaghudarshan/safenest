@@ -15,7 +15,7 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
-from PIL import Image
+from PIL import Image, ImageFilter, ImageOps
 from sqlalchemy import func
 from sqlalchemy.orm import Session, defer
 
@@ -850,7 +850,7 @@ def _checked_upload(filename: str | None, raw: bytes | None = None,
 @router.post("")
 def create(file: UploadFile = File(...), title: str = Form(""), category: str = Form("other"),
            doc_number: str = Form(""), issue_date: str = Form(""), expiry_date: str = Form(""),
-           notes: str = Form(""), folder_id: str = Form(""),
+           notes: str = Form(""), folder_id: str = Form(""), enhance: str = Form(""),
            user: User = Depends(guard("documents", "create")), db: Session = Depends(get_db)):
     # A plain `def`, so FastAPI runs it on the threadpool. As `async def` the
     # image check, thumbnailing, disk writes and DB commit all ran ON the event
@@ -862,6 +862,14 @@ def create(file: UploadFile = File(...), title: str = Form(""), category: str = 
             raise HTTPException(400, "Empty file")
 
         ext, mime = _checked_upload(file.filename, path=tmp)
+        if _wants(enhance) and ext in ("jpg", "jpeg", "png", "webp"):
+            # A scanned page saved as an image gets the same clean-up as a
+            # PDF page. Re-encoded as JPEG, so the stored type is what it is.
+            with Image.open(tmp) as src:
+                page = enhance_page(ImageOps.exif_transpose(src))
+            page.save(tmp, format="JPEG", quality=90)
+            size = os.path.getsize(tmp)
+            ext, mime = "jpg", INLINE_MIME.get("jpg", "image/jpeg")
 
         if category not in CATEGORIES:
             category = "other"
@@ -903,12 +911,13 @@ def create(file: UploadFile = File(...), title: str = Form(""), category: str = 
 
 _SCAN_MAX_SIDE = 3508
 
-# Every page of a scanned PDF is A4. It used to be each photo's own size at
-# 150 dpi, and since every scan is cropped to the paper it found, no two pages
-# matched: a three-page agreement came out as three different sheets. Each page
-# now sits on an A4 sheet turned the way the photo is (portrait or landscape),
-# scaled to fill it with its shape kept, centred on white. 200 dpi: sharp text,
-# and the sheet is exactly A4 because the PDF is written at the same dpi.
+# Every page of a scanned PDF is the SAME sheet: A4 portrait, 210 x 297 mm. It
+# used to be each photo's own size at 150 dpi, and since every scan is cropped
+# to the paper it found, no two pages matched. A landscape page (an ID card, a
+# wide receipt) is not given a sideways sheet either -- that is a second page
+# size in the same file -- it is laid across the portrait sheet, as a photocopy
+# would be. Shape kept, centred on white. 200 dpi: sharp text, and the sheet
+# is exactly A4 because the PDF is written at the same dpi.
 _A4_DPI = 200
 _A4_PX = (1654, 2339)      # 210 x 297 mm at 200 dpi
 
@@ -927,8 +936,8 @@ def _folder_field(db: Session, uid: int, raw: str) -> int | None:
 
 
 def a4_page(im: "Image.Image") -> "Image.Image":
-    """One scanned page placed on an A4 sheet (see _A4_PX). Pure."""
-    w, h = _A4_PX if im.height >= im.width else (_A4_PX[1], _A4_PX[0])
+    """One scanned page placed on an A4 portrait sheet (see _A4_PX). Pure."""
+    w, h = _A4_PX
     scale = min(w / im.width, h / im.height)
     size = (max(1, round(im.width * scale)), max(1, round(im.height * scale)))
     fitted = im.convert("RGB").resize(size, Image.LANCZOS)
@@ -937,11 +946,140 @@ def a4_page(im: "Image.Image") -> "Image.Image":
     return sheet
 
 
+def enhance_page(im: "Image.Image") -> "Image.Image":
+    """Clean up a photographed page the way a phone's Notes scanner does.
+
+    1. Lighting is evened out: the paper's own brightness is estimated across
+       the page (a dilate + median blur of the lightness, which erases the
+       text and keeps the paper) and every pixel is divided by it. Shadows
+       from a hand or phone, and the fall-off towards a corner, go; the paper
+       becomes evenly white.
+    2. The paper is made neutral: where the page is now near-white, the colour
+       cast of the lamp (yellow, blue) is removed, so white is white.
+    3. Text is darkened by stretching the darkest 1% to black.
+    4. A light unsharp mask makes edges of letters crisp.
+
+    Works on lightness only (Lab), so stamps, signatures in blue ink and photos
+    keep their colours. Pure; any failure returns the page untouched -- a
+    clean-up must never cost somebody their scan.
+
+    TWO GUARDS, because "divide by the paper" is only right where there IS
+    paper. Anything wider than the ink -- the photo on a passport page, a
+    coloured box -- would otherwise be divided by itself and come out white.
+    (1) A page that is colourful all over (an ID card, a certificate, a
+    photograph) is not flattened at all: it only gets white balance, a gentle
+    contrast stretch and sharpening -- `_enhance_colour_page`. (2) On a paper
+    page, the lighting estimate may never fall far below the paper around it
+    (`_PHOTO_GUARD`), so a photo or dark box inside the page is brightened a
+    little with the paper, not erased.
+    """
+    try:
+        import cv2
+        import numpy as np
+        rgb = np.asarray(im.convert("RGB"))
+        lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)
+        L, A, B = cv2.split(lab)
+        h, w = L.shape
+        # The background is estimated small (long side 1000) -- the same answer
+        # for a fraction of the time -- then scaled back up.
+        f = 1000.0 / max(h, w) if max(h, w) > 1000 else 1.0
+        sw, sh = max(1, int(w * f)), max(1, int(h * f))
+        small = cv2.resize(L, (sw, sh), interpolation=cv2.INTER_AREA)
+        if _colourful(cv2.resize(rgb, (sw, sh), interpolation=cv2.INTER_AREA)):
+            return _enhance_colour_page(rgb, L, A, B)
+        # A closing (dilate then erode) removes the ink, which is thinner
+        # than the kernel, and keeps the edge of a shadow where it is -- a blur
+        # would smear it and leave a line along it after the division.
+        k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (19, 19))
+        bg = cv2.morphologyEx(small, cv2.MORPH_CLOSE, k)
+        bg = cv2.medianBlur(bg, 7)
+        # The paper level over a wide area (~12% of the page). A photo smaller
+        # than that sits well below it; real lighting changes slowly and stays
+        # close to it.
+        big = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (121, 121))
+        env = cv2.GaussianBlur(cv2.dilate(bg, big), (0, 0), 25)
+        bg = np.maximum(bg.astype(np.float32), env.astype(np.float32) * _PHOTO_GUARD)
+        bg = cv2.resize(bg, (w, h), interpolation=cv2.INTER_LINEAR)
+        flat = np.clip(L.astype(np.float32) * 255.0 / np.maximum(bg, 1.0), 0, 255)
+        # Ink to black: the darkest 1% becomes 0. Paper to pure white:
+        # anything within a few levels of it is camera noise, and left grey it
+        # shows as a dirty texture once the page is evened out.
+        lo = float(np.percentile(flat, 1.0))
+        lo = min(lo, 180.0)          # a blank page has no ink to stretch
+        hi = 243.0
+        flat = np.clip((flat - lo) * 255.0 / max(hi - lo, 1.0), 0, 255)
+        # Paper that is now near-white loses its colour cast; ink and colour
+        # keep theirs. A smooth ramp, so there is no visible edge.
+        t = np.clip((flat - 200.0) / 40.0, 0.0, 1.0)
+        A2 = A.astype(np.float32) * (1 - t) + 128.0 * t
+        B2 = B.astype(np.float32) * (1 - t) + 128.0 * t
+        out = cv2.merge([flat.astype(np.uint8), A2.astype(np.uint8), B2.astype(np.uint8)])
+        rgb2 = cv2.cvtColor(out, cv2.COLOR_LAB2RGB)
+        result = Image.fromarray(rgb2)
+        return result.filter(ImageFilter.UnsharpMask(radius=1.4, percent=70, threshold=3))
+    except Exception:
+        return im.convert("RGB")
+
+
+# How far below the surrounding paper the lighting estimate may fall (0..1).
+# Lower lets deeper shadows go fully white; higher protects photos more.
+# Measured on a hand shadow and an inset grey photo: 0.75 left a grey band
+# along the shadow; 0.62 clears the shadow and the photo stays recognisable
+# (more contrast, like a photocopy). Colour photos never reach this path.
+_PHOTO_GUARD = 0.62
+
+
+def _colourful(rgb_small) -> bool:
+    """Is this page colour all over (a card, a certificate, a photo) rather
+    than ink on paper? Pure.
+
+    Measured as the share of the page whose SHADE of colour (r, g, b as
+    fractions of their sum) differs from the page's usual shade. A shade does
+    not change with brightness, so a lamp's yellow cast -- in the light or in
+    a shadow -- is the page's usual shade and does not count; and dark pixels
+    (ink), whose shade is mostly noise, are left out. A first version measured
+    Lab colour instead, and thick black text in yellow light counted as
+    "colourful", so a plain letter kept its shadow.
+    """
+    import numpy as np
+    x = rgb_small.astype(np.float32)
+    s = x.sum(axis=2)
+    lit = s > 150.0                     # not ink, not deep shadow
+    if lit.mean() < 0.2:
+        return False
+    shade = x[lit] / s[lit][:, None]
+    dev = np.abs(shade - np.median(shade, axis=0)).sum(axis=1)
+    # 0.06 is about the difference between white paper and a pale blue card.
+    return float((dev > 0.06).sum()) / float(s.size) > 0.18
+
+
+def _enhance_colour_page(rgb, L, A, B):
+    """The gentle clean-up for a colourful page (a card, a certificate, a
+    photo): darker, crisper text and nothing else. Colours are left exactly
+    as captured -- on a colourful page a lamp's tint and the card's own pale
+    blue look the same, and correcting one turned the other grey in testing.
+    Both phone scanners already white-balance what they hand over."""
+    import cv2
+    import numpy as np
+    Lf = L.astype(np.float32)
+    # Darks only: the darkest ink is pulled to black and the pull fades out
+    # towards the light end, so backgrounds and photos keep their brightness.
+    lo = min(float(np.percentile(Lf, 0.5)), 70.0)
+    L2 = np.clip(Lf - lo * ((255.0 - Lf) / 255.0) ** 2, 0, 255)
+    out = cv2.merge([L2.astype(np.uint8), A, B])
+    result = Image.fromarray(cv2.cvtColor(out, cv2.COLOR_LAB2RGB))
+    return result.filter(ImageFilter.UnsharpMask(radius=1.2, percent=60, threshold=3))
+
+
+def _wants(flag: str) -> bool:
+    return (flag or "").strip().lower() in ("1", "true", "yes", "on")
+
+
 @router.post("/scan")
 def scan(files: list[UploadFile] = File(...), title: str = Form(""),
          category: str = Form("other"), doc_number: str = Form(""),
          issue_date: str = Form(""), expiry_date: str = Form(""), notes: str = Form(""),
-         folder_id: str = Form(""),
+         folder_id: str = Form(""), enhance: str = Form(""),
          user: User = Depends(guard("documents", "create")), db: Session = Depends(get_db)):
     """Assemble captured page images into a single multi-page PDF.
 
@@ -973,8 +1111,12 @@ def scan(files: list[UploadFile] = File(...), title: str = Form(""),
             im.load()
         except Exception:
             raise HTTPException(415, "One of the pages isn't a readable image")
-        im = im.convert("RGB")
+        # A photo from the gallery can carry its rotation as EXIF rather than
+        # in its pixels; without this it lands on the sheet sideways.
+        im = ImageOps.exif_transpose(im).convert("RGB")
         im.thumbnail((_SCAN_MAX_SIDE, _SCAN_MAX_SIDE))
+        if _wants(enhance):
+            im = enhance_page(im)
         pages.append(a4_page(im))
         im.close()
 
