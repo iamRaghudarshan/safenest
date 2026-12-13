@@ -850,11 +850,12 @@ def _checked_upload(filename: str | None, raw: bytes | None = None,
 @router.post("")
 def create(file: UploadFile = File(...), title: str = Form(""), category: str = Form("other"),
            doc_number: str = Form(""), issue_date: str = Form(""), expiry_date: str = Form(""),
-           notes: str = Form(""),
+           notes: str = Form(""), folder_id: str = Form(""),
            user: User = Depends(guard("documents", "create")), db: Session = Depends(get_db)):
     # A plain `def`, so FastAPI runs it on the threadpool. As `async def` the
     # image check, thumbnailing, disk writes and DB commit all ran ON the event
     # loop and froze every other request while a big file was filed.
+    fid = _folder_field(db, user.id, folder_id)
     tmp, size = _spool(file, MAX_BYTES)
     try:
         if not size:
@@ -893,7 +894,7 @@ def create(file: UploadFile = File(...), title: str = Form(""), category: str = 
         issue_date=_parse_date(issue_date), expiry_date=_parse_date(expiry_date),
         notes=notes.strip() or None, filename=stored, orig_name=file.filename,
         mime=mime, ext=ext, size_bytes=size, has_thumb=has_thumb, is_favorite=0,
-        created_at=now, updated_at=now,
+        folder_id=fid, created_at=now, updated_at=now,
     )
     db.add(doc); db.commit(); db.refresh(doc)
     audit(db, user.id, "create", "document", doc.id, {"label": doc.title, "category": category})
@@ -902,11 +903,45 @@ def create(file: UploadFile = File(...), title: str = Form(""), category: str = 
 
 _SCAN_MAX_SIDE = 3508
 
+# Every page of a scanned PDF is A4. It used to be each photo's own size at
+# 150 dpi, and since every scan is cropped to the paper it found, no two pages
+# matched: a three-page agreement came out as three different sheets. Each page
+# now sits on an A4 sheet turned the way the photo is (portrait or landscape),
+# scaled to fill it with its shape kept, centred on white. 200 dpi: sharp text,
+# and the sheet is exactly A4 because the PDF is written at the same dpi.
+_A4_DPI = 200
+_A4_PX = (1654, 2339)      # 210 x 297 mm at 200 dpi
+
+
+def _folder_field(db: Session, uid: int, raw: str) -> int | None:
+    """An optional `folder_id` form field: the caller's own folder, or None."""
+    raw = (raw or "").strip()
+    if not raw or raw in ("0", "null"):
+        return None
+    try:
+        fid = int(raw)
+    except ValueError:
+        raise HTTPException(400, "Bad folder")
+    _own_folder(db, uid, fid)
+    return fid
+
+
+def a4_page(im: "Image.Image") -> "Image.Image":
+    """One scanned page placed on an A4 sheet (see _A4_PX). Pure."""
+    w, h = _A4_PX if im.height >= im.width else (_A4_PX[1], _A4_PX[0])
+    scale = min(w / im.width, h / im.height)
+    size = (max(1, round(im.width * scale)), max(1, round(im.height * scale)))
+    fitted = im.convert("RGB").resize(size, Image.LANCZOS)
+    sheet = Image.new("RGB", (w, h), "white")
+    sheet.paste(fitted, ((w - size[0]) // 2, (h - size[1]) // 2))
+    return sheet
+
 
 @router.post("/scan")
 def scan(files: list[UploadFile] = File(...), title: str = Form(""),
          category: str = Form("other"), doc_number: str = Form(""),
          issue_date: str = Form(""), expiry_date: str = Form(""), notes: str = Form(""),
+         folder_id: str = Form(""),
          user: User = Depends(guard("documents", "create")), db: Session = Depends(get_db)):
     """Assemble captured page images into a single multi-page PDF.
 
@@ -920,6 +955,7 @@ def scan(files: list[UploadFile] = File(...), title: str = Form(""),
         raise HTTPException(400, "No pages captured")
     if len(files) > 30:
         raise HTTPException(413, "Too many pages (max 30)")
+    fid = _folder_field(db, user.id, folder_id)
 
     pages, total = [], 0
     for f in files:
@@ -939,14 +975,16 @@ def scan(files: list[UploadFile] = File(...), title: str = Form(""),
             raise HTTPException(415, "One of the pages isn't a readable image")
         im = im.convert("RGB")
         im.thumbnail((_SCAN_MAX_SIDE, _SCAN_MAX_SIDE))
-        pages.append(im)
+        pages.append(a4_page(im))
+        im.close()
 
     if category not in CATEGORIES:
         category = "other"
 
     stored = f"{uuid.uuid4().hex}.pdf"
     pdf = io.BytesIO()
-    pages[0].save(pdf, format="PDF", save_all=True, append_images=pages[1:], resolution=150.0)
+    pages[0].save(pdf, format="PDF", save_all=True, append_images=pages[1:],
+                  resolution=float(_A4_DPI), quality=88)
     data = pdf.getvalue()
     if MAX_BYTES > 0 and len(data) > MAX_BYTES:
         raise HTTPException(413, _too_big("Scan"))
@@ -970,7 +1008,8 @@ def scan(files: list[UploadFile] = File(...), title: str = Form(""),
         issue_date=_parse_date(issue_date), expiry_date=_parse_date(expiry_date),
         notes=notes.strip() or None, filename=stored, orig_name=f"{title.strip() or 'scan'}.pdf",
         mime="application/pdf", ext="pdf", size_bytes=len(data), has_thumb=has_thumb,
-        is_favorite=0, pages=len(pages), is_trashed=0, created_at=now, updated_at=now,
+        is_favorite=0, pages=len(pages), is_trashed=0, folder_id=fid,
+        created_at=now, updated_at=now,
     )
     db.add(doc); db.commit(); db.refresh(doc)
     audit(db, user.id, "scan", "document", doc.id,
