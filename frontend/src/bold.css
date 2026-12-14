@@ -2438,3 +2438,29 @@ html[data-menu='top'][data-topbar='colour'] .ab-brand .brand-full-pair img.on-da
   html[data-topbar='colour'] .sidebar .sb-brand .brand-full-pair img.on-light { display: none !important; }
   html[data-topbar='colour'] .sidebar .sb-brand .brand-full-pair img.on-dark { display: block !important; }
 }
+
+/* Connection switch (components/ConnectionSwitch.tsx): top-bar pill + panel. */
+.ab-conn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 999px;
+           font-size: 12.5px; font-weight: 700; border: 1.5px solid transparent; cursor: pointer; white-space: nowrap; }
+.ab-conn.lan { background: #DCFCE7; color: #14532D; }
+.ab-conn.net { background: #DBEAFE; color: #1E3A8A; }
+.ab-conn:hover, .ab-conn.open { border-color: currentColor; }
+.ab-conn:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+html[data-topbar='colour'] .ab-conn { background: rgba(255, 255, 255, .18); color: #fff; }
+.cx-pop { width: 330px; max-width: calc(100vw - 32px); padding: 12px; display: grid; gap: 10px; }
+.cx-head { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3, #64748b); }
+.cx { display: grid; gap: 8px; }
+.cx-now, .cx-switch { display: flex; align-items: center; gap: 10px; border-radius: 12px; padding: 10px 12px; text-align: left; min-width: 0; }
+.cx-now.lan { background: #DCFCE7; color: #14532D; --cx: #16A34A; }
+.cx-now.net { background: #DBEAFE; color: #1E3A8A; --cx: #2563EB; }
+.cx-switch { width: 100%; background: var(--card); color: var(--ink); border: 1.5px solid var(--line); cursor: pointer; font: inherit; }
+.cx-switch.lan { --cx: #16A34A; } .cx-switch.net { --cx: #2563EB; }
+.cx-switch:hover:not(:disabled) { border-color: var(--cx); background: color-mix(in srgb, var(--cx) 7%, var(--card)); }
+.cx-switch:focus-visible { outline: 2px solid var(--cx); outline-offset: 2px; }
+.cx-switch:disabled { opacity: .7; cursor: progress; }
+.cx-switch > svg { margin-left: auto; color: var(--cx); flex: none; }
+.cx-ico { width: 30px; height: 30px; border-radius: 9px; flex: none; display: grid; place-items: center; background: var(--cx); color: #fff; }
+.cx-text { display: grid; gap: 1px; min-width: 0; }
+.cx-text b { font-size: 13.5px; font-weight: 750; }
+.cx-text span { font-size: 12px; opacity: .85; overflow-wrap: anywhere; }
+.cx-note, .cx-missing { margin: 0; font-size: 12px; color: var(--ink-3, #64748b); }

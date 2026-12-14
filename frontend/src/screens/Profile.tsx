@@ -12,6 +12,7 @@ import { fmtDateTime, fmtTime } from '../format'
 import { SettingsGroup, SettingsRow, SettingsBlock, SettingsDisclosure } from '../settings'
 import { appName, brand as brandStore, useBranding, type Branding } from '../branding'
 import { PhotoIndexCard } from '../PhotoIndex'
+import { ConnectionRow } from '../components/ConnectionSwitch'
 import {
   BUILD_ID, checkForUpdate, clearAppCache, formatBytes, storageInfo, type StorageInfo,
 } from '../maintenance'
@@ -2023,6 +2024,10 @@ function AccessSection({ onOpenWeb }: { onOpenWeb: () => void }) {
   return (
     <SettingsGroup title="Use it on another device"
       footer="Install the app on your phone, open it, type one of these addresses, and sign in with the same email and password you use here. This computer has to be switched on — your records live on it, not on any server.">
+      <SettingsBlock>
+        <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 8 }}>This browser</div>
+        <ConnectionRow />
+      </SettingsBlock>
       <SettingsBlock>
         <div style={{ fontWeight: 700, fontSize: 13.5 }}>
           {a?.wifi ? <>On the same Wi-Fi · “{a.wifi}”</> : 'On the same Wi-Fi (at home)'}

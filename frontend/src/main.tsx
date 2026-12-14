@@ -27,6 +27,13 @@ loadBranding()
 // Before React renders, so the shell is the right size on first paint.
 initLetterboxCompensation()
 
+// A page opened with a one-time sign-in code (the phone app's web view, or the
+// Connection switch moving between Wi-Fi and the internet address) spends it
+// before anything mounts, because the providers read their state from storage
+// exactly once, at mount. Started here, first, so the service worker below can
+// wait for it.
+const handoff = consumeHandoff()
+
 // Register the offline service worker only in a secure context (HTTPS or
 // localhost). On the plain-http dev server it stays off, so HMR isn't cached.
 if ('serviceWorker' in navigator &&
@@ -46,10 +53,14 @@ if ('serviceWorker' in navigator &&
       let reloading = false
       let pending = false
 
+      // Never reload while a sign-in code is being redeemed. On a browser's
+      // first visit the worker installs and claims the page within a second;
+      // that reload used to land mid-redeem, so the server spent the code and
+      // the page lost the answer -- arriving signed out.
       const applyUpdate = () => {
         if (reloading) return
         reloading = true
-        location.reload()
+        void handoff.finally(() => location.reload())
       }
 
       navigator.serviceWorker.addEventListener('controllerchange', () => {
@@ -80,10 +91,7 @@ if ('serviceWorker' in navigator &&
   })
 }
 
-// A page opened from the phone app's web view may carry a one-time sign-in
-// code. It is spent before anything mounts, because the providers read their
-// state from storage exactly once, at mount.
-consumeHandoff().finally(() => {
+handoff.finally(() => {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <NatureBackdrop />

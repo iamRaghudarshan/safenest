@@ -25,6 +25,7 @@ import { ACCENTS, getAccent, applyAccent, getTopBar, getSideBar, applyBars, getT
 import { useBranding } from './branding'
 import safenestLogo from './assets/brand/safenest-logo.png'
 import { FullLogo, isStockBrand } from './brandLogo'
+import { ConnectionMenu } from './components/ConnectionSwitch'
 import type { ModuleKey, InboxItem } from './types'
 
 // Home and Modules stay in the entry chunk (they are the first paint after
@@ -407,6 +408,7 @@ function AppBar() {
         <IcSearch /><span>Search media, files, people and notes</span>
       </button>
       <div className="ab-right">
+        <ConnectionMenu />
         <NotifMenu />
         <AppearanceMenu />
         <UserMenu />
