@@ -2473,19 +2473,41 @@ html[data-topbar='colour'] .ab-conn { background: rgba(255, 255, 255, .18); colo
    below date pickers and scrims (120+). */
 html .appbar:has(.dd-pop), html[data-menu] .topnav:has(.dd-pop) { z-index: 100; }   /* as specific as html[data-menu='top'] .topnav */
 
-/* Side-menu group headings: coloured, no rule after them (the rows keep their
-   own lines). A small dot in the group's colour leads the name. Collapsed, the
-   name is hidden and the rule comes back as the divider between groups. */
-.sidebar .sb-label { color: var(--sbt, #64748b); font-size: 10.5px; font-weight: 800; letter-spacing: .08em; }
-.sidebar .sb-label::before { content: ''; width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--sbt, #64748b);
-                             box-shadow: 0 0 0 3px color-mix(in srgb, var(--sbt, #64748b) 18%, transparent); }
-.sidebar .sb-label::after { display: none; }
-html[data-sidebar='colour'] .sidebar .sb-label { color: color-mix(in srgb, var(--sbt, #fff) 45%, #fff); }
-html[data-sidebar='colour'] .sidebar .sb-label::before { background: color-mix(in srgb, var(--sbt, #fff) 60%, #fff); }
-:root[data-theme='dark'] .sidebar .sb-label { color: color-mix(in srgb, var(--sbt, #94a3b8) 70%, #fff); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .sidebar .sb-label { color: color-mix(in srgb, var(--sbt, #94a3b8) 70%, #fff); }
-}
-html[data-sbcollapsed='1'] .sidebar .sb-label::before { display: none; }
-html[data-sbcollapsed='1'] .sidebar .sb-label::after { display: block; content: ''; flex: 1; height: 2px; border-radius: 2px;
-                                                     background: color-mix(in srgb, var(--sbt, #e2e8f0) 45%, transparent); }
+/* Side menu, design C (14 Dec 2026): each group has a numbered heading in its
+   colour and a coloured rail down its rows; the open page is a tint of that
+   colour with a bar on the rail. --sbt is the group's colour (App.tsx). */
+.sidebar .sb-sec { --sbt-soft: color-mix(in srgb, var(--sbt, #64748b) 28%, transparent); }
+.sidebar .sb-label { display: flex; align-items: center; gap: 8px; margin: 14px 0 4px; padding: 0 2px;
+  font-size: 12px; font-weight: 800; letter-spacing: 0; text-transform: none; color: var(--sbt, #64748b); }
+.sidebar .sb-sec:first-child .sb-label { margin-top: 6px; }
+.sidebar .sb-label::before, .sidebar .sb-label::after { display: none !important; }
+.sidebar .sb-num { font-style: normal; width: 20px; height: 20px; border-radius: 6px; flex: none; display: grid; place-items: center;
+  background: var(--sbt, #64748b); color: #fff; font-size: 10.5px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.sidebar .sb-group { margin-left: 9px; padding-left: 8px; border-left: 3px solid var(--sbt-soft); gap: 1px; }
+.sidebar .sb-group .snav-row { border-bottom: 0; padding: 0; position: relative; }
+/* The sidebar stays white in every theme (bold.css .sidebar rgba(255,255,255,.88)), so its text is a fixed dark ink, never var(--ink). */
+.sidebar .sb-sec .snav { color: #334155; }
+.sidebar .sb-sec .snav:hover { background: color-mix(in srgb, var(--sbt) 8%, transparent); color: #0f172a; }
+.sidebar .sb-sec .snav.on, .sidebar .sb-sec .snav.on:hover {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--sbt) 16%, transparent), transparent);
+  color: var(--sbt); font-weight: 800; box-shadow: none; }
+.sidebar .sb-sec .snav.on .snav-ic { color: var(--nc); }
+.sidebar .sb-group .snav-row:has(.snav.on)::before { content: ''; position: absolute; left: -11.5px; top: 6px; bottom: 6px;
+  width: 4px; border-radius: 4px; background: var(--sbt); }
+
+/* Coloured sidebar: lighter tints of the same colours. */
+html[data-sidebar='colour'] .sidebar .sb-sec { --sbt-light: color-mix(in srgb, var(--sbt) 50%, #fff); --sbt-soft: rgba(255, 255, 255, .18); }
+html[data-sidebar='colour'] .sidebar .sb-label { color: var(--sbt-light); }
+html[data-sidebar='colour'] .sidebar .sb-sec .snav { color: rgba(255, 255, 255, .88); }
+html[data-sidebar='colour'] .sidebar .sb-sec .snav:hover { background: rgba(255, 255, 255, .10); color: #fff; }
+html[data-sidebar='colour'] .sidebar .sb-sec .snav.on, html[data-sidebar='colour'] .sidebar .sb-sec .snav.on:hover {
+  background: linear-gradient(90deg, rgba(255, 255, 255, .20), rgba(255, 255, 255, .04)); color: #fff; }
+html[data-sidebar='colour'] .sidebar .sb-sec .snav.on .snav-ic { color: var(--sbt-light); }
+html[data-sidebar='colour'] .sidebar .sb-group .snav-row:has(.snav.on)::before { background: var(--sbt-light); }
+
+/* Collapsed to icons: the number alone heads each group, no rail. */
+html[data-sbcollapsed='1'] .sidebar .sb-label { justify-content: center; margin: 10px 0 4px; padding: 0; }
+html[data-sbcollapsed='1'] .sidebar .sb-name { display: none; }
+html[data-sbcollapsed='1'] .sidebar .sb-num { font-size: 10.5px; }
+html[data-sbcollapsed='1'] .sidebar .sb-group { margin-left: 0; padding-left: 0; border-left: 0; }
+html[data-sbcollapsed='1'] .sidebar .sb-group .snav-row:has(.snav.on)::before { display: none; }
