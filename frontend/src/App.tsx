@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
+import { ScreenBoundary } from './errors'
 import { createPortal } from 'react-dom'
 import { useAuth } from './auth'
 import { useNav } from './nav'
@@ -587,10 +588,12 @@ export default function App() {
   const sheetId = /^sheet:(\d+)$/.exec(route)?.[1]
   if (sheetId && can('documents')) {
     return (
-      <Suspense fallback={<div className="sheet-editor"><div className="se-loading"><span className="spinner" /></div></div>}>
-        <ConnectionBanner />
-        <SheetEditor key={sheetId} id={Number(sheetId)} />
-      </Suspense>
+      <ScreenBoundary name={`sheet ${sheetId}`} onHome={() => go('dashboard')}>
+        <Suspense fallback={<div className="sheet-editor"><div className="se-loading"><span className="spinner" /></div></div>}>
+          <ConnectionBanner />
+          <SheetEditor key={sheetId} id={Number(sheetId)} />
+        </Suspense>
+      </ScreenBoundary>
     )
   }
 
@@ -620,9 +623,13 @@ export default function App() {
           on, which reads as the upload having stopped. It renders nothing when
           there is nothing to upload. */}
       <UploadBar />
-      <Suspense fallback={<div className="screen"><div className="spinner" /></div>}>
-        <Screen />
-      </Suspense>
+      {/* One screen failing stays inside that screen: the menu and the rest
+          of the app keep working, and the failure is reported. */}
+      <ScreenBoundary name={route} onHome={() => go('dashboard')}>
+        <Suspense fallback={<div className="screen"><div className="spinner" /></div>}>
+          <Screen />
+        </Suspense>
+      </ScreenBoundary>
       </div>
       {/* Portalled to <body>. As a child of .app it was clipped by that element's
           overflow:hidden and height — WebKit clips position:fixed descendants in

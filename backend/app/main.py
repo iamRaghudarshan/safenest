@@ -22,7 +22,7 @@ from .routers import (activity, admin, auth, branding, autoimports, connect, das
                       expenses, gallery, licences, loans, mail, memories, notes, notifications, people, reminders,
                       track,
                       resources, search, sheets, mobile, storage, storefront, support, sync, system, todos, vault)
-from . import autoimport, autostart, backup, hosts, indexer, ist, licensing, mailer, scheduler, tunnelrun
+from . import autoimport, autostart, backup, errorlog, hosts, indexer, ist, licensing, mailer, scheduler, tunnelrun
 
 
 def _sqlite_topup() -> int:
@@ -1191,6 +1191,24 @@ async def _http_exception_with_cause(request: Request,
     return await http_exception_handler(request, exc)
 
 
+@app.exception_handler(Exception)
+async def _unhandled_error(request: Request, exc: Exception):
+    """Any exception no route handled.
+
+    It used to reach the app as a bare "Internal Server Error", which every
+    screen showed as-is and nobody could trace. Now the person gets a sentence
+    with a short reference, and errors.log gets the full traceback under the
+    same reference.
+    """
+    ref = errorlog.new_ref()
+    errorlog.server_error(request, exc, ref)
+    return JSONResponse(status_code=500, content={
+        "detail": "Something went wrong on the computer running the app. "
+                  f"Please try again. If it keeps happening, quote reference {ref}.",
+        "ref": ref,
+    })
+
+
 @app.middleware("http")
 async def log_upload_failures(request: Request, call_next):
     """Write down every upload this server REFUSES, and why.
@@ -1362,6 +1380,7 @@ for r in (auth, dashboard, briefing, loans, cards, resources, expenses, reminder
     app.include_router(r.router)
 app.include_router(licences.public)   # /api/licence/... — customer-facing, separate prefix
 app.include_router(storage.router)   # /api/storage — recovery when the records folder is unreadable
+app.include_router(errorlog.router)  # /api/system/client-error — web and phone report their errors
 app.include_router(releases.public)   # /api/licence/update, /download
 app.include_router(household.updater) # /api/update — the customer half
 app.include_router(mobile.router)     # /api/mobile/... — the phone's own updates

@@ -3542,3 +3542,14 @@ html.on-auth .auth-bg { opacity: 0.3; }
 .stg-ring small { display: block; font-size: 10.5px; font-weight: 500; color: var(--ink-soft); }
 .stg-drive-t { flex: 1; min-width: 170px; display: grid; gap: 2px; }
 .stg-drive-free { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
+
+/* ---- a screen that failed (errors.tsx ScreenBoundary) */
+.err-panel { max-width: 460px; margin: 48px auto; padding: 28px 24px; text-align: center;
+  background: var(--card, #fff); border-radius: 18px; box-shadow: 0 6px 24px rgba(20, 30, 60, .08);
+  display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.err-panel h2 { margin: 4px 0 0; font-size: 18px; }
+.err-panel p { margin: 0; color: var(--ink-soft, #5b6478); font-size: 14px; line-height: 1.5; }
+.err-ic { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center;
+  font-weight: 800; font-size: 24px; color: #c2417a; background: rgba(194, 65, 122, .12); }
+.err-acts { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; justify-content: center; }
+.err-detail { color: var(--ink-faint, #8a94a8); font-size: 11.5px; word-break: break-word; }

@@ -1,6 +1,7 @@
 // Minimal toast: a context + auto-dismissing bubble.
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError } from './api'
+import { installGlobalErrorHandlers } from './errors'
 
 const Ctx = createContext<(msg: string) => void>(() => {})
 
@@ -28,7 +29,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       if (err instanceof ApiError && err.status !== 401 && !err.offline) show(err.message)
     }
     window.addEventListener('unhandledrejection', onRejection)
-    return () => window.removeEventListener('unhandledrejection', onRejection)
+    // Everything that is NOT a server reply: reported to the computer's
+    // errors.log and answered with a sentence instead of a dead button.
+    const uninstall = installGlobalErrorHandlers(show)
+    return () => { window.removeEventListener('unhandledrejection', onRejection); uninstall() }
   }, [show])
 
   return (
