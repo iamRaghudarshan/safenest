@@ -58,13 +58,14 @@ function folderSub(f: DocFolder): string {
   return parts.length ? parts.join(' · ') : 'Empty'
 }
 
-/** A Drive-style folder: tab, back and a front face, in the folder's colour. */
+/** A Drive-style folder in a flat, soft light colour: a slightly deeper tab
+ *  behind a pale front. The colour comes from --fc on the tile, so one glyph
+ *  serves every folder colour and both themes. */
 function FolderGlyph() {
   return (
     <svg className="fd-glyph" viewBox="0 0 64 52" aria-hidden="true">
       <path className="fd-back" d="M5 2h18.5a4 4 0 0 1 3 1.4L31 8h28a5 5 0 0 1 5 5v4H0V7a5 5 0 0 1 5-5z" />
       <rect className="fd-front" y="12" width="64" height="40" rx="6" />
-      <rect className="fd-shine" x="7" y="19" width="22" height="3.5" rx="1.75" />
     </svg>
   )
 }

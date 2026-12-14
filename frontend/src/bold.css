@@ -2650,9 +2650,10 @@ html[data-sbcollapsed='1'] .sidebar .sb-group .snav-row:has(.snav.on)::before { 
 .fd-hit { display: grid; width: 100%; border: 0; background: none; font: inherit; color: var(--ink); cursor: pointer; text-align: center; }
 .fd-ic { position: relative; display: inline-grid; place-items: center; }
 .fd-glyph { display: block; width: 52px; height: 42px; }
-.fd-glyph .fd-back { fill: color-mix(in srgb, var(--fc) 70%, #0b1020); }
-.fd-glyph .fd-front { fill: var(--fc); }
-.fd-glyph .fd-shine { fill: rgba(255, 255, 255, .38); }
+/* Flat, soft light colour: a pale pastel of the folder's colour with a
+   slightly deeper tab. No gradient, shine or shadow. Light in both themes. */
+.fd-glyph .fd-back { fill: color-mix(in srgb, var(--fc) 50%, #fff); }
+.fd-glyph .fd-front { fill: color-mix(in srgb, var(--fc) 30%, #fff); }
 .fd-star { position: absolute; right: -5px; bottom: -3px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
   background: var(--card); color: #f59e0b; box-shadow: 0 0 0 1px var(--line); }
 .fd-star svg { width: 11px; height: 11px; }
