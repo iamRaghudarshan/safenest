@@ -47,6 +47,28 @@ const useCats = () => useContext(CatsCtx)
  *  "Starred first" is the empty string because it is the DEFAULT, not an
  *  option added later — naming it in the list is the only way somebody can
  *  get back to it after picking another. */
+/** Folder colours, like Drive's folder colours. Picked by folder id, so a
+ *  folder keeps its colour when others are added or the list is re-sorted. */
+const FOLDER_TONES = ['#2563eb', '#16a34a', '#ea580c', '#7c3aed', '#db2777', '#0d9488', '#d97706', '#4f46e5']
+
+function folderSub(f: DocFolder): string {
+  const parts = []
+  if (f.folders) parts.push(`${f.folders} folder${f.folders === 1 ? '' : 's'}`)
+  if (f.documents) parts.push(`${f.documents} item${f.documents === 1 ? '' : 's'}`)
+  return parts.length ? parts.join(' · ') : 'Empty'
+}
+
+/** A Drive-style folder: tab, back and a front face, in the folder's colour. */
+function FolderGlyph() {
+  return (
+    <svg className="fd-glyph" viewBox="0 0 64 52" aria-hidden="true">
+      <path className="fd-back" d="M5 2h18.5a4 4 0 0 1 3 1.4L31 8h28a5 5 0 0 1 5 5v4H0V7a5 5 0 0 1 5-5z" />
+      <rect className="fd-front" y="12" width="64" height="40" rx="6" />
+      <rect className="fd-shine" x="7" y="19" width="22" height="3.5" rx="1.75" />
+    </svg>
+  )
+}
+
 const SORTS = [
   { key: '', label: 'Starred first' },
   { key: 'name', label: 'Name' },
@@ -440,14 +462,22 @@ export default function Documents() {
     canEdit && { label: 'Move to recycle bin', icon: ActIc.trash, danger: true, onClick: () => remove(d), hint: 'Del' },
   ]
   const folderMenuItems = (f: DocFolder): MenuItem[] => [
-    { label: 'Open', icon: ActIc.folder, onClick: () => setFolderId(f.id) },
+    { label: 'Open', icon: ActIc.folder, onClick: () => { setStarred(false); setFolderId(f.id) } },
     { label: 'Download as zip', icon: ActIc.upload, onClick: () => downloadFolder(f) },
     canEdit && 'sep',
     canEdit && { label: 'Rename', icon: ActIc.rename, onClick: () => setRenaming(f) },
     canEdit && { label: 'Move to…', icon: ActIc.move, onClick: () => setMovingFolder(f) },
+    canEdit && { label: f.is_favourite ? 'Remove from Starred' : 'Add to Starred', icon: f.is_favourite ? ActIc.unstar : ActIc.starLine, onClick: () => toggleFolderFav(f) },
     canEdit && 'sep',
     canEdit && { label: 'Move to recycle bin', icon: ActIc.trash, danger: true, onClick: () => trashFolder(f) },
   ]
+  async function toggleFolderFav(f: DocFolder) {
+    try {
+      const r = await api<{ is_favourite: number }>(`/api/documents/folders/${f.id}/favourite`, { method: 'POST' })
+      toast(r.is_favourite ? `“${f.name}” added to Starred` : `“${f.name}” removed from Starred`)
+      load(true)
+    } catch (e) { toast(e instanceof Error ? e.message : 'Could not star this folder') }
+  }
   const openMenu = (e: React.MouseEvent, items: MenuItem[]) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, items }) }
 
   async function remove(d: DocumentItem) {
@@ -704,11 +734,16 @@ export default function Documents() {
                 {!!(data.folders || []).length && (
                   <div className="doc-sec"><span>Folders</span></div>
                 )}
+                {/* Folders, as Google Drive draws them: big folder icons in
+                    Grid, rows above the files in List. Each folder keeps one
+                    colour (from its id, so it does not change as others are
+                    added), and a star marks the starred ones. */}
                 {!!(data.folders || []).length && (
-                  <div className="folder-grid">
+                  <div className={layout === 'list' ? 'fd-list' : 'fd-grid'}>
                     {(data.folders || []).map((f) => (
                       <div key={f.id}
-                        className={`folder-tile${dropTarget === f.id ? ' drop-on' : ''}`}
+                        className={`fd${dropTarget === f.id ? ' drop-on' : ''}`}
+                        style={{ '--fc': FOLDER_TONES[f.id % FOLDER_TONES.length] } as React.CSSProperties}
                         onContextMenu={(e) => openMenu(e, folderMenuItems(f))}
                         onDragOver={(e) => { e.preventDefault(); setDropTarget(f.id) }}
                         onDragLeave={() => setDropTarget((t) => (t === f.id ? null : t))}
@@ -717,27 +752,25 @@ export default function Documents() {
                           const id = Number(e.dataTransfer.getData('text/document-id'))
                           if (id) dropOnto(id, f.id)
                         }}>
-                        <button className="folder-hit" onClick={() => setFolderId(f.id)}>
-                          <span className="folder-ic">📁</span>
-                          <span className="folder-name">{f.name}</span>
-                          <span className="folder-sub">
-                            {f.folders ? `${f.folders} folder${f.folders === 1 ? '' : 's'}` : ''}
-                            {f.folders && f.documents ? ' · ' : ''}
-                            {f.documents ? `${f.documents} item${f.documents === 1 ? '' : 's'}` : ''}
-                            {!f.folders && !f.documents ? 'Empty' : ''}
+                        <button className="fd-hit" onClick={() => { setStarred(false); setFolderId(f.id) }} title={f.name}>
+                          <span className="fd-ic"><FolderGlyph />
+                            {!!f.is_favourite && <span className="fd-star" aria-label="Starred">{ActIc.star}</span>}
                           </span>
+                          <span className="fd-name">{f.name}</span>
+                          <span className="fd-sub">{folderSub(f)}</span>
+                          <span className="fd-col">{f.updated_at ? shortDate(f.updated_at) : '—'}</span>
+                          <span className="fd-col">{f.documents + f.folders ? `${f.documents + f.folders} item${f.documents + f.folders === 1 ? '' : 's'}` : 'Empty'}</span>
                         </button>
-                        {canEdit && (
-                          <span className="folder-more">
-                            <MoreMenu label={`Actions for ${f.name}`} items={[
-                              { label: 'Open', icon: ActIc.folder, onClick: () => setFolderId(f.id) },
-                              { label: 'Download as zip', icon: ActIc.upload, onClick: () => downloadFolder(f) },
-                              { label: 'Rename', icon: ActIc.rename, onClick: () => setRenaming(f) },
-                              { label: 'Move to…', icon: ActIc.move, onClick: () => setMovingFolder(f) },
-                              { label: 'Move to recycle bin', icon: ActIc.trash, danger: true, onClick: () => trashFolder(f) },
-                            ]} />
-                          </span>
-                        )}
+                        <span className="fd-more">
+                          <MoreMenu label={`Actions for ${f.name}`} items={[
+                            { label: 'Open', icon: ActIc.folder, onClick: () => { setStarred(false); setFolderId(f.id) } },
+                            { label: 'Download as zip', icon: ActIc.upload, onClick: () => downloadFolder(f) },
+                            canEdit && { label: f.is_favourite ? 'Remove from Starred' : 'Add to Starred', icon: f.is_favourite ? ActIc.unstar : ActIc.starLine, onClick: () => toggleFolderFav(f) },
+                            canEdit && { label: 'Rename', icon: ActIc.rename, onClick: () => setRenaming(f) },
+                            canEdit && { label: 'Move to…', icon: ActIc.move, onClick: () => setMovingFolder(f) },
+                            canEdit && { label: 'Move to recycle bin', icon: ActIc.trash, danger: true, onClick: () => trashFolder(f) },
+                          ]} />
+                        </span>
                       </div>
                     ))}
                   </div>

@@ -2640,3 +2640,56 @@ html[data-sbcollapsed='1'] .sidebar .sb-group .snav-row:has(.snav.on)::before { 
 :root:not([data-theme='light']) .bin-emptystate strong { color: var(--ink); }
 :root:not([data-theme='light']) .ov-cols span { background: rgba(167, 139, 250, .38); }
 }
+
+/* ================================================================ FOLDERS
+   Google Drive's folders. Grid: a big coloured folder with the name under it,
+   kept compact (about 120px a tile). List: rows in the same columns as the
+   file list below (icon, name, modified, size). Colours come from --fc, set
+   per folder; surfaces come from the theme, so dark mode needs nothing extra. */
+.fd { position: relative; border-radius: 12px; }
+.fd-hit { display: grid; width: 100%; border: 0; background: none; font: inherit; color: var(--ink); cursor: pointer; text-align: center; }
+.fd-ic { position: relative; display: inline-grid; place-items: center; }
+.fd-glyph { display: block; width: 52px; height: 42px; }
+.fd-glyph .fd-back { fill: color-mix(in srgb, var(--fc) 70%, #0b1020); }
+.fd-glyph .fd-front { fill: var(--fc); }
+.fd-glyph .fd-shine { fill: rgba(255, 255, 255, .38); }
+.fd-star { position: absolute; right: -5px; bottom: -3px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--card); color: #f59e0b; box-shadow: 0 0 0 1px var(--line); }
+.fd-star svg { width: 11px; height: 11px; }
+.fd-name { font-size: 13px; font-weight: 600; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
+.fd-sub { font-size: 11px; color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fd-col { display: none; }
+.fd-more { position: absolute; top: 4px; right: 4px; opacity: 0; transition: opacity .12s; }
+.fd:hover .fd-more, .fd-more:focus-within, .fd:has(.dd-pop) .fd-more { opacity: 1; }
+.fd:has(.dd-pop) { z-index: 30; }
+.fd.drop-on { background: color-mix(in srgb, var(--fc) 14%, var(--card)); box-shadow: inset 0 0 0 2px var(--fc); }
+@media (hover: none) { .fd-more { opacity: 1; } }
+
+.fd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px; margin-bottom: 6px; }
+.fd-grid .fd-hit { justify-items: center; gap: 4px; padding: 12px 6px 10px; border-radius: 12px; }
+.fd-grid .fd:hover { background: color-mix(in srgb, var(--fc) 9%, var(--card)); }
+.fd-grid .fd-name { max-width: 100%; }
+.fd-grid .fd-sub { max-width: 100%; }
+
+.fd-list { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; }
+.fd-list .fd { border-radius: 0; border-bottom: 1px solid var(--line); }
+.fd-list .fd:first-child { border-radius: 10px 10px 0 0; }
+.fd-list .fd:last-child { border-bottom: 0; border-radius: 0 0 10px 10px; }
+.fd-list .fd:only-child { border-radius: 10px; }
+.fd-list .fd:hover { background: color-mix(in srgb, var(--c-documents) 5%, var(--card)); }
+.fd-list .fd-hit { grid-template-columns: 36px minmax(0, 1fr) 130px 80px; grid-template-areas: "ic name mod size";
+  gap: 12px; align-items: center; padding: 6px 76px 6px 12px; text-align: left; }
+.fd-list .fd-ic { grid-area: ic; justify-self: center; }
+.fd-list .fd-glyph { width: 28px; height: 23px; }
+.fd-list .fd-star { width: 14px; height: 14px; right: -5px; bottom: -4px; }
+.fd-list .fd-star svg { width: 9px; height: 9px; }
+.fd-list .fd-name { grid-area: name; font-weight: 500; font-size: 13.5px; -webkit-line-clamp: 1; display: flex; align-items: baseline; gap: 10px; }
+.fd-list .fd-sub { display: none; }
+.fd-list .fd-col { display: block; font-size: 12.5px; color: var(--ink-faint); white-space: nowrap; }
+.fd-list .fd-more { top: 50%; right: 8px; transform: translateY(-50%); }
+@media (max-width: 600px) {
+  .fd-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .fd-grid .fd-glyph { width: 46px; height: 37px; }
+  .fd-list .fd-hit { grid-template-columns: 32px minmax(0, 1fr) 84px; grid-template-areas: "ic name mod"; padding-right: 44px; }
+  .fd-list .fd-col:last-child { display: none; }
+}

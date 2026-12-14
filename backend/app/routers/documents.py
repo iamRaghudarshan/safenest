@@ -330,6 +330,16 @@ def index(category: str = "", q: str = "", fav: int = 0, folder: str = "",
         frows = fq.all()
         fcounts = _folder_counts(db, user.id, [f.id for f in frows])
         folders = [_folder(db, f, fcounts) for f in frows]
+    elif fav and not q and not category and not grp:
+        # The Starred view shows starred folders as well as starred files,
+        # from anywhere in the tree - the same question asked of both.
+        frows = (db.query(DocumentFolder)
+                 .filter(DocumentFolder.user_id == user.id,
+                         DocumentFolder.is_trashed == 0,
+                         DocumentFolder.is_favorite == 1)
+                 .order_by(DocumentFolder.name.asc()).all())
+        fcounts = _folder_counts(db, user.id, [f.id for f in frows])
+        folders = [_folder(db, f, fcounts) for f in frows]
     # per-category counts (ignores current filter, for the chip badges)
     counts = dict(db.query(Document.category, func.count(Document.id))
                   .filter(Document.user_id == user.id, Document.is_trashed == 0)
@@ -374,6 +384,7 @@ def _folder(db: Session, f: DocumentFolder, counts: tuple | None = None) -> dict
     subs = counts[1].get(f.id, 0)
     return {"id": f.id, "name": f.name, "parent_id": f.parent_id,
             "documents": int(docs), "folders": int(subs),
+            "is_favourite": int(f.is_favorite or 0),
             "updated_at": f.updated_at.isoformat() if f.updated_at else None}
 
 
@@ -490,6 +501,16 @@ def update_folder(fid: int, body: dict = Body(...),
     db.commit()
     audit(db, user.id, "update", "folder", f.id, {"label": f.name})
     return {"item": _folder(db, f)}
+
+
+@router.post("/folders/{fid}/favourite")
+def favourite_folder(fid: int, user: User = Depends(guard("documents", "edit")),
+                     db: Session = Depends(get_db)):
+    """Star or unstar a folder, with the same rights as starring a file."""
+    f = _own_folder(db, user.id, fid)
+    f.is_favorite = 0 if f.is_favorite else 1
+    db.commit()
+    return {"id": fid, "is_favourite": int(f.is_favorite)}
 
 
 @router.delete("/folders/{fid}")

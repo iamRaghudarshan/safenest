@@ -83,6 +83,8 @@ export interface DocFolder {
   parent_id: number | null
   documents: number
   folders: number
+  /** 1 when starred; starred folders also appear in the Starred view. */
+  is_favourite?: number
   updated_at: string | null
 }
 

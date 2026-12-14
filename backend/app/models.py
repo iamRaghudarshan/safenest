@@ -558,6 +558,9 @@ class DocumentFolder(Base):
     parent_id = Column(Integer, index=True)
     name = Column(String(160))
     is_trashed = Column(Integer, default=0)
+    #: Starred, as a file can be. Starred folders appear in the Starred view
+    #: wherever they sit in the tree, as Google Drive does.
+    is_favorite = Column(Integer, default=0)
     trashed_at = Column(FlexDateTime)
     created_at = Column(FlexDateTime)
     updated_at = Column(FlexDateTime)
