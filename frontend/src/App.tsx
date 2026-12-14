@@ -24,6 +24,7 @@ import { Dropdown } from './ui'
 import { ACCENTS, getAccent, applyAccent, getTopBar, getSideBar, applyBars, getTheme, applyTheme, getMenuLayout, getCollapsed, applyMenu, type Accent, type BarStyle, type Theme, type MenuLayout } from './theme'
 import { useBranding } from './branding'
 import safenestLogo from './assets/brand/safenest-logo.png'
+import { FullLogo, isStockBrand } from './brandLogo'
 import type { ModuleKey, InboxItem } from './types'
 
 // Home and Modules stay in the entry chunk (they are the first paint after
@@ -130,8 +131,18 @@ function Sidebar() {
   return (
     <aside className="sidebar">
       <div className="sb-brand">
-        <img src={brand.icon_version > 0 ? brand.icons['192'] : safenestLogo} alt="" />
-        <span>{brand.app_name}</span>
+        {isStockBrand(brand) ? (
+          <>
+            <FullLogo />
+            {/* A collapsed sidebar has room for the icon only. */}
+            <img className="sb-brand-icon" src={brand.icon_version > 0 ? brand.icons['192'] : safenestLogo} alt="" />
+          </>
+        ) : (
+          <>
+            <img src={brand.icon_version > 0 ? brand.icons['192'] : safenestLogo} alt="" />
+            <span>{brand.app_name}</span>
+          </>
+        )}
       </div>
       <nav className="sb-nav">
         {/* Grouped the way people think about their things, each group under a
@@ -385,8 +396,12 @@ function AppBar() {
       </button>
       {/* With the menu across the top, the logo moves up here. */}
       <div className="ab-brand">
-        <img src={brand.icon_version > 0 ? brand.icons['192'] : safenestLogo} alt="" />
-        <span>{brand.app_name}</span>
+        {isStockBrand(brand) ? <FullLogo /> : (
+          <>
+            <img src={brand.icon_version > 0 ? brand.icons['192'] : safenestLogo} alt="" />
+            <span>{brand.app_name}</span>
+          </>
+        )}
       </div>
       <button className="ab-search" onClick={() => go('search')}>
         <IcSearch /><span>Search media, files, people and notes</span>

@@ -2403,3 +2403,38 @@ html.on-auth { background: #EEF0FA; }
   .ln-lead { display: none; }
   .ln-keeps { display: none; }
 }
+
+/* The website's full SafeNest logo (brandLogo.tsx), stock branding only.
+   Colour version on light backgrounds, white on dark ones. !important because
+   the older icon rules (.sb-brand img and its colour variants) size and pad
+   every img in the brand strip. */
+.brand-full-pair { display: flex; align-items: center; min-width: 0; }
+img.brand-full { display: block; width: auto !important; height: 34px !important; max-width: 100%;
+                 object-fit: contain; background: none !important; padding: 0 !important; border-radius: 0 !important; }
+.brand-full-pair img.on-dark { display: none !important; }
+.sb-brand img.sb-brand-icon { display: none; }
+html[data-sbcollapsed='1'] .sidebar .brand-full-pair { display: none; }
+html[data-sbcollapsed='1'] .sidebar img.sb-brand-icon { display: block; }
+.ab-brand img.brand-full { height: 30px !important; }
+.ln-brandrow img.brand-full { height: 52px !important; }
+.ln-card-full { margin-bottom: 14px; }
+.ln-card-full img.brand-full { height: 54px !important; }
+
+:root[data-theme='dark'] :is(.sb-brand, .ab-brand, .ln-card-full) .brand-full-pair img.on-light,
+html[data-menu='top'][data-topbar='colour'] .ab-brand .brand-full-pair img.on-light { display: none !important; }
+:root[data-theme='dark'] :is(.sb-brand, .ab-brand, .ln-card-full) .brand-full-pair img.on-dark,
+html[data-menu='top'][data-topbar='colour'] .ab-brand .brand-full-pair img.on-dark { display: block !important; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) :is(.sb-brand, .ab-brand, .ln-card-full) .brand-full-pair img.on-light { display: none !important; }
+  :root:not([data-theme='light']) :is(.sb-brand, .ab-brand, .ln-card-full) .brand-full-pair img.on-dark { display: block !important; }
+}
+/* A coloured sidebar is dark below 1024px; from 1024px its logo strip takes
+   the top bar's colour instead. */
+@media (max-width: 1023.98px) {
+  html[data-sidebar='colour'] .sb-brand .brand-full-pair img.on-light { display: none !important; }
+  html[data-sidebar='colour'] .sb-brand .brand-full-pair img.on-dark { display: block !important; }
+}
+@media (min-width: 1024px) {
+  html[data-topbar='colour'] .sidebar .sb-brand .brand-full-pair img.on-light { display: none !important; }
+  html[data-topbar='colour'] .sidebar .sb-brand .brand-full-pair img.on-dark { display: block !important; }
+}

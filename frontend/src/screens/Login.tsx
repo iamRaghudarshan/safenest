@@ -3,6 +3,7 @@ import { useAuth } from '../auth'
 import { ApiError, api } from '../api'
 import type { EmailCodeSent, TwoFactorChallenge, TwoFactorMethod } from '../types'
 import { useBranding } from '../branding'
+import { FullLogo, isStockBrand } from '../brandLogo'
 import { readWifiRoute, saveWifiRoute, siteLabel } from '../wifiRoute'
 import safenestLogo from '../assets/brand/safenest-logo.png'
 import imgFamily from '../assets/signin/big-family.jpg'
@@ -147,12 +148,16 @@ const KEEPS: [string, React.ReactNode, string][] = [
   ['Passwords', Ic.lock, 'var(--c-reminders)'],
 ]
 
-function Mosaic({ name, logo }: { name: string; logo: string }) {
+function Mosaic({ name, logo, stock }: { name: string; logo: string; stock: boolean }) {
   return (
     <section className="ln-panel" aria-label={`What ${name} keeps`}>
       <div className="ln-brandrow">
-        <img className="ln-mark" src={logo} alt="" />
-        <span className="ln-name">{name}</span>
+        {stock ? <FullLogo onDark /> : (
+          <>
+            <img className="ln-mark" src={logo} alt="" />
+            <span className="ln-name">{name}</span>
+          </>
+        )}
       </div>
       <div className="ln-copy">
         <h1 className="ln-h1">Your media and files, <span>kept at home.</span></h1>
@@ -284,10 +289,11 @@ export default function Login() {
 
   // The icon an admin uploaded (a rebranded copy shows its own), else SafeNest's.
   const logo = brand.icon_version > 0 ? brand.icons['192'] : safenestLogo
+  const stock = isStockBrand(brand)
 
   return (
     <div className="ln">
-      <Mosaic name={brand.app_name} logo={logo} />
+      <Mosaic name={brand.app_name} logo={logo} stock={stock} />
 
       <main className="ln-main">
         <div className="ln-inner">
@@ -354,7 +360,8 @@ export default function Login() {
               <div className="ln-stripe" aria-hidden="true"><i /><i /><i /><i /><i /><i /></div>
               <div className="ln-card-body">
                 <div>
-                  <img className="ln-card-logo" src={logo} alt={brand.app_name} />
+                  {stock ? <div className="ln-card-full"><FullLogo /></div>
+                    : <img className="ln-card-logo" src={logo} alt={brand.app_name} />}
                   <h2 className="ln-h2">Welcome back</h2>
                   <p className="ln-sub">Sign in to your {brand.app_name}.</p>
                 </div>
