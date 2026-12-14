@@ -301,6 +301,9 @@ def _migrate() -> None:
          "ALTER TABLE documents ADD COLUMN is_trashed TINYINT NOT NULL DEFAULT 0"),
         ("documents", "trashed_at", "ALTER TABLE documents ADD COLUMN trashed_at DATETIME NULL"),
         ("documents", "pages", "ALTER TABLE documents ADD COLUMN pages INT NOT NULL DEFAULT 1"),
+        # Starred folders (December 2026).
+        ("document_folders", "is_favorite",
+         "ALTER TABLE document_folders ADD COLUMN is_favorite TINYINT NOT NULL DEFAULT 0"),
         # Photo capture metadata read from EXIF (added July 2026). All nullable —
         # older photos simply show "not recorded" for the fields they never had.
         ("gallery_photos", "orig_name",
