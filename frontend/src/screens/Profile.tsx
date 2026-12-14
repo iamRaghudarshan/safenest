@@ -1376,66 +1376,84 @@ function StorageUse() {
     // Optional-chained: a slice the running server does not report yet must
     // render as zero, not crash the whole settings screen.
     ...SLICES.map(s => ({ ...s, bytes: files.modules[s.key]?.bytes ?? 0 })),
-    ...(admin ? [{ key: 'db', label: 'Records', icon: '🗄️', tint: 'var(--c-investments)', bytes: dbBytes }] : []),
+    ...(admin ? [{ key: 'db', label: 'Records', icon: '🗄️', tint: '#8a94a8', bytes: dbBytes }] : []),
   ].filter(p => p.bytes > 0)
 
+  const mine = r.mine
+  const diskUsed = r.disk ? r.disk.total - r.disk.free : 0
+
   return (
-    <SettingsGroup title="Storage used"
-      footer={admin
-        ? 'Everything stored by every account on this computer. Counted from the files themselves each time you open this screen.'
-        : 'Everything you have stored. Counted each time you open this screen, so it is always current.'}>
-      <SettingsBlock>
-        <div className="stg-total">{formatBytes(total)}</div>
-        <div className="stg-sub">
-          {files.files.toLocaleString()} file{files.files === 1 ? '' : 's'}
-          {admin && dbBytes > 0 && <> · plus {formatBytes(dbBytes)} of records</>}
-        </div>
-        {total > 0 && (
-          <div className="stg-bar">
-            {parts.map(p => (
-              <span key={p.key} title={`${p.label} — ${formatBytes(p.bytes)}`}
-                style={{ width: `${Math.max(1.5, (p.bytes / total) * 100)}%`, background: p.tint }} />
+    <>
+      <SettingsGroup title="Storage used"
+        footer={admin
+          ? 'Everything stored by every account on this computer. Counted from the files themselves each time you open this screen.'
+          : 'Everything you have stored. Counted each time you open this screen, so it is always current.'}>
+        <SettingsBlock>
+          <div className="stg-total">{formatBytes(total)}</div>
+          <div className="stg-sub">
+            {files.files.toLocaleString()} file{files.files === 1 ? '' : 's'}
+            {admin && dbBytes > 0 && <> · plus {formatBytes(dbBytes)} of records</>}
+            {admin && <> · yours {formatBytes(mine.bytes)}</>}
+          </div>
+          {total > 0 && (
+            <div className="stg-bar">
+              {parts.map(p => (
+                <span key={p.key} title={`${p.label} — ${formatBytes(p.bytes)}`}
+                  style={{ width: `${Math.max(1.5, (p.bytes / total) * 100)}%`, background: p.tint }} />
+              ))}
+            </div>
+          )}
+          {/* The key to the bar, always visible. It used to be folded away under
+              "What is using it", which left a bar of colours nobody could read. */}
+          <div className="stg-legend">
+            {[
+              ...SLICES.map(s => ({ key: s.key, label: s.label, tint: s.tint,
+                bytes: files.modules[s.key]?.bytes ?? 0, count: files.modules[s.key]?.files ?? 0 })),
+              ...(admin ? [{ key: 'db', label: 'Records', tint: '#8a94a8', bytes: dbBytes, count: -1 }] : []),
+            ].filter(p => p.bytes > 0 || p.key === 'gallery' || p.key === 'documents').map(p => (
+              <div key={p.key} className="stg-li">
+                <i style={{ background: p.tint }} />
+                <span className="stg-li-l">{p.label}
+                  <small>{p.count >= 0 ? `${p.count.toLocaleString()} file${p.count === 1 ? '' : 's'}` : 'Expenses, reminders and the rest'}</small>
+                </span>
+                <b>{formatBytes(p.bytes)}</b>
+                <em>{total > 0 && p.bytes > 0 ? (p.bytes / total < 0.01 ? '<1%' : `${Math.round((p.bytes / total) * 100)}%`) : ''}</em>
+              </div>
             ))}
           </div>
-        )}
-      </SettingsBlock>
-
-      {/* Where the files physically are, and how to move them. This used to sit
-          inside "This computer", between the Wi-Fi address and a timestamp —
-          a disk path filed under networking. */}
-      <RecordsLocationRow />
-      <ReconcileRow />
+        </SettingsBlock>
+      </SettingsGroup>
 
       {r.disk && (
-        <SettingsRow icon="💽" tint={r.disk.free < 5e9 ? 'var(--warn)' : 'var(--ok)'}
-          label="Free on this computer"
-          sub={`of ${formatBytes(r.disk.total)} total`}
-          value={formatBytes(r.disk.free)} />
+        <SettingsGroup title="This computer's drive">
+          <SettingsBlock>
+            <div className="stg-disk">
+              <span><b>{formatBytes(r.disk.free)}</b> free</span>
+              <span className="muted">{formatBytes(diskUsed)} used of {formatBytes(r.disk.total)}</span>
+            </div>
+            <div className="stg-bar">
+              <span style={{ width: `${(diskUsed / r.disk.total) * 100}%`,
+                background: r.disk.free < 5e9 ? 'var(--warn)' : 'var(--brand)' }} />
+            </div>
+            {r.disk.free < 5e9 && (
+              <p className="form-hint warn" style={{ margin: '8px 0 0' }}>
+                Less than 5 GB left. New photos and files will stop saving when the drive is full.
+              </p>
+            )}
+          </SettingsBlock>
+          {/* Where the records physically are, and the check that the files on
+              disk match them. */}
+          <RecordsLocationRow />
+          <ReconcileRow />
+        </SettingsGroup>
       )}
-
-      {/* Nine rows of per-module byte counts, folded away. The bar above already
-          shows the shape of it in colour; the numbers matter only when someone is
-          hunting for what filled a disk, and then they matter a great deal. */}
-      <SettingsDisclosure icon="📊" tint="var(--ink-faint)" label="What is using it"
-        sub={`${SLICES.length} sections`}>
-        {SLICES.map(s => {
-          // A server older than this build reports no `partial` slice at all.
-          // Rendering it as zero is right: the row then reads "0 files", which
-          // is true of a server that cannot have interrupted uploads pending.
-          const m = files.modules[s.key] ?? { files: 0, bytes: 0 }
-          return (
-            <SettingsRow key={s.key} icon={s.icon} tint={s.tint} label={s.label}
-              sub={`${m.files.toLocaleString()} file${m.files === 1 ? '' : 's'}`}
-              value={formatBytes(m.bytes)} />
-          )
-        })}
-        {admin && (
-          <SettingsRow icon="🗄️" tint="var(--c-investments)" label="Records"
-            sub="Expenses, reminders, activity log and the rest"
-            value={formatBytes(dbBytes)} />
-        )}
-      </SettingsDisclosure>
-    </SettingsGroup>
+      {!r.disk && (
+        <SettingsGroup title="Where it is kept">
+          <RecordsLocationRow />
+          <ReconcileRow />
+        </SettingsGroup>
+      )}
+    </>
   )
 }
 
@@ -1460,11 +1478,40 @@ function MyLicence() {
   const [busy, setBusy] = useState(false)
   const { user } = useAuth()
 
-  useEffect(() => {
-    api<LicenceStatus>('/api/licence/status').then(setLic).catch(() => { })
+  const [failed, setFailed] = useState(false)
+  const { go } = useNav()
+  const load = useCallback(() => {
+    setFailed(false)
+    api<LicenceStatus>('/api/licence/status').then(setLic).catch(() => setFailed(true))
   }, [])
+  useEffect(() => { load() }, [load])
 
-  if (!lic?.licensed) return null
+  // It used to render NOTHING unless the copy was licensed, so the publisher's
+  // own installation showed a "Licence & updates" page with no licence on it,
+  // which reads as broken. Every state now says what it is.
+  if (failed) return (
+    <SettingsGroup title="Licence">
+      <SettingsRow icon="⚠️" tint="var(--warn)" label="Could not read the licence"
+        sub="The server did not answer. Tap to try again." onClick={load} />
+    </SettingsGroup>
+  )
+  if (!lic) return (
+    <SettingsGroup title="Licence">
+      <SettingsRow icon="🎫" tint="var(--ink-faint)" label="Reading the licence…" />
+    </SettingsGroup>
+  )
+  if (!lic.licensed) return (
+    <SettingsGroup title="Licence"
+      footer={`This is the publisher's copy of ${appName()}: it issues licences to customers, so it does not need one itself and never expires.`}>
+      <SettingsRow icon="🎫" tint="var(--ok)" label="Publisher copy"
+        sub="Full version, every feature" value="No licence needed" />
+      <SettingsRow icon="📅" tint="var(--ink-faint)" label="Valid until" value="Never expires" />
+      {user?.can_admin && (
+        <SettingsRow icon="🔑" tint="var(--c-vault)" label="Licences you have issued"
+          sub="Customers, renewals and new keys" onClick={() => go('licences')} />
+      )}
+    </SettingsGroup>
+  )
   // Only the licence holder — the account whose email is inside the licence — may
   // change the key. A licensed copy has no admin to gate on, so we tie it to the
   // holder's email; the server enforces the same rule (licences.py::activate).
@@ -2696,7 +2743,11 @@ function RecordsLocationRow() {
   }, [])
   useEffect(() => { load() }, [load])
 
-  const where = st?.path || fallback
+  const raw = st?.path || fallback
+  // A database address is not something a person reads; say what it is.
+  const where = /^mysql/i.test(raw) ? (/127\.0\.0\.1|localhost/.test(raw) ? 'MySQL database on this computer' : 'MySQL database server')
+    : /^postgres/i.test(raw) ? 'PostgreSQL database'
+    : raw
   // Nothing to say and no fallback to fall back on: better absent than a row
   // whose value is an empty string.
   if (!where) return null

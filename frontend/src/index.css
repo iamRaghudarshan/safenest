@@ -3510,3 +3510,13 @@ html.on-auth .auth-bg { opacity: 0.3; }
 .pf-ic.big .ic { width: 21px; height: 21px; }
 .pf-nav.on .pf-ic, .pf-ic.big { color: #fff; }
 .nf-ic .ic { width: 20px; height: 20px; }
+.stg-legend { display: grid; gap: 2px; margin-top: 12px; }
+.stg-li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 40px; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+.stg-li:first-child { border-top: 0; }
+.stg-li i { width: 10px; height: 10px; border-radius: 3px; }
+.stg-li-l { display: grid; font-size: 13.5px; font-weight: 600; min-width: 0; }
+.stg-li-l small { font-size: 11.5px; font-weight: 400; color: var(--ink-soft); }
+.stg-li b { font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.stg-li em { font-style: normal; font-size: 12px; color: var(--ink-soft); text-align: right; font-variant-numeric: tabular-nums; }
+.stg-disk { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; font-size: 13.5px; }
+.stg-disk b { font-size: 20px; font-weight: 800; }
