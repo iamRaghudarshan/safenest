@@ -93,7 +93,9 @@ def check_user(db: Session, user_id: int) -> dict:
         if p.filename not in originals:
             missing_file.append({"id": p.id, "filename": p.filename,
                                  "trashed": int(p.is_trashed or 0)})
-        elif _thumb_name(p) not in thumbs:
+        elif _thumb_name(p) not in thumbs and (p.kind or "") != "video":
+            # A video whose poster frame could not be decoded (iPhone HEVC) has
+            # no thumbnail on purpose: the server draws a placeholder for it.
             # `elif`: a photo whose ORIGINAL is gone has bigger problems than
             # its thumbnail, and listing it twice reads as two faults.
             missing_thumb.append({"id": p.id, "filename": p.filename})

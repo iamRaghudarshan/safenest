@@ -8,7 +8,7 @@ import { useState, type ReactNode } from 'react'
 import {
   IcAlert, IcBell, IcBellOff, IcCalendar, IcChart, IcClock, IcCloud, IcDatabase, IcDoc, IcDrive,
   IcFolder, IcGlobe, IcHash, IcHelp, IcHourglass, IcImage, IcInfo, IcKey, IcLayers, IcList, IcLock,
-  IcMail, IcMonitor, IcPackage, IcPalette, IcPhone, IcPin, IcPulse, IcRefresh, IcSave, IcShield, IcSparkle,
+  IcMail, IcMonitor, IcPackage, IcPalette, IcPhone, IcPin, IcPulse, IcRefresh, IcSave, IcSearch, IcShield, IcSparkle,
   IcTicket, IcTick, IcUpload, IcUser, IcUsers, IcWifi,
 } from './icons'
 
@@ -24,7 +24,7 @@ const GLYPHS: Record<string, Glyph> = {
   '✉': IcMail, '⟳': IcRefresh, '▤': IcLayers, '☁': IcCloud, '?': IcHelp, '🧹': IcSparkle,
   '📍': IcPin, '🩺': IcPulse, '⚠': IcAlert, '💽': IcDrive, '📊': IcChart, '📅': IcCalendar,
   '⏳': IcHourglass, '#': IcHash, '🌐': IcGlobe, '📲': IcPhone, '📱': IcPhone, '⬆': IcUpload,
-  '📶': IcWifi, '🖥': IcMonitor, '🖼': IcImage, '🛡': IcShield,
+  '📶': IcWifi, '🖥': IcMonitor, '🖼': IcImage, '🛡': IcShield, '🔍': IcSearch,
   '🪟': IcMonitor, '🍎': IcMonitor, '🐧': IcMonitor, '💻': IcMonitor,
   // Two rows spelled their emoji as an escape in a JSX string, which JSX does
   // not unescape, so the tile showed the literal "\u{1FA7A}".

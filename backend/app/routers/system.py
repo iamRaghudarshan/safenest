@@ -656,7 +656,38 @@ def reconcile_report(user: User = Depends(get_current_user),
     showed a broken tile and nobody was told. See app/reconcile.py for why
     every component that could have noticed is written to look away.
     """
-    return reconcile.check_user(db, user.id)
+    if user.role != "admin":
+        return {**reconcile.check_user(db, user.id), "scope": "mine", "accounts": 1}
+    # An administrator is shown storage for the whole computer, so the check
+    # beside it must cover the whole computer too. Checking only the admin's
+    # own 41 items under a 4,572-file total read as "everything is fine" for
+    # files nobody had looked at.
+    return _reconcile_everyone(db)
+
+
+def _reconcile_everyone(db: Session) -> dict:
+    ids = [i for (i,) in db.query(User.id).order_by(User.id).all()]
+    total: dict = {}
+
+    def add(into: dict, part: dict) -> None:
+        for k, v in part.items():
+            if isinstance(v, bool):
+                continue
+            if isinstance(v, (int, float)):
+                into[k] = into.get(k, 0) + v
+            elif isinstance(v, dict):
+                add(into.setdefault(k, {}), v)
+            elif isinstance(v, list):
+                room = reconcile.SAMPLE - len(into.setdefault(k, []))
+                if room > 0:
+                    into[k].extend(v[:room])
+
+    clean = True
+    for uid in ids:
+        r = reconcile.check_user(db, uid)
+        clean = clean and bool(r.get("clean"))
+        add(total, {k: v for k, v in r.items() if k != "user_id"})
+    return {**total, "clean": clean, "scope": "everyone", "accounts": len(ids)}
 
 
 @router.post("/reconcile/repair")

@@ -1259,12 +1259,12 @@ function HostRows() {
 
 // -------------------------------------------------------------------- storage
 const SLICES = [
-  { key: 'gallery', label: 'Media', icon: '🖼️', tint: 'var(--c-gallery)' },
-  { key: 'documents', label: 'Files', icon: '📄', tint: 'var(--c-documents)' },
-  { key: 'avatars', label: 'Profile photo', icon: '👤', tint: 'var(--c-loans)' },
+  { key: 'gallery', label: 'Media', icon: '🖼️', tint: '#2457e6' },
+  { key: 'documents', label: 'Files', icon: '📄', tint: '#1f9d74' },
+  { key: 'avatars', label: 'Profile photo', icon: '👤', tint: '#7c4ddb' },
   // Uploads that were interrupted and have not been resumed yet. Shown because
   // it is real space on the drive; it clears itself after 48 hours.
-  { key: 'partial', label: 'Uploads in progress', icon: '⏳', tint: 'var(--c-reminders)' },
+  { key: 'partial', label: 'Uploads in progress', icon: '⏳', tint: '#c2417a' },
 ] as const
 
 /** How much room the app is taking on the computer that runs it.
@@ -1285,6 +1285,7 @@ const SLICES = [
 function ReconcileRow() {
   type Rep = {
     clean: boolean
+    scope?: 'mine' | 'everyone'
     gallery: { rows: number; files: number; missing_file: number
                missing_thumb: number; stray_file: number }
     documents: { rows: number; files: number; missing_file: number; stray_file: number }
@@ -1316,20 +1317,20 @@ function ReconcileRow() {
 
   return (
     <>
-      <SettingsRow icon="\u{1FA7A}" tint="var(--ink-faint)" label="Check my files"
+      <SettingsRow icon="🔍" tint="#c2417a" label="Find missing files"
         sub={rep
           ? (rep.clean
-              ? 'Everything on the disk matches the records.'
-              : `${rep.gallery.missing_file} photo file(s) missing, `
-                + `${rep.gallery.stray_file} unknown file(s), `
-                + `${rep.documents.missing_file} document(s) missing`)
-          : 'Compares what is on the disk with what the records say.'}
+              ? `All ${rep.scope === 'mine' ? 'your ' : ''}${(rep.gallery.rows + rep.documents.rows).toLocaleString()} photos and files are on this computer.`
+              : `${rep.gallery.missing_file} photo(s) and ${rep.documents.missing_file} file(s) missing`
+                + (rep.gallery.missing_thumb ? `, ${rep.gallery.missing_thumb} preview picture(s) missing` : '')
+                + (rep.gallery.stray_file ?`, ${rep.gallery.stray_file} unknown file(s) on the drive` : ''))
+          : 'Checks every photo and file in the app is still on this computer.'}
         value={<button className="btn sm" disabled={busy} onClick={run}>
           {busy ? '...' : rep ? 'Check again' : 'Check'}
         </button>} />
 
       {rep && !rep.clean && derived > 0 && (
-        <SettingsRow icon="\u{1F9F9}" tint="var(--ink-faint)" label="Leftover search data"
+        <SettingsRow icon="🧹" tint="#e08a1e" label="Leftover search data"
           sub={`${derived} row(s) belong to photos that no longer exist. `
                + 'Clearing them cannot lose anything - they are rebuilt from the photo.'}
           value={<button className="btn sm" disabled={busy} onClick={repair}>Clear</button>} />
@@ -1376,11 +1377,20 @@ function StorageUse() {
     // Optional-chained: a slice the running server does not report yet must
     // render as zero, not crash the whole settings screen.
     ...SLICES.map(s => ({ ...s, bytes: files.modules[s.key]?.bytes ?? 0 })),
-    ...(admin ? [{ key: 'db', label: 'Records', icon: '🗄️', tint: '#8a94a8', bytes: dbBytes }] : []),
+    ...(admin ? [{ key: 'db', label: 'Records', icon: '🗄️', tint: '#e08a1e', bytes: dbBytes }] : []),
   ].filter(p => p.bytes > 0)
 
   const mine = r.mine
   const diskUsed = r.disk ? r.disk.total - r.disk.free : 0
+
+  const kinds = [
+    ...SLICES.map(s => ({ key: s.key, label: s.label, icon: s.icon as string, tint: s.tint as string,
+      bytes: files.modules[s.key]?.bytes ?? 0, count: files.modules[s.key]?.files ?? 0 })),
+    ...(admin ? [{ key: 'db', label: 'Records', icon: '🗄️', tint: '#e08a1e', bytes: dbBytes, count: -1 }] : []),
+  ].filter(k => k.bytes > 0 || k.key === 'gallery' || k.key === 'documents')
+  const pct = (b: number) => total <= 0 || b <= 0 ? '' : b / total < 0.01 ? '<1%' : b < total && b / total > 0.99 ? '>99%' : `${Math.round((b / total) * 100)}%`
+  const usedPct = r.disk ? Math.round((diskUsed / r.disk.total) * 100) : 0
+  const low = !!r.disk && r.disk.free < 5e9
 
   return (
     <>
@@ -1392,67 +1402,51 @@ function StorageUse() {
           <div className="stg-total">{formatBytes(total)}</div>
           <div className="stg-sub">
             {files.files.toLocaleString()} file{files.files === 1 ? '' : 's'}
-            {admin && dbBytes > 0 && <> · plus {formatBytes(dbBytes)} of records</>}
             {admin && <> · yours {formatBytes(mine.bytes)}</>}
           </div>
           {total > 0 && (
-            <div className="stg-bar">
+            <div className="stg-bar2" role="img" aria-label="Share of storage by kind">
               {parts.map(p => (
                 <span key={p.key} title={`${p.label} — ${formatBytes(p.bytes)}`}
-                  style={{ width: `${Math.max(1.5, (p.bytes / total) * 100)}%`, background: p.tint }} />
+                  style={{ flexGrow: Math.max(0.8, (p.bytes / total) * 100), background: p.tint }} />
               ))}
             </div>
           )}
-          {/* The key to the bar, always visible. It used to be folded away under
-              "What is using it", which left a bar of colours nobody could read. */}
-          <div className="stg-legend">
-            {[
-              ...SLICES.map(s => ({ key: s.key, label: s.label, tint: s.tint,
-                bytes: files.modules[s.key]?.bytes ?? 0, count: files.modules[s.key]?.files ?? 0 })),
-              ...(admin ? [{ key: 'db', label: 'Records', tint: '#8a94a8', bytes: dbBytes, count: -1 }] : []),
-            ].filter(p => p.bytes > 0 || p.key === 'gallery' || p.key === 'documents').map(p => (
-              <div key={p.key} className="stg-li">
-                <i style={{ background: p.tint }} />
-                <span className="stg-li-l">{p.label}
-                  <small>{p.count >= 0 ? `${p.count.toLocaleString()} file${p.count === 1 ? '' : 's'}` : 'Expenses, reminders and the rest'}</small>
-                </span>
-                <b>{formatBytes(p.bytes)}</b>
-                <em>{total > 0 && p.bytes > 0 ? (p.bytes / total < 0.01 ? '<1%' : `${Math.round((p.bytes / total) * 100)}%`) : ''}</em>
+          <div className="stg-tiles">
+            {kinds.map(k => (
+              <div key={k.key} className="stg-tile" style={{ '--c': k.tint } as React.CSSProperties}>
+                <span className="stg-tile-ic">{settingsGlyph(k.icon)}</span>
+                <span className="stg-tile-l">{k.label}</span>
+                <b>{formatBytes(k.bytes)}</b>
+                <small>
+                  {k.count >= 0 ? `${k.count.toLocaleString()} file${k.count === 1 ? '' : 's'}` : 'Expenses and the rest'}
+                  {pct(k.bytes) && <> · {pct(k.bytes)}</>}
+                </small>
               </div>
             ))}
           </div>
         </SettingsBlock>
       </SettingsGroup>
 
-      {r.disk && (
-        <SettingsGroup title="This computer's drive">
+      <SettingsGroup title={r.disk ? "This computer's drive" : 'Where it is kept'}>
+        {r.disk && (
           <SettingsBlock>
-            <div className="stg-disk">
-              <span><b>{formatBytes(r.disk.free)}</b> free</span>
-              <span className="muted">{formatBytes(diskUsed)} used of {formatBytes(r.disk.total)}</span>
+            <div className="stg-drive">
+              <div className="stg-ring" style={{ background: `conic-gradient(${low ? 'var(--warn)' : '#2457e6'} 0 ${usedPct}%, var(--line) ${usedPct}% 100%)` }}>
+                <span>{usedPct}%<small>used</small></span>
+              </div>
+              <div className="stg-drive-t">
+                <div className="stg-drive-free" style={low ? { color: 'var(--warn)' } : undefined}>{formatBytes(r.disk.free)} free</div>
+                <div className="stg-sub">{formatBytes(diskUsed)} used of {formatBytes(r.disk.total)}</div>
+                {low && <div className="stg-sub" style={{ color: 'var(--warn)' }}>
+                  Less than 5 GB left. New photos and files stop saving when the drive is full.</div>}
+              </div>
             </div>
-            <div className="stg-bar">
-              <span style={{ width: `${(diskUsed / r.disk.total) * 100}%`,
-                background: r.disk.free < 5e9 ? 'var(--warn)' : 'var(--brand)' }} />
-            </div>
-            {r.disk.free < 5e9 && (
-              <p className="form-hint warn" style={{ margin: '8px 0 0' }}>
-                Less than 5 GB left. New photos and files will stop saving when the drive is full.
-              </p>
-            )}
           </SettingsBlock>
-          {/* Where the records physically are, and the check that the files on
-              disk match them. */}
-          <RecordsLocationRow />
-          <ReconcileRow />
-        </SettingsGroup>
-      )}
-      {!r.disk && (
-        <SettingsGroup title="Where it is kept">
-          <RecordsLocationRow />
-          <ReconcileRow />
-        </SettingsGroup>
-      )}
+        )}
+        <RecordsLocationRow />
+        <ReconcileRow />
+      </SettingsGroup>
     </>
   )
 }
@@ -2753,7 +2747,7 @@ function RecordsLocationRow() {
   if (!where) return null
   return (
     <>
-      <SettingsRow icon="🗄️" tint="var(--c-investments)" label="Records kept in"
+      <SettingsRow icon="🗄️" tint="#0f8a8a" label="Records kept in"
         sub={st && st.size_bytes
           ? `${where} — ${formatBytes(st.size_bytes)}`
           : where}
