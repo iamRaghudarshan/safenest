@@ -81,7 +81,7 @@ export default function Profile() {
         {/* Plain by default. A tool that shows your photographs and your
             paperwork should be a quiet surface behind them; the scene is kept
             because somebody chose it, but it is now a choice. */}
-        <SettingsRow icon="\u{1F5BC}" tint="var(--ink-faint)" label="Background"
+        <SettingsRow icon="🖼️" tint="var(--ink-faint)" label="Background"
           sub={backdropPref() === 'plain'
             ? 'Plain, so photos and documents are read against nothing.'
             : 'The nature scene, behind everything.'}
