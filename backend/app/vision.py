@@ -212,10 +212,21 @@ def _clip_text():
         with _lock:
             if "clip_t" not in _state:
                 import onnxruntime as ort
-                from transformers import CLIPTokenizerFast
+                # The `tokenizers` library reads the same tokenizer.json that
+                # transformers' CLIPTokenizerFast wraps, and gives identical ids
+                # (checked on 12 queries incl. Kannada, Hindi, emoji, 400 chars).
+                # Importing transformers cost 2.7 s and a lot of memory on the
+                # first search after every restart; this loads in 0.1 s.
+                from tokenizers import Tokenizer
+                # An unpadded copy, for counting the pieces a word breaks into.
+                _state["clip_tok_plain"] = Tokenizer.from_file(str(CLIP_DIR / "tokenizer.json"))
+                tok = Tokenizer.from_file(str(CLIP_DIR / "tokenizer.json"))
+                pad = "<|endoftext|>"
+                tok.enable_truncation(77)
+                tok.enable_padding(length=77, pad_id=tok.token_to_id(pad), pad_token=pad)
                 _state["clip_t"] = (
                     ort.InferenceSession(str(CLIP_TEXT), providers=["CPUExecutionProvider"]),
-                    CLIPTokenizerFast.from_pretrained(str(CLIP_DIR)),
+                    tok,
                 )
     return _state["clip_t"]
 
@@ -243,6 +254,12 @@ def embed_image(pil) -> "np.ndarray | None":
     return _unit(raw.ravel().astype(np.float32))
 
 
+def clip_token_count(word: str) -> int:
+    """How many CLIP tokens a word breaks into, without the start/end markers."""
+    _clip_text()
+    return len(_state["clip_tok_plain"].encode(word, add_special_tokens=False).ids)
+
+
 def embed_text(query: str) -> "np.ndarray | None":
     """512-d unit vector in the SAME space as embed_image, so a dot product between
     them is a relevance score."""
@@ -250,8 +267,7 @@ def embed_text(query: str) -> "np.ndarray | None":
         return None
     session, tokeniser = _clip_text()
     try:
-        ids = tokeniser([query.strip()], padding="max_length", max_length=77,
-                        truncation=True, return_tensors="np")["input_ids"].astype(np.int64)
+        ids = np.array([tokeniser.encode(query.strip()).ids], dtype=np.int64)
         raw = session.run(None, {"input_ids": ids})[0]
     except Exception:
         return None

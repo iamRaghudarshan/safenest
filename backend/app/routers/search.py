@@ -37,6 +37,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import threading
 import unicodedata
 from datetime import date, timedelta
 
@@ -563,6 +564,34 @@ def _allowed(db: Session, user: User) -> set[str] | None:
 
 
 # ── the endpoint ──────────────────────────────────────────────────────────────
+
+_warming = threading.Lock()
+
+
+def _warm_models() -> None:
+    """Load the two text models search uses, so the first query is not the one
+    that pays for loading them (about 1.5 s). Loaded on demand rather than at
+    startup because together they hold well over 100 MB, and this PC has run
+    out of memory before; a search box opening is the signal they are wanted."""
+    if not _warming.acquire(blocking=False):
+        return                                  # already loading
+    try:
+        meaning.available()
+        if vision.clip_available():
+            vision._clip_text()
+    except Exception:  # noqa: BLE001 - warming is a nicety; search loads them anyway
+        pass
+    finally:
+        _warming.release()
+
+
+@router.post("/warm")
+def warm(user: User = Depends(get_current_user)):
+    """Called when a search box opens. Returns at once; the loading happens
+    behind it, while the person is still typing."""
+    threading.Thread(target=_warm_models, name="search-warm", daemon=True).start()
+    return {"ok": True}
+
 
 @router.get("")
 def search(q: str = "", limit: int = PER_KIND,

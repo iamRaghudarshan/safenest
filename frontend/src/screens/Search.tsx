@@ -103,6 +103,9 @@ export default function Search() {
   const latest = useRef(0)
 
   useEffect(() => { box.current?.focus() }, [])
+  // Ask the server to load its search models now, while the person types, so
+  // the first query after a restart does not wait for them. Fire and forget.
+  useEffect(() => { api('/api/search/warm', { method: 'POST' }).catch(() => {}) }, [])
   useEffect(() => { lastQuery = q; lastFilter = filter }, [q, filter])
 
   const run = useCallback(async (text: string, f: string) => {

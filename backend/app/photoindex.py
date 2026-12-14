@@ -107,7 +107,6 @@ def query_quality(query: str) -> str:
     if not words or not vision.clip_available():
         return "junk"
     try:
-        _, tok = vision._clip_text()
         # A bare number describes nothing a camera could have seen.
         if all(w.isdigit() for w in words):
             return "junk"
@@ -115,7 +114,7 @@ def query_quality(query: str) -> str:
         for w in words:
             if w.isdigit():
                 continue
-            n = len(tok(w, add_special_tokens=False)["input_ids"])
+            n = vision.clip_token_count(w)
             if n >= 4 or (n >= 3 and len(w) <= 7) or 2 * n > len(w) > 1:
                 return "junk"
             if n >= 2:
