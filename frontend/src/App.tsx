@@ -122,9 +122,10 @@ function Sidebar() {
   // Photos and Files lead (they are what SafeNest is for); the rest follow.
   const LEAD: string[] = ['gallery', 'documents']
   const leadLabel: Record<string, string> = { gallery: 'Media', documents: 'Files' }
-  const group = (label: string, items: React.ReactNode[]) => items.length === 0 ? null : (
+  // Each group heading in its own colour (the same as the top menu's groups).
+  const group = (label: string, tone: string, items: React.ReactNode[]) => items.length === 0 ? null : (
     <div key={label} className="sb-sec">
-      <div className="sb-label">{label}</div>
+      <div className="sb-label" style={{ '--sbt': tone } as React.CSSProperties}>{label}</div>
       <div className="sb-group">{items}</div>
     </div>
   )
@@ -148,15 +149,15 @@ function Sidebar() {
       <nav className="sb-nav">
         {/* Grouped the way people think about their things, each group under a
             small heading with a rule — POSO's layout. Admin sits last. */}
-        {group('Keep', [
+        {group('Keep', '#2549E0', [
           Item('home', 'Home', IcHome, '#2549E0'),
           ...LEAD.filter((k) => can(k as ModuleKey)).map((k) =>
             Item(k, leadLabel[k], MODULES[k as ModuleKey].Icon, MODULES[k as ModuleKey].color)),
           ...Object.entries(TOOLS).filter(([, t]) => can(t.gate)).map(([k, t]) => Item(k, t.label, t.Icon, t.color)),
         ])}
-        {group('Money', MONEY.filter((k) => can(k)).map((k) => Item(k, MODULES[k].label, MODULES[k].Icon, MODULES[k].color)))}
-        {group('Day to day', DAILY.filter((k) => can(k)).map((k) => Item(k, MODULES[k].label, MODULES[k].Icon, MODULES[k].color)))}
-        {user?.can_admin && group('Administration', [
+        {group('Money', '#EA580C', MONEY.filter((k) => can(k)).map((k) => Item(k, MODULES[k].label, MODULES[k].Icon, MODULES[k].color)))}
+        {group('Day to day', '#7C3AED', DAILY.filter((k) => can(k)).map((k) => Item(k, MODULES[k].label, MODULES[k].Icon, MODULES[k].color)))}
+        {user?.can_admin && group('Administration', '#0D9488', [
           Item('analytics', 'Overview', IcTrend, '#2549E0'),
           Item('admin', 'Users & access', IcShield, '#7C3AED'),
           Item('licences', 'Licences', IcLock, '#0D9488'),

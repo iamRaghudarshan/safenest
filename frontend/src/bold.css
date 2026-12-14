@@ -2472,3 +2472,20 @@ html[data-topbar='colour'] .ab-conn { background: rgba(255, 255, 255, .18); colo
    only while one of its menus is open: above page headers and page menus (90),
    below date pickers and scrims (120+). */
 html .appbar:has(.dd-pop), html[data-menu] .topnav:has(.dd-pop) { z-index: 100; }   /* as specific as html[data-menu='top'] .topnav */
+
+/* Side-menu group headings: coloured, no rule after them (the rows keep their
+   own lines). A small dot in the group's colour leads the name. Collapsed, the
+   name is hidden and the rule comes back as the divider between groups. */
+.sidebar .sb-label { color: var(--sbt, #64748b); font-size: 10.5px; font-weight: 800; letter-spacing: .08em; }
+.sidebar .sb-label::before { content: ''; width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--sbt, #64748b);
+                             box-shadow: 0 0 0 3px color-mix(in srgb, var(--sbt, #64748b) 18%, transparent); }
+.sidebar .sb-label::after { display: none; }
+html[data-sidebar='colour'] .sidebar .sb-label { color: color-mix(in srgb, var(--sbt, #fff) 45%, #fff); }
+html[data-sidebar='colour'] .sidebar .sb-label::before { background: color-mix(in srgb, var(--sbt, #fff) 60%, #fff); }
+:root[data-theme='dark'] .sidebar .sb-label { color: color-mix(in srgb, var(--sbt, #94a3b8) 70%, #fff); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .sidebar .sb-label { color: color-mix(in srgb, var(--sbt, #94a3b8) 70%, #fff); }
+}
+html[data-sbcollapsed='1'] .sidebar .sb-label::before { display: none; }
+html[data-sbcollapsed='1'] .sidebar .sb-label::after { display: block; content: ''; flex: 1; height: 2px; border-radius: 2px;
+                                                     background: color-mix(in srgb, var(--sbt, #e2e8f0) 45%, transparent); }
