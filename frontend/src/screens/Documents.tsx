@@ -17,7 +17,7 @@ import type { DocFolder, DocumentItem, DocumentsData, MasterItem } from '../type
 import { DateField } from '../DatePicker'
 import { BinView } from './BinView'
 import { isIOS } from '../notifications'
-import { ContextMenu, DetailsPanel, DropOverlay, filesFromDrop, saveBlob, takeUnfinishedUpload, uploadFiles, uploadFolder, type MenuItem, type UploadProgress } from './driveKit'
+import { ContextMenu, DetailsPanel, DropOverlay, canPickFolder, filesFromDrop, pendingOf, pickFolder, saveBlob, takeUnfinishedUpload, uploadFiles, uploadFolder, type MenuItem, type Pending, type UploadProgress } from './driveKit'
 
 type Cat = { key: string; label: string; emoji: string }
 
@@ -290,17 +290,17 @@ export default function Documents() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  async function runUpload(files: File[], asFolder = false, pathOf?: (f: File) => string | undefined) {
-    if (!files.length) return
+  async function runUpload(items: Pending[], asFolder = false) {
+    if (!items.length) return
     // Two uploads at once fought over one progress bar and one crash marker.
     if (uploading.current) { toast('An upload is still running. Wait for it to finish.'); return }
     uploading.current = true
     try {
       const target = uploadTarget()
-      setUpProg({ done: 0, total: files.length, failed: 0, name: files[0].name })
+      setUpProg({ done: 0, total: items.length, failed: 0, name: items[0].name })
       const r = asFolder
-        ? await uploadFolder(files, target, setUpProg, pathOf)
-        : await uploadFiles(files, target, setUpProg)
+        ? await uploadFolder(items, target, setUpProg)
+        : await uploadFiles(items, target, setUpProg)
       setTimeout(() => setUpProg(null), 1800)
       const skipped = r.skipped ? ` · ${r.skipped} empty or system file${r.skipped === 1 ? '' : 's'} skipped` : ''
       toast(r.failed.length
@@ -317,7 +317,26 @@ export default function Documents() {
   function pickFile(f: FileList | null) {
     if (!f || !f.length) return
     if (f.length === 1) setAddFile(f[0])
-    else runUpload([...f])
+    else runUpload([...f].map((x) => pendingOf(x, x.name)))
+  }
+
+  /** "Folder upload". Chrome and Edge read the folder in the page, a batch at
+   *  a time, with a count on screen; other browsers use the folder input. */
+  async function chooseFolder() {
+    if (!canPickFolder) { folderRef.current?.click(); return }
+    if (uploading.current) { toast('An upload is still running. Wait for it to finish.'); return }
+    try {
+      const picked = await pickFolder((n) =>
+        setUpProg({ done: 0, total: n, failed: 0, name: 'Reading the folder…', reading: true }))
+      if (!picked) { setUpProg(null); return }
+      if (!picked.items.length) { setUpProg(null); toast(`"${picked.name}" has no files to upload`); return }
+      await runUpload(picked.items, true)
+    } catch (e) {
+      setUpProg(null)
+      // Chrome refuses some folders outright (the drive root, Windows, your
+      // whole user folder) and says so in its own dialog; this is the rest.
+      toast(`That folder could not be read: ${errorMessage(e)}`)
+    }
   }
 
   async function createFolder(name: string) {
@@ -580,7 +599,7 @@ export default function Documents() {
                 there copies every file before the page sees any of them, and a
                 big folder takes the browser down with it. File upload is the
                 way in on those. */}
-            {!isIOS() && <button className="dd-item mm-item" onClick={() => { close(); folderRef.current?.click() }}><span className="mm-row">{ActIc.folder}<span>Folder upload</span></span><small>A whole folder, sub-folders kept</small></button>}
+            {!isIOS() && <button className="dd-item mm-item" onClick={() => { close(); void chooseFolder() }}><span className="mm-row">{ActIc.folder}<span>Folder upload</span></span><small>A whole folder, sub-folders kept</small></button>}
             <button className="dd-item mm-item" onClick={() => { close(); setScanning(true) }}><span className="mm-row">{ActIc.scan}<span>Scan a document</span></span><small>With the camera</small></button>
             <button className="dd-item mm-item" onClick={() => { close(); setNewFolder(true) }}><span className="mm-row">{ActIc.folder}<span>New folder</span></span><small>Inside the folder you are in</small></button>
           </>}
@@ -613,8 +632,8 @@ export default function Documents() {
         if (!canEdit) return
         // A dropped folder is walked and keeps its sub-folders, as the
         // folder picker does; plain files go in as before.
-        filesFromDrop(e.dataTransfer).then(({ files, paths, hasFolder }) =>
-          hasFolder ? runUpload(files, true, (f) => paths.get(f)) : runUpload(files))
+        filesFromDrop(e.dataTransfer).then(({ items, hasFolder }) => runUpload(items, hasFolder))
+          .catch((err) => toast(`Those files could not be read: ${errorMessage(err)}`))
       }}>
       {/* The Files banner: name and size on the left, one big search in the
           middle, the bin and "+ New" on the right. */}
@@ -635,7 +654,7 @@ export default function Documents() {
         onChange={(e) => { pickFile(e.target.files); e.currentTarget.value = '' }} />
       <input ref={folderRef} type="file" hidden multiple
         {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
-        onChange={(e) => { const f = e.target.files; if (f) runUpload([...f], true); e.currentTarget.value = '' }} />
+        onChange={(e) => { const f = e.target.files; if (f) runUpload([...f].map((x) => pendingOf(x)), true); e.currentTarget.value = '' }} />
 
       {sel.size > 0 && (
         <div className="selbar">
@@ -848,7 +867,9 @@ export default function Documents() {
       {upProg && (
         <div className="drv-up" role="status">
           <div className="drv-up-h">
-            <strong>{upProg.done < upProg.total ? `Uploading ${upProg.done + 1} of ${upProg.total}` : `${upProg.total - upProg.failed} uploaded`}</strong>
+            <strong>{upProg.reading ? `Reading folder… ${upProg.total.toLocaleString()} files`
+              : upProg.done < upProg.total ? `Uploading ${(upProg.done + 1).toLocaleString()} of ${upProg.total.toLocaleString()}`
+              : `${(upProg.total - upProg.failed).toLocaleString()} uploaded`}</strong>
             {upProg.failed > 0 && <span className="bad">{upProg.failed} failed</span>}
           </div>
           <div className="drv-up-bar"><i style={{ width: `${Math.round((upProg.done / Math.max(1, upProg.total)) * 100)}%` }} /></div>
