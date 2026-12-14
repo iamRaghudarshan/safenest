@@ -5,7 +5,7 @@
 // alert is therefore also written server-side and shown here, so nothing is missed
 // just because the phone didn't buzz.
 import { useCallback, useEffect, useState } from 'react'
-import { api } from '../api'
+import { api, errorMessage } from '../api'
 import { useNav } from '../nav'
 import { useToast } from '../toast'
 import { TopBar, Spinner, Empty, Sheet } from '../ui'
@@ -65,7 +65,13 @@ export default function Notifications() {
   async function remove(n: InboxItem) {
     setItems((xs) => xs?.filter((x) => x.id !== n.id) ?? null)
     if (!n.read) setUnread((u) => Math.max(0, u - 1))
-    api(`/api/notifications/inbox/${n.id}`, { method: 'DELETE' }).catch(() => {})
+    // Removed from the list at once; if the computer refuses, it comes back
+    // and the person is told, instead of reappearing on the next visit.
+    api(`/api/notifications/inbox/${n.id}`, { method: 'DELETE' }).catch((e) => {
+      setItems((xs) => (xs && !xs.some((x) => x.id === n.id) ? [n, ...xs] : xs))
+      if (!n.read) setUnread((u) => u + 1)
+      toast(errorMessage(e))
+    })
   }
 
   async function clearAll() {
