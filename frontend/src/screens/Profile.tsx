@@ -3,9 +3,9 @@ import { TimeField } from '../DatePicker'
 import { backdropPref, setBackdropPref } from '../NatureBackdrop'
 import { api, ApiError, errorMessage, tokenStore } from '../api'
 import { useAuth } from '../auth'
-import { useNav } from '../nav'
+import { useNav, useOverlayBack } from '../nav'
 import { useToast } from '../toast'
-import { TopBar, Segment, Sheet, Field } from '../ui'
+import { TopBar, Sheet, Field } from '../ui'
 import { IcLogout, IcLock } from '../icons'
 import { getTheme, applyTheme, type Theme, ACCENTS, getAccent, applyAccent, getTopBar, getSideBar, applyBars, type Accent, type BarStyle } from '../theme'
 import { fmtDateTime, fmtTime } from '../format'
@@ -43,174 +43,209 @@ export default function Profile() {
   function pickAccent(a: Accent) { setAccent(a); applyAccent(a) }
   function pickBars(top: BarStyle, side: BarStyle) { setTopBar(top); setSideBar(side); applyBars(top, side) }
 
-  return (
-    <div className="screen">
-      <TopBar title="Profile" />
+  // Eight groups, one shown at a time. The screen used to be eleven sections
+  // stacked into one 5,000-pixel scroll, with Appearance, Media, exports and
+  // licence all at the same level; nobody could find a thing on it.
+  const groups = PROFILE_GROUPS.filter((g) =>
+    (g.id !== 'photos' || can('gallery')) && (g.id !== 'admin' || !!user?.can_admin))
+  const wide = useWide()
+  const [picked, setPicked] = useState<GroupId | null>(() => {
+    const s = sessionStorage.getItem('profile.group') as GroupId | null
+    return s && PROFILE_GROUPS.some((g) => g.id === s) ? s : null
+  })
+  function pick(id: GroupId | null) {
+    setPicked(id)
+    if (id) sessionStorage.setItem('profile.group', id); else sessionStorage.removeItem('profile.group')
+  }
+  // On a wide screen something is always open; on a phone-width screen the
+  // list is the home and a group is a page on top of it.
+  const open = groups.find((g) => g.id === picked) ?? (wide ? groups[0] : null)
 
-      {/* Tapping the card opens the edit sheet, so the "Edit profile" row that used
-          to sit directly underneath it was a second door to the same room, eight
-          pixels away. Gone, rather than kept for discoverability - two controls for
-          one action is how a settings screen starts growing, and this one had
-          reached eighteen top-level sections. */}
-      <button className="set-hero" onClick={() => setEditOpen(true)}>
-        <Avatar size={58} />
-        <div className="set-hero-main">
-          <div className="set-hero-name">{user?.name}</div>
-          <div className="set-hero-mail">{user?.email}</div>
-          {/* What the account may do, not what its row happens to say. This is
-              the badge the customer read as "admin" on a copy that is meant to
-              have no administrator - and it said so while every admin call was
-              already coming back 403. */}
-          <span className="set-hero-role">{user?.can_admin ? 'admin' : 'user'}</span>
-        </div>
-        <span className="set-chev" aria-hidden="true">›</span>
+  const signOut = (
+    <button className="pf-nav pf-out" onClick={logout}>
+      <span className="pf-ic"><IcLogout className="ic" /></span><span className="pf-nav-t">Sign out</span>
+    </button>
+  )
+
+  const menu = (
+    <nav className="pf-rail" aria-label="Profile sections">
+      <button className="pf-me" onClick={() => setEditOpen(true)}>
+        <Avatar size={wide ? 40 : 52} />
+        <span className="pf-me-t">
+          <b>{user?.name}</b>
+          <small>{user?.email}</small>
+          <i>{user?.can_admin ? 'Admin' : 'User'}</i>
+        </span>
       </button>
+      <div className="pf-navs">
+        {groups.map((g) => (
+          <button key={g.id} className={`pf-nav${open?.id === g.id && wide ? ' on' : ''}`}
+            style={{ '--k': g.colour } as React.CSSProperties} onClick={() => pick(g.id)}>
+            <span className="pf-ic">{g.icon}</span>
+            <span className="pf-nav-t">{g.label}{!wide && <small>{g.sub}</small>}</span>
+            {!wide && <span className="set-chev" aria-hidden="true">›</span>}
+          </button>
+        ))}
+      </div>
+      {signOut}
+    </nav>
+  )
 
-      <SettingsGroup title="Account">
-        <SettingsRow icon={<IcLock className="ic" />} tint="var(--c-vault)" label="Change password"
-          sub="Update your account password" onClick={() => setPwOpen(true)} />
-        <TwoFactorRow />
-        <SettingsRow icon="📋" tint="var(--c-insurance)" label="Activity log"
-          sub="Everything added, edited or deleted" onClick={() => go('activity')} />
-        {/* Who may sign in is a fact about this account's household, not about
-            hosting - it used to sit three sections further down, past the firewall. */}
-        <HouseholdRow />
-      </SettingsGroup>
+  const pane = open && (
+    <section className="pf-pane" style={{ '--k': open.colour } as React.CSSProperties}>
+      {!wide && <PaneBack onBack={() => pick(null)} />}
+      <header className="pf-head">
+        {!wide && <button className="pf-back" onClick={() => pick(null)} aria-label="Back to Profile">‹</button>}
+        <span className="pf-ic big">{open.icon}</span>
+        <div><h2>{open.label}</h2><p>{open.sub}</p></div>
+      </header>
+      <div className="pf-body">
+        {open.id === 'account' && (
+          <SettingsGroup title="Sign-in">
+            <SettingsRow icon="👤" tint="var(--c-loans)" label="Edit profile"
+              sub="Name, photo and email" onClick={() => setEditOpen(true)} />
+            <SettingsRow icon={<IcLock className="ic" />} tint="var(--c-vault)" label="Change password"
+              sub="Update your account password" onClick={() => setPwOpen(true)} />
+            <TwoFactorRow />
+            <HouseholdRow />
+            <SettingsRow icon="📋" tint="var(--c-insurance)" label="Activity log"
+              sub="Everything added, edited or deleted" onClick={() => go('activity')} />
+          </SettingsGroup>
+        )}
 
-      <SettingsGroup title="Appearance">
-        {/* Plain by default. A tool that shows your photographs and your
-            paperwork should be a quiet surface behind them; the scene is kept
-            because somebody chose it, but it is now a choice. */}
-        <SettingsRow icon="🖼️" tint="var(--ink-faint)" label="Background"
-          sub={backdropPref() === 'plain'
-            ? 'Plain, so photos and documents are read against nothing.'
-            : 'The nature scene, behind everything.'}
-          value={
-            <div className="seg2">
-              <button className={backdropPref() === 'plain' ? 'on' : ''}
-                onClick={() => { setBackdropPref('plain'); bump((n) => n + 1) }}>Plain</button>
-              <button className={backdropPref() === 'scene' ? 'on' : ''}
-                onClick={() => { setBackdropPref('scene'); bump((n) => n + 1) }}>Scene</button>
-            </div>
-          } />
-        <SettingsBlock>
-          <Segment value={theme} onChange={changeTheme}
-            options={[{ value: 'light', label: '☀️ Light' }, { value: 'dark', label: '🌙 Dark' }, { value: 'system', label: '⚙️ Auto' }]} />
-        </SettingsBlock>
-        {/* One colour drives the top bar, page and card headers, table headers,
-            the open menu item and the buttons, so they always match. Saved on
-            this device. */}
-        <SettingsBlock>
-          <div className="acc-title">Theme colour</div>
-          <div className="acc-swatches" role="radiogroup" aria-label="Theme colour">
-            {(Object.keys(ACCENTS) as Accent[]).map((k) => (
-              <button key={k} role="radio" aria-checked={accent === k} title={ACCENTS[k].label}
-                className={`acc-sw${accent === k ? ' on' : ''}`} onClick={() => pickAccent(k)}
-                style={{ background: `linear-gradient(135deg, ${ACCENTS[k].shades[0]}, ${ACCENTS[k].shades[2]})` }}>
-                <span>{ACCENTS[k].label}</span>
-              </button>
-            ))}
-          </div>
-          <div className="acc-rows">
-            <div className="acc-row"><span>Top bar</span>
-              <div className="seg2">
-                <button className={topBar === 'white' ? 'on' : ''} onClick={() => pickBars('white', sideBar)}>White</button>
-                <button className={topBar === 'colour' ? 'on' : ''} onClick={() => pickBars('colour', sideBar)}>Colour</button>
+        {open.id === 'look' && (
+          <div className="pf-looks">
+            <div className="pf-opt">
+              <p className="pf-ol">Mode</p>
+              <div className="pf-pick three" role="radiogroup" aria-label="Mode">
+                {([['light', 'Light', ''], ['dark', 'Dark', ' dark'], ['system', 'Auto', ' auto']] as const).map(([v, l, c]) => (
+                  <button key={v} role="radio" aria-checked={theme === v}
+                    className={`pf-pc${theme === v ? ' on' : ''}`} onClick={() => changeTheme(v)}>
+                    <span className={`pf-mini${c}`}><i className="tb" /><i className="sm" /></span>{l}
+                  </button>
+                ))}
               </div>
             </div>
-            <div className="acc-row"><span>Side menu</span>
-              <div className="seg2">
-                <button className={sideBar === 'white' ? 'on' : ''} onClick={() => pickBars(topBar, 'white')}>White</button>
-                <button className={sideBar === 'colour' ? 'on' : ''} onClick={() => pickBars(topBar, 'colour')}>Colour</button>
+            <div className="pf-opt">
+              <p className="pf-ol">Theme colour <small>{ACCENTS[accent].label}</small></p>
+              <div className="pf-dots" role="radiogroup" aria-label="Theme colour">
+                {(Object.keys(ACCENTS) as Accent[]).map((k) => (
+                  <button key={k} role="radio" aria-checked={accent === k} title={ACCENTS[k].label}
+                    className={accent === k ? 'on' : ''} onClick={() => pickAccent(k)}
+                    style={{ background: ACCENTS[k].shades[1], color: ACCENTS[k].shades[1] }}>
+                    {accent === k && <span>✓</span>}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="pf-opt-row" style={{ '--acc': ACCENTS[accent].shades[1] } as React.CSSProperties}>
+              <div className="pf-opt">
+                <p className="pf-ol">Top bar</p>
+                <div className="pf-pick">
+                  <button className={`pf-pc${topBar === 'white' ? ' on' : ''}`} onClick={() => pickBars('white', sideBar)}>
+                    <span className="pf-mini"><i className="tb" /><i className="sm" /></span>White</button>
+                  <button className={`pf-pc${topBar === 'colour' ? ' on' : ''}`} onClick={() => pickBars('colour', sideBar)}>
+                    <span className="pf-mini ctb"><i className="tb" /><i className="sm" /></span>Colour</button>
+                </div>
+              </div>
+              <div className="pf-opt">
+                <p className="pf-ol">Side menu</p>
+                <div className="pf-pick">
+                  <button className={`pf-pc${sideBar === 'white' ? ' on' : ''}`} onClick={() => pickBars(topBar, 'white')}>
+                    <span className="pf-mini"><i className="tb" /><i className="sm" /></span>White</button>
+                  <button className={`pf-pc${sideBar === 'colour' ? ' on' : ''}`} onClick={() => pickBars(topBar, 'colour')}>
+                    <span className="pf-mini csm"><i className="tb" /><i className="sm" /></span>Colour</button>
+                </div>
+              </div>
+              {/* Plain by default: photos and paperwork read best against
+                  nothing. The scene stays because somebody chose it. */}
+              <div className="pf-opt">
+                <p className="pf-ol">Background</p>
+                <div className="pf-pick">
+                  <button className={`pf-pc${backdropPref() === 'plain' ? ' on' : ''}`}
+                    onClick={() => { setBackdropPref('plain'); bump((n) => n + 1) }}>
+                    <span className="pf-mini"><i className="tb" /><i className="sm" /></span>Plain</button>
+                  <button className={`pf-pc${backdropPref() === 'scene' ? ' on' : ''}`}
+                    onClick={() => { setBackdropPref('scene'); bump((n) => n + 1) }}>
+                    <span className="pf-mini scene"><i className="tb" /><i className="sm" /></span>Scene</button>
+                </div>
               </div>
             </div>
           </div>
-        </SettingsBlock>
-        {/* Was a group of its own called "Customization", holding one row. A
-            heading over a single item is noise; both of these are "how the app
-            looks and what is in its dropdowns". */}
-        <SettingsRow icon="🗂️" tint="var(--c-expenses)" label="Manage lists"
-          sub="Custom categories, banks and more" onClick={() => go('masters')} />
-      </SettingsGroup>
+        )}
 
-      {/* The notification *history* used to live under a separate "My data"
-          heading, so the screen had two different things called Notifications. */}
-      <NotificationSettings onOpenHistory={() => go('notifications')} />
+        {open.id === 'notify' && <NotificationSettings onOpenHistory={() => go('notifications')} />}
 
-      {can('gallery') && <>
-        <PhotoIndexCard />
-        <SettingsGroup title="Media">
-          <SettingsRow icon="🧹" tint="var(--c-gallery)" label="Find duplicate photos"
-            sub="Remove exact copies" onClick={() => go('gallery', 'duplicates')} />
-          <SettingsRow icon="🔍" tint="var(--c-reminders)" label="Find similar photos"
-            sub="Resized, re-saved or edited copies" onClick={() => go('gallery', 'similar')} />
-          {/* Was "Photos from your phone", a whole section for one row. It now sits
-              beside the other two photo tools, and is gated on the gallery module -
-              setting up a photo backup you have no permission to look at was never
-              useful. */}
-          <PhoneBackupRow />
-        </SettingsGroup>
-      </>}
-
-      {/* One section instead of four. "Reaching this app", "Use it on your phone",
-          "Act as my server" and "On my Wi-Fi" were four headings for one question -
-          can I open this from somewhere else - and between them they printed the
-          Wi-Fi address three times and the web address four. */}
-      <AccessSection onOpenWeb={() => setWebOpen(true)} />
-
-      {/* The three exports were split across two distant groups and worded as three
-          unrelated features. They are one ladder: each rung carries everything the
-          rung above it does, plus more. Said plainly and in order, nobody has to
-          guess which one they want. */}
-      <SettingsGroup title="Move to another computer"
-        footer="Each one includes everything above it. All of them write a folder you can copy to a USB drive - nothing is uploaded anywhere.">
-        <SettingsRow icon="💾" tint="var(--c-investments)" label="My records"
-          sub="Yours alone, with a copy of the app to read them"
-          onClick={() => setExportScope('mine')} />
-        {user?.can_admin && <>
-          <SettingsRow icon="🗄️" tint="var(--c-cards)" label="Everyone's records"
-            sub="Every account on this computer, and all their files"
-            onClick={() => setExportScope('all')} />
-          <SettingsRow icon="📦" tint="var(--c-expenses)" label="The whole installation"
-            sub="Adds the source code and the licence signing keys"
-            onClick={() => setExportScope('full')} />
+        {open.id === 'photos' && <>
+          <PhotoIndexCard />
+          <SettingsGroup title="Photo tools">
+            <SettingsRow icon="🧹" tint="var(--c-gallery)" label="Find duplicate photos"
+              sub="Remove exact copies" onClick={() => go('gallery', 'duplicates')} />
+            <SettingsRow icon="🔍" tint="var(--c-reminders)" label="Find similar photos"
+              sub="Resized, re-saved or edited copies" onClick={() => go('gallery', 'similar')} />
+            <PhoneBackupRow />
+          </SettingsGroup>
         </>}
-      </SettingsGroup>
 
-      <MyLicence />
+        {open.id === 'devices' && <AccessSection onOpenWeb={() => setWebOpen(true)} />}
 
-      {user?.can_admin && (
-        <SettingsGroup title="Administration"
-          footer="Only administrators see this section.">
-          <SettingsRow icon="👥" tint="var(--c-loans)" label="User management"
-            sub="Create users, set permissions" onClick={() => go('admin')} />
-          <SettingsRow icon="🎫" tint="var(--c-vault)" label="Licences"
-            sub={`Give someone a licensed copy of ${brand.app_name}`} onClick={() => go('licences')} />
-          <SettingsRow icon="🎨" tint="var(--c-investments)" label="App name and icon"
-            sub={`Currently “${brand.app_name}”`} onClick={() => setBrandOpen(true)} />
-        </SettingsGroup>
-      )}
+        {open.id === 'storage' && <>
+          <StorageUse />
+          <SettingsGroup title="Lists">
+            <SettingsRow icon="🗂️" tint="var(--c-expenses)" label="Manage lists"
+              sub="Custom categories, banks and more" onClick={() => go('masters')} />
+          </SettingsGroup>
+          {/* One ladder: each rung carries everything the rung above it does. */}
+          <SettingsGroup title="Move to another computer"
+            footer="Each one includes everything above it. All of them write a folder you can copy to a USB drive - nothing is uploaded anywhere.">
+            <SettingsRow icon="💾" tint="var(--c-investments)" label="My records"
+              sub="Yours alone, with a copy of the app to read them"
+              onClick={() => setExportScope('mine')} />
+            {user?.can_admin && <>
+              <SettingsRow icon="🗄️" tint="var(--c-cards)" label="Everyone's records"
+                sub="Every account on this computer, and all their files"
+                onClick={() => setExportScope('all')} />
+              <SettingsRow icon="📦" tint="var(--c-expenses)" label="The whole installation"
+                sub="Adds the source code and the licence signing keys"
+                onClick={() => setExportScope('full')} />
+            </>}
+          </SettingsGroup>
+        </>}
 
-      <StorageUse />
+        {open.id === 'licence' && <>
+          <MyLicence />
+          <ThisApp />
+          <p className="muted" style={{ textAlign: 'center', fontSize: 12, margin: '4px 0 2px' }}>
+            {brand.app_name} 2.0 · build {BUILD_ID} · {isStandalone() ? 'installed app' : 'browser tab'}
+          </p>
+          {/* Name and year both read from live values: a renamed app must not
+              keep asserting copyright under its old name. */}
+          <p className="muted" style={{ textAlign: 'center', fontSize: 11.5, margin: 0 }}>
+            © {new Date().getFullYear()} {brand.app_name}. All rights reserved.
+          </p>
+        </>}
 
-      {/* "This computer" and "App & updates" were adjacent sections that each
-          answered half of "what am I running, and is it up to date". */}
-      <ThisApp />
+        {open.id === 'admin' && (
+          <SettingsGroup title="Administration" footer="Only administrators see this section.">
+            <SettingsRow icon="👥" tint="var(--c-loans)" label="User management"
+              sub="Create users, set permissions" onClick={() => go('admin')} />
+            <SettingsRow icon="🎫" tint="var(--c-vault)" label="Licences"
+              sub={`Give someone a licensed copy of ${brand.app_name}`} onClick={() => go('licences')} />
+            <SettingsRow icon="🎨" tint="var(--c-investments)" label="App name and icon"
+              sub={`Currently “${brand.app_name}”`} onClick={() => setBrandOpen(true)} />
+          </SettingsGroup>
+        )}
+      </div>
+    </section>
+  )
 
-      <SettingsGroup>
-        <SettingsRow icon={<IcLogout className="ic" />} tint="var(--danger)" label="Sign out"
-          danger onClick={logout} right={<span />} />
-      </SettingsGroup>
-
-      <p className="muted" style={{ textAlign: 'center', fontSize: 12, margin: '4px 0 8px' }}>
-        {brand.app_name} 2.0 · build {BUILD_ID} · {isStandalone() ? 'installed app' : 'browser tab'}
-      </p>
-      {/* Name and year both read from live values: a renamed app must not keep
-          asserting copyright under its old name, and a hardcoded year silently
-          becomes wrong every January. */}
-      <p className="muted" style={{ textAlign: 'center', fontSize: 11.5, margin: '0 0 14px' }}>
-        © {new Date().getFullYear()} {brand.app_name}. All rights reserved.
-      </p>
+  return (
+    <div className="screen pf-screen">
+      {(wide || !open) && <TopBar title="Profile" />}
+      <div className={`pf${wide ? ' wide' : ''}`}>
+        {(wide || !open) && menu}
+        {pane}
+      </div>
 
       {pwOpen && <ChangePassword onClose={() => setPwOpen(false)} />}
       {editOpen && <EditProfile onClose={() => setEditOpen(false)} />}
@@ -219,6 +254,38 @@ export default function Profile() {
       {webOpen && <WebAddress onClose={() => setWebOpen(false)} />}
     </div>
   )
+}
+
+type GroupId = 'account' | 'look' | 'notify' | 'photos' | 'devices' | 'storage' | 'licence' | 'admin'
+
+const PROFILE_GROUPS: { id: GroupId; label: string; sub: string; icon: string; colour: string }[] = [
+  { id: 'account', label: 'Account & security', sub: 'Password, two-step, who can sign in', icon: '🔐', colour: '#2457e6' },
+  { id: 'look', label: 'Look & feel', sub: 'Theme, colour and bars', icon: '🎨', colour: '#7c4ddb' },
+  { id: 'notify', label: 'Notifications', sub: 'Daily reminder and history', icon: '🔔', colour: '#e08a1e' },
+  { id: 'photos', label: 'Photos & backup', sub: 'Photo search, duplicates, phone backup', icon: '🖼️', colour: '#1f9d74' },
+  { id: 'devices', label: 'Connect devices', sub: 'Web address, Wi-Fi, keep it running', icon: '📶', colour: '#1d8fc4' },
+  { id: 'storage', label: 'Storage & data', sub: 'Space used, lists, move to another computer', icon: '💾', colour: '#5a6478' },
+  { id: 'licence', label: 'Licence & updates', sub: 'Licence, version and updates', icon: '🎫', colour: '#c2417a' },
+  { id: 'admin', label: 'Administration', sub: 'Users, licences, app name', icon: '🛡️', colour: '#0f8a8a' },
+]
+
+/** Wide enough for the menu and a group side by side. */
+function useWide() {
+  const q = '(min-width: 900px)'
+  const [wide, setWide] = useState(() => window.matchMedia(q).matches)
+  useEffect(() => {
+    const m = window.matchMedia(q)
+    const on = () => setWide(m.matches)
+    m.addEventListener('change', on)
+    return () => m.removeEventListener('change', on)
+  }, [])
+  return wide
+}
+
+/** On a narrow screen an open group is a page: the back gesture closes it. */
+function PaneBack({ onBack }: { onBack: () => void }) {
+  useOverlayBack(onBack)
+  return null
 }
 
 /** Avatar with initials fallback, used on the profile card and in the edit sheet. */

@@ -3409,3 +3409,100 @@ html.on-auth .auth-bg { opacity: 0.3; }
 .cov-tk-act{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:auto}
 .cov-tk-am{font-size:18px;font-weight:800;font-variant-numeric:tabular-nums}
 .cov-tk-pay{border:0;border-radius:9px;padding:6px 12px;font-weight:800;font-size:12px;color:#fff;cursor:pointer}
+
+/* ---------- Profile: coloured menu + one group at a time ---------- */
+.pf { display: grid; gap: 14px; }
+.pf.wide { grid-template-columns: 250px minmax(0, 1fr); align-items: start; gap: 18px; }
+.pf-rail { display: grid; gap: 10px; align-content: start; }
+.pf.wide .pf-rail { position: sticky; top: 76px; }
+.pf-me {
+  display: flex; gap: 11px; align-items: center; width: 100%; text-align: left;
+  background: var(--card); border-radius: 14px; padding: 12px; box-shadow: var(--shadow);
+}
+.pf-me-t { min-width: 0; display: grid; }
+.pf-me-t b { font-size: 15px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-me-t small { font-size: 12px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-me-t i {
+  font-style: normal; justify-self: start; margin-top: 4px; font-size: 10.5px; font-weight: 700;
+  padding: 1px 8px; border-radius: 999px; color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 13%, transparent);
+}
+.pf-navs { display: grid; gap: 2px; background: var(--card); border-radius: 14px; padding: 6px; box-shadow: var(--shadow); }
+.pf-nav {
+  --k: #2457e6; display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+  padding: 7px 8px; border-radius: 10px; font-size: 13.5px; font-weight: 500; color: var(--ink);
+  transition: background .15s;
+}
+.pf-nav:hover { background: color-mix(in srgb, var(--k) 7%, transparent); }
+.pf-nav-t { flex: 1; min-width: 0; display: grid; }
+.pf-nav-t small { font-size: 12px; color: var(--ink-soft); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-ic {
+  width: 30px; height: 30px; border-radius: 9px; flex: none; display: grid; place-items: center; font-size: 15px;
+  background: color-mix(in srgb, var(--k, #2457e6) 14%, var(--card)); color: var(--k, #2457e6);
+}
+.pf-ic .ic { width: 16px; height: 16px; }
+.pf-nav.on { background: color-mix(in srgb, var(--k) 12%, var(--card)); color: color-mix(in srgb, var(--k) 78%, var(--ink)); font-weight: 650; }
+.pf-nav.on .pf-ic { background: var(--k); }
+.pf-out {
+  --k: var(--danger); background: var(--card); box-shadow: var(--shadow); border-radius: 14px;
+  padding: 10px 12px; color: var(--danger); font-weight: 600;
+}
+.pf:not(.wide) .pf-navs .pf-nav { padding: 9px 8px; }
+.pf:not(.wide) .pf-navs .pf-nav + .pf-nav { border-top: 1px solid var(--line); border-radius: 0; }
+
+.pf-pane { --k: #2457e6; display: grid; gap: 14px; min-width: 0; }
+.pf-head {
+  display: flex; gap: 12px; align-items: center; padding: 14px 16px; border-radius: 14px;
+  background: color-mix(in srgb, var(--k) 12%, var(--card));
+}
+.pf-head h2 { margin: 0; font-size: 18px; font-weight: 800; color: color-mix(in srgb, var(--k) 72%, var(--ink)); }
+.pf-head p { margin: 1px 0 0; font-size: 12.5px; color: var(--ink-soft); }
+.pf-ic.big { width: 40px; height: 40px; border-radius: 12px; font-size: 19px; background: var(--k); }
+.pf-back {
+  width: 32px; height: 32px; border-radius: 10px; font-size: 22px; line-height: 1; flex: none;
+  color: color-mix(in srgb, var(--k) 72%, var(--ink)); background: color-mix(in srgb, var(--k) 10%, var(--card));
+}
+.pf-body { display: grid; gap: 4px; min-width: 0; }
+
+/* Look & feel: picture cards and colour dots */
+.pf-looks { display: grid; gap: 18px; background: var(--card); border-radius: 14px; padding: 16px; box-shadow: var(--shadow); }
+.pf-opt-row { display: flex; flex-wrap: wrap; gap: 18px 26px; }
+.pf-ol { margin: 0 0 8px; font-size: 13px; font-weight: 700; }
+.pf-ol small { font-weight: 500; color: var(--ink-soft); margin-left: 6px; }
+.pf-pick { display: grid; grid-template-columns: repeat(2, 96px); gap: 8px; }
+.pf-pick.three { grid-template-columns: repeat(3, minmax(0, 120px)); }
+.pf-pc {
+  display: grid; gap: 6px; padding: 6px 6px 7px; border-radius: 11px; font-size: 12.5px; font-weight: 500;
+  border: 1.5px solid var(--line); background: var(--card); color: var(--ink); transition: border-color .15s, box-shadow .15s;
+}
+.pf-pc.on {
+  border-color: var(--k); font-weight: 700; color: color-mix(in srgb, var(--k) 78%, var(--ink));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--k) 18%, transparent);
+}
+.pf-mini {
+  height: 50px; border-radius: 7px; border: 1px solid #dfe3ee; overflow: hidden; background: #fff;
+  display: grid; grid-template-columns: 16px 1fr; grid-template-rows: 9px 1fr;
+}
+.pf-mini i { display: block; }
+.pf-mini .tb { grid-column: 1 / 3; background: #eceff6; }
+.pf-mini .sm { background: #f3f5fa; border-right: 1px solid #e6e9f2; }
+.pf-mini.dark { background: #1b2030; border-color: #2a3146; }
+.pf-mini.dark .tb { background: #262c40; }
+.pf-mini.dark .sm { background: #20263a; border-color: #2a3146; }
+.pf-mini.auto { background: linear-gradient(90deg, #fff 50%, #1b2030 50%); }
+.pf-mini.auto .tb { background: linear-gradient(90deg, #eceff6 50%, #262c40 50%); }
+.pf-mini.ctb .tb { background: var(--acc, var(--brand)); }
+.pf-mini.csm .sm { background: var(--acc, var(--brand)); }
+.pf-mini.scene { background: linear-gradient(160deg, #cfe3ff, #f4d9ef); }
+.pf-mini.scene .sm { background: rgb(255 255 255 / .55); }
+.pf-dots { display: flex; flex-wrap: wrap; gap: 10px; }
+.pf-dots button {
+  width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+  transition: transform .12s;
+}
+.pf-dots button:hover { transform: scale(1.08); }
+.pf-dots button span { color: #fff; font-size: 14px; font-weight: 800; }
+.pf-dots button.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px currentColor; }
+.pf-pc:focus-visible, .pf-dots button:focus-visible, .pf-nav:focus-visible { outline: 2px solid var(--k, var(--brand)); outline-offset: 2px; }
+@media (max-width: 420px) { .pf-pick.three { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.pf.wide { max-width: 1180px; }
