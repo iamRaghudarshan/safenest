@@ -136,9 +136,15 @@ export function DetailsPanel({ d, location, catLabel, onClose, onOpen, onDownloa
 
 // ------------------------------------------------------------------ upload
 
-async function uploadOne(file: File): Promise<DocumentItem> {
+/** Straight into its folder in the same request. It used to upload to the top
+ *  level and then move, so a failed move left the file loose in My files and
+ *  every file cost two requests. */
+async function uploadOne(file: File, folderId = 0): Promise<DocumentItem> {
   const fd = new FormData()
-  fd.append('file', file)
+  // The name given explicitly: from the folder picker the browser otherwise
+  // sends the whole path ("Trip/Day 1/IMG_1.jpg"), and that became the title.
+  fd.append('file', file, file.name)
+  if (folderId) fd.append('folder_id', String(folderId))
   const r = await fetch('/api/documents', {
     method: 'POST', body: fd, headers: { Authorization: `Bearer ${tokenStore.get()}` },
   })
@@ -148,33 +154,123 @@ async function uploadOne(file: File): Promise<DocumentItem> {
 }
 
 export type UploadProgress = { done: number; total: number; failed: number; name: string }
+export type UploadResult = { ok: number; failed: string[]; skipped: number }
+
+/** Files a folder carries that nobody means to upload: the system's own
+ *  bookkeeping (desktop.ini, Thumbs.db, .DS_Store) and empty files, which the
+ *  server refuses. They were counted as failures, so a clean folder upload
+ *  ended in "could not be added". */
+export function isJunk(f: File): boolean {
+  const n = f.name.toLowerCase()
+  return f.size === 0 || n.startsWith('.') || n === 'desktop.ini' || n === 'thumbs.db'
+}
+
+// ---- where an upload got to, kept across a crash
+//
+// "The browser crashed while uploading" left nothing behind to say which file,
+// how far, or in which browser. This writes the position down before every
+// file, so the next time Files opens it can say where the last upload stopped
+// and send the same line to the computer's upload log.
+const MARK = 'sn.docs.upload'
+type Mark = { total: number; done: number; name: string; bytes: number; folder: boolean; at: number; ua: string }
+
+function mark(m: Mark | null) {
+  try { m ? localStorage.setItem(MARK, JSON.stringify(m)) : localStorage.removeItem(MARK) } catch { /* private mode */ }
+}
+
+/** An upload that never reached its end on the last visit, or null. Clears it. */
+export function takeUnfinishedUpload(): Mark | null {
+  try {
+    const raw = localStorage.getItem(MARK)
+    localStorage.removeItem(MARK)
+    if (!raw) return null
+    const m = JSON.parse(raw) as Mark
+    api('/api/gallery/backup/report', {
+      method: 'POST',
+      body: [{ name: `WEB Files ${m.folder ? 'folder' : 'files'} upload`, bytes: m.bytes,
+        reason: `stopped at ${m.done + 1} of ${m.total} (${m.name}), started ${new Date(m.at).toISOString()}`,
+        detail: m.ua }],
+    }).catch(() => { /* a diagnostic must not become an error */ })
+    return m
+  } catch { return null }
+}
 
 /** Upload files one after another into `folderId` (0 = top level). Returns the
  *  number that arrived; failures are counted, not thrown, so one bad file does
  *  not stop the other forty. */
 export async function uploadFiles(files: File[], folderId: number, onProgress: (p: UploadProgress) => void,
-  folderOf?: (f: File) => Promise<number>): Promise<{ ok: number; failed: string[] }> {
+  folderOf?: (f: File) => Promise<number>, asFolder = false): Promise<UploadResult> {
   const failed: string[] = []
+  const real = files.filter((f) => !isJunk(f))
+  const skipped = files.length - real.length
   let ok = 0
-  for (let i = 0; i < files.length; i++) {
-    const f = files[i]
-    onProgress({ done: i, total: files.length, failed: failed.length, name: f.name })
-    try {
-      const item = await uploadOne(f)
-      const target = folderOf ? await folderOf(f) : folderId
-      if (target) await api('/api/documents/move', { method: 'POST', body: { ids: [item.id], folder_id: target } })
-      ok++
-    } catch (e) {
-      failed.push(`${f.name}: ${errorMessage(e)}`)
+  // Leaving mid-upload stops it; say so before the tab closes.
+  const guard = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+  window.addEventListener('beforeunload', guard)
+  try {
+    for (let i = 0; i < real.length; i++) {
+      const f = real[i]
+      mark({ total: real.length, done: i, name: f.name, bytes: f.size, folder: asFolder, at: Date.now(), ua: navigator.userAgent })
+      onProgress({ done: i, total: real.length, failed: failed.length, name: f.name })
+      try {
+        const target = folderOf ? await folderOf(f) : folderId
+        await uploadOne(f, target)
+        ok++
+      } catch (e) {
+        failed.push(`${f.name}: ${errorMessage(e)}`)
+      }
+    }
+  } finally {
+    window.removeEventListener('beforeunload', guard)
+    mark(null)
+  }
+  onProgress({ done: real.length, total: real.length, failed: failed.length, name: '' })
+  return { ok, failed, skipped }
+}
+
+/** Files dropped onto the page, with folders opened up. `dataTransfer.files`
+ *  holds a dropped folder as one unreadable entry, so dropping a folder used to
+ *  fail; this walks it the way the folder picker does. Paths come back in
+ *  `paths` because a File's own webkitRelativePath cannot be set. */
+export async function filesFromDrop(dt: DataTransfer): Promise<{ files: File[]; paths: Map<File, string>; hasFolder: boolean }> {
+  type Entry = { isFile: boolean; isDirectory: boolean; name: string; fullPath: string
+    file?: (ok: (f: File) => void, bad: (e: unknown) => void) => void
+    createReader?: () => { readEntries: (ok: (es: Entry[]) => void, bad: (e: unknown) => void) => void } }
+  const entries: Entry[] = []
+  for (const it of [...dt.items]) {
+    const e = (it as DataTransferItem & { webkitGetAsEntry?: () => Entry | null }).webkitGetAsEntry?.()
+    if (e) entries.push(e)
+  }
+  const paths = new Map<File, string>()
+  if (!entries.length || !entries.some((e) => e.isDirectory)) {
+    return { files: [...dt.files], paths, hasFolder: false }
+  }
+  const files: File[] = []
+  async function walk(e: Entry): Promise<void> {
+    if (e.isFile && e.file) {
+      const f = await new Promise<File>((ok, bad) => e.file!(ok, bad)).catch(() => null)
+      if (f) { files.push(f); paths.set(f, e.fullPath.replace(/^\//, '')) }
+      return
+    }
+    if (e.isDirectory && e.createReader) {
+      const reader = e.createReader()
+      // readEntries answers in batches (100 in Chrome) until it returns none.
+      for (;;) {
+        const batch = await new Promise<Entry[]>((ok, bad) => reader.readEntries(ok, bad)).catch(() => [] as Entry[])
+        if (!batch.length) break
+        for (const c of batch) await walk(c)
+      }
     }
   }
-  onProgress({ done: files.length, total: files.length, failed: failed.length, name: '' })
-  return { ok, failed }
+  for (const e of entries) await walk(e)
+  return { files, paths, hasFolder: true }
 }
 
 /** Upload a folder picked with "Upload folder" (or dropped): its sub-folders
- *  are made under `baseFolder` first, then each file goes into its own. */
-export async function uploadFolder(files: File[], baseFolder: number, onProgress: (p: UploadProgress) => void) {
+ *  are made under `baseFolder` as they are reached, and each file goes
+ *  straight into its own. */
+export async function uploadFolder(files: File[], baseFolder: number, onProgress: (p: UploadProgress) => void,
+  pathOf?: (f: File) => string | undefined) {
   const all = await api<{ items: DocFolder[] }>('/api/documents/folders').then((r) => r.items).catch(() => [] as DocFolder[])
   const cache = new Map<string, number>()
   async function ensure(parts: string[]): Promise<number> {
@@ -198,10 +294,10 @@ export async function uploadFolder(files: File[], baseFolder: number, onProgress
     return parent
   }
   return uploadFiles(files, baseFolder, onProgress, (f) => {
-    const rel = (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name
+    const rel = pathOf?.(f) || (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name
     const parts = rel.split('/').slice(0, -1)
     return parts.length ? ensure(parts) : Promise.resolve(baseFolder)
-  })
+  }, true)
 }
 
 // ------------------------------------------------------------------ misc

@@ -16,7 +16,8 @@ import { ScanFlow } from './Scan'
 import type { DocFolder, DocumentItem, DocumentsData, MasterItem } from '../types'
 import { DateField } from '../DatePicker'
 import { BinView } from './BinView'
-import { ContextMenu, DetailsPanel, DropOverlay, saveBlob, uploadFiles, uploadFolder, type MenuItem, type UploadProgress } from './driveKit'
+import { isIOS } from '../notifications'
+import { ContextMenu, DetailsPanel, DropOverlay, filesFromDrop, saveBlob, takeUnfinishedUpload, uploadFiles, uploadFolder, type MenuItem, type UploadProgress } from './driveKit'
 
 type Cat = { key: string; label: string; emoji: string }
 
@@ -222,6 +223,7 @@ export default function Documents() {
   const [movingFolder, setMovingFolder] = useState<DocFolder | null>(null)
   const folderRef = useRef<HTMLInputElement>(null)
   const lastPick = useRef<number | null>(null)
+  const uploading = useRef(false)
 
   // Pull the (user-editable) category list from masters; keep built-ins as fallback.
   useEffect(() => {
@@ -278,16 +280,36 @@ export default function Documents() {
   const uploadTarget = () => (q.trim() || cat || recent || starred ? 0 : folderId)
   const hereName = () => (uploadTarget() ? (data?.path || []).slice(-1)[0]?.name || 'this folder' : 'My files')
 
-  async function runUpload(files: File[], asFolder = false) {
+  // An upload the last visit never finished (the tab closed or the browser
+  // died mid-way): say where it stopped. The same line goes to the computer's
+  // upload log, so a crash can be traced without anyone reading it back.
+  useEffect(() => {
+    const m = takeUnfinishedUpload()
+    if (m) toast(`The last upload stopped at file ${m.done + 1} of ${m.total} (${m.name}). `
+      + 'Files before it were saved; upload the rest again.')
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  async function runUpload(files: File[], asFolder = false, pathOf?: (f: File) => string | undefined) {
     if (!files.length) return
-    const target = uploadTarget()
-    setUpProg({ done: 0, total: files.length, failed: 0, name: files[0].name })
-    const r = asFolder ? await uploadFolder(files, target, setUpProg) : await uploadFiles(files, target, setUpProg)
-    setTimeout(() => setUpProg(null), 1800)
-    toast(r.failed.length
-      ? `${r.ok} uploaded · ${r.failed.length} could not be added (${r.failed[0]})`
-      : `${r.ok} file${r.ok === 1 ? '' : 's'} uploaded to ${hereName()}`)
-    load(true)
+    // Two uploads at once fought over one progress bar and one crash marker.
+    if (uploading.current) { toast('An upload is still running. Wait for it to finish.'); return }
+    uploading.current = true
+    try {
+      const target = uploadTarget()
+      setUpProg({ done: 0, total: files.length, failed: 0, name: files[0].name })
+      const r = asFolder
+        ? await uploadFolder(files, target, setUpProg, pathOf)
+        : await uploadFiles(files, target, setUpProg)
+      setTimeout(() => setUpProg(null), 1800)
+      const skipped = r.skipped ? ` · ${r.skipped} empty or system file${r.skipped === 1 ? '' : 's'} skipped` : ''
+      toast(r.failed.length
+        ? `${r.ok} uploaded · ${r.failed.length} could not be added (${r.failed[0]})${skipped}`
+        : `${r.ok} file${r.ok === 1 ? '' : 's'} uploaded to ${hereName()}${skipped}`)
+    } finally {
+      uploading.current = false
+      load(true)
+    }
   }
 
   /** One file opens the details form, as before; several go straight in, the
@@ -554,7 +576,11 @@ export default function Documents() {
           )}>
           {(close) => <>
             <button className="dd-item mm-item" onClick={() => { close(); fileRef.current?.click() }}><span className="mm-row">{ActIc.upload}<span>File upload</span></span><small>One or many files</small></button>
-            <button className="dd-item mm-item" onClick={() => { close(); folderRef.current?.click() }}><span className="mm-row">{ActIc.folder}<span>Folder upload</span></span><small>A whole folder, sub-folders kept</small></button>
+            {/* Not on iPhone or iPad, as on the Media page: the folder picker
+                there copies every file before the page sees any of them, and a
+                big folder takes the browser down with it. File upload is the
+                way in on those. */}
+            {!isIOS() && <button className="dd-item mm-item" onClick={() => { close(); folderRef.current?.click() }}><span className="mm-row">{ActIc.folder}<span>Folder upload</span></span><small>A whole folder, sub-folders kept</small></button>}
             <button className="dd-item mm-item" onClick={() => { close(); setScanning(true) }}><span className="mm-row">{ActIc.scan}<span>Scan a document</span></span><small>With the camera</small></button>
             <button className="dd-item mm-item" onClick={() => { close(); setNewFolder(true) }}><span className="mm-row">{ActIc.folder}<span>New folder</span></span><small>Inside the folder you are in</small></button>
           </>}
@@ -584,7 +610,11 @@ export default function Documents() {
       onDrop={(e) => {
         if (!e.dataTransfer.types.includes('Files')) return
         e.preventDefault(); setDragFiles(false)
-        if (canEdit) runUpload([...e.dataTransfer.files])
+        if (!canEdit) return
+        // A dropped folder is walked and keeps its sub-folders, as the
+        // folder picker does; plain files go in as before.
+        filesFromDrop(e.dataTransfer).then(({ files, paths, hasFolder }) =>
+          hasFolder ? runUpload(files, true, (f) => paths.get(f)) : runUpload(files))
       }}>
       {/* The Files banner: name and size on the left, one big search in the
           middle, the bin and "+ New" on the right. */}
