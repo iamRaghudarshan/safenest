@@ -82,7 +82,8 @@ function fmtSize(n?: number | null): string {
   if (!n) return '—'
   if (n < 1024) return `${n} bytes`
   if (n < 1048576) return `${(n / 1024).toFixed(0)} KB (${n.toLocaleString()} bytes)`
-  return `${(n / 1048576).toFixed(1)} MB (${n.toLocaleString()} bytes)`
+  if (n < 1024 ** 3) return `${(n / 1048576).toFixed(1)} MB (${n.toLocaleString()} bytes)`
+  return `${(n / 1024 ** 3).toFixed(2)} GB (${n.toLocaleString()} bytes)`
 }
 const TYPE_NAMES: Record<string, string> = {
   pdf: 'PDF document', jpg: 'JPEG image', jpeg: 'JPEG image', png: 'PNG image', webp: 'WebP image', heic: 'HEIC photo',
@@ -136,24 +137,162 @@ export function DetailsPanel({ d, location, catLabel, onClose, onOpen, onDownloa
 
 // ------------------------------------------------------------------ upload
 
-/** Straight into its folder in the same request. It used to upload to the top
- *  level and then move, so a failed move left the file loose in My files and
- *  every file cost two requests. */
-async function uploadOne(file: File, folderId = 0): Promise<DocumentItem> {
-  const fd = new FormData()
-  // The name given explicitly: from the folder picker the browser otherwise
-  // sends the whole path ("Trip/Day 1/IMG_1.jpg"), and that became the title.
-  fd.append('file', file, file.name)
-  if (folderId) fd.append('folder_id', String(folderId))
-  const r = await fetch('/api/documents', {
-    method: 'POST', body: fd, headers: { Authorization: `Bearer ${tokenStore.get()}` },
-  })
-  const j = await r.json().catch(() => ({}))
-  if (!r.ok) throw new Error(j.detail || `Could not upload ${file.name}`)
-  return j.item as DocumentItem
+// Every file goes up in 8 MB pieces (/api/documents/upload/chunk).
+//
+// One request per file is what left an upload frozen on "51 of 67" on 14 Dec
+// 2026: over the internet the app is behind Cloudflare, a request that
+// stalls there never answers, and the page waited for it for ever. Cloudflare
+// also refuses any request over 100 MB, so a large file could never arrive.
+// In pieces, nothing is ever bigger than 8 MB, every piece has a time limit
+// and is retried, the computer says how much it already holds so a retry
+// carries on from there, and a file's id is derived from the file itself so
+// choosing it again after a closed tab resumes rather than restarts. Size is
+// limited only by the free space on the computer.
+const PIECE = 8 * 1024 * 1024
+const MIN_PIECE = 1024 * 1024
+const PIECE_TIMEOUT_MS = 60_000
+const MAX_FAILURES = 20          // in a row, ~8 minutes of backing off
+const PARALLEL = 3
+
+type Reply = { status: number; body: Record<string, unknown> & { detail?: string } }
+
+async function call(url: string, init: RequestInit = {}, timeoutMs = 30_000): Promise<Reply> {
+  const ctl = new AbortController()
+  const t = setTimeout(() => ctl.abort(), timeoutMs)
+  try {
+    const r = await fetch(url, { ...init, signal: ctl.signal,
+      headers: { Authorization: `Bearer ${tokenStore.get()}` } })
+    return { status: r.status, body: await r.json().catch(() => ({})) }
+  } catch {
+    return { status: 0, body: {} }      // no answer: network down or timed out
+  } finally {
+    clearTimeout(t)
+  }
 }
 
-export type UploadProgress = { done: number; total: number; failed: number; name: string; reading?: boolean }
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** Worth trying again: no answer, a proxy or tunnel failure, rate limiting. */
+const transient = (s: number) => s === 0 || s === 408 || s === 425 || s === 429 || (s >= 500 && s !== 507)
+
+/** The same file into the same folder gets the same id, so it can resume. */
+export function uploadIdOf(size: number, modified: number, path: string, folderId: number): string {
+  let h = 0
+  const s = `${path}|${size}|${modified}|${folderId}`
+  for (let i = 0; i < s.length; i++) h = (Math.imul(31, h) + s.charCodeAt(i)) | 0
+  return `w${size.toString(36)}-${modified.toString(36)}-${(h >>> 0).toString(36)}-${folderId}`
+}
+
+type OneHooks = { onBytes: (confirmed: number) => void; onNote: (note: string | null) => void }
+
+/** The whole file in one request, for a server without the piece routes. */
+async function legacyUpload(file: File, folderId: number, hooks: OneHooks): Promise<DocumentItem> {
+  // Over the internet Cloudflare never answers a request this big: measured
+  // 14 Dec 2026, a 110 MB file sat 13 minutes with no reply. Say so at once.
+  if (file.size > 95 * 1024 * 1024 && !/^(localhost|127\.|192\.168\.|10\.)/.test(location.hostname)) {
+    throw new Error('Too large to send over the internet until SafeNest is restarted on your computer (it then sends large files in pieces).')
+  }
+  // At least 2 minutes, and long enough for 200 KB/s.
+  const limit = Math.max(120_000, (file.size / 200_000) * 1000)
+  for (let attempt = 1; ; attempt++) {
+    const fd = new FormData()
+    // The name given explicitly: from the folder picker the browser otherwise
+    // sends the whole path ("Trip/Day 1/IMG_1.jpg"), and that became the title.
+    fd.append('file', file, file.name)
+    if (folderId) fd.append('folder_id', String(folderId))
+    const r = await call('/api/documents', { method: 'POST', body: fd }, limit)
+    if (r.status === 200) { hooks.onNote(null); hooks.onBytes(file.size); return r.body.item as DocumentItem }
+    if (r.status === 413) throw new Error('Too large to send in one go over the internet. Restart SafeNest on your computer to enable large uploads.')
+    if (!transient(r.status) || attempt >= 3) throw new Error(r.body.detail || `Could not upload ${file.name} (${r.status || 'no answer'})`)
+    hooks.onNote(`Connection slow — retrying (${attempt})`)
+    await sleep(2000 * attempt)
+  }
+}
+
+async function uploadOne(file: File, path: string, folderId: number, hooks: OneHooks): Promise<DocumentItem> {
+  const id = uploadIdOf(file.size, file.lastModified, path, folderId)
+  const base = '/api/documents/upload'
+  const statusUrl = `${base}/status?upload_id=${id}`
+  const pieceUrl = (off: number) => `${base}/chunk?upload_id=${id}&offset=${off}&total=${file.size}`
+    + `&filename=${encodeURIComponent(file.name)}${folderId ? `&folder_id=${folderId}` : ''}`
+  const done = (item: unknown) => {
+    // Forget the finished marker, so the same file can be uploaded again later.
+    call(`${base}/abandon?upload_id=${id}`, { method: 'POST' }).catch(() => undefined)
+    return item as DocumentItem
+  }
+
+  /** What the computer holds now; waits while it is still filing the file. */
+  async function resync(): Promise<{ item?: unknown; received: number } | null> {
+    for (let i = 0; i < 600; i++) {                 // up to 30 minutes of filing
+      const s = await call(statusUrl)
+      if (s.status !== 200) return null
+      if (s.body.complete) return { item: s.body.item, received: file.size }
+      if (!s.body.filing) return { received: Number(s.body.received) || 0 }
+      hooks.onNote('Saving on your computer…')
+      await sleep(3000)
+    }
+    return null
+  }
+
+  // A computer still running a server from before pieces existed answers the
+  // status call without an upload_id (or 404). Send the file whole instead,
+  // with a time limit and retries, rather than failing every upload.
+  const probe = await call(statusUrl)
+  if (probe.status === 404 || probe.status === 405 || (probe.status === 200 && !('upload_id' in probe.body))) {
+    return legacyUpload(file, folderId, hooks)
+  }
+
+  let off = 0
+  const first = await resync()
+  if (first?.item) return done(first.item)
+  if (first) off = Math.min(first.received, file.size)
+  hooks.onBytes(off)
+
+  let failures = 0
+  let piece = PIECE
+  for (;;) {
+    const t0 = Date.now()
+    const r = await call(pieceUrl(off), { method: 'POST', body: file.slice(off, Math.min(off + piece, file.size)) },
+      PIECE_TIMEOUT_MS)
+    // A piece that ran out of time may just be too big for this line: halve
+    // it (down to 1 MB) so a very slow upload still gets through.
+    if (r.status === 0 && Date.now() - t0 >= PIECE_TIMEOUT_MS - 1000) piece = Math.max(MIN_PIECE, piece / 2)
+    if (r.status === 200) {
+      failures = 0
+      hooks.onNote(null)
+      if (r.body.complete) return done(r.body.item)
+      off = Number(r.body.received) || off
+      hooks.onBytes(off)
+      continue
+    }
+    if (r.status === 401) throw new Error('You were signed out. Sign in again and upload the rest.')
+    if (r.status !== 409 && !transient(r.status)) {
+      throw new Error(r.body.detail || `The computer refused it (${r.status})`)
+    }
+    // No answer or a hiccup. Waiting for the internet costs no attempts.
+    if (!navigator.onLine) {
+      hooks.onNote('Waiting for the internet…')
+      while (!navigator.onLine) await sleep(2000)
+    } else {
+      failures++
+      if (failures > MAX_FAILURES) throw new Error('The connection to your computer kept dropping')
+      hooks.onNote(`Connection slow — retrying (${failures})`)
+      await sleep(Math.min(30_000, 1000 * 2 ** Math.min(failures - 1, 5)))
+    }
+    const s = await resync()
+    if (s?.item) return done(s.item)
+    if (s) { off = Math.min(s.received, file.size); hooks.onBytes(off) }
+  }
+}
+
+export type UploadProgress = {
+  done: number; total: number; failed: number; name: string; reading?: boolean
+  /** Empty files met so far, which are passed over rather than uploaded. */
+  skipped?: number
+  /** Bytes the computer has confirmed, across every file so far. */
+  sent?: number
+  /** A passing state worth showing: retrying, waiting for the internet. */
+  note?: string | null
+}
 export type UploadResult = { ok: number; failed: string[]; skipped: number }
 
 /** One file waiting to go up. Its name and folder path are known at once; the
@@ -218,32 +357,60 @@ export async function uploadFiles(items: Pending[], folderId: number, onProgress
   const failed: string[] = []
   const real = items.filter((p) => !isJunkName(p.name))
   let skipped = items.length - real.length
+  let empty = 0                                     // empty files among `real`
   let ok = 0
   const at = Date.now()
   // Leaving mid-upload stops it; say so before the tab closes.
   const guard = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
   window.addEventListener('beforeunload', guard)
-  try {
-    for (let i = 0; i < real.length; i++) {
+  // Three files at a time: small files are mostly waiting on the round trip,
+  // and a slow one no longer holds up the rest.
+  let next = 0
+  let finished = 0
+  let sentDone = 0                                  // bytes of finished files
+  const inFlight = new Map<number, number>()        // file index -> confirmed bytes
+  let name = ''
+  let note: string | null = null
+  const report = () => {
+    let sent = sentDone
+    inFlight.forEach((b) => { sent += b })
+    onProgress({ done: finished, total: real.length, failed: failed.length, skipped: empty, name, sent, note })
+  }
+  async function worker() {
+    while (next < real.length) {
+      const i = next++
       const p = real[i]
-      mark({ total: real.length, done: i, name: p.path, bytes: 0, folder: asFolder, at, ua: navigator.userAgent })
-      onProgress({ done: i, total: real.length, failed: failed.length, name: p.name })
+      name = p.name
+      mark({ total: real.length, done: finished, name: p.path, bytes: 0, folder: asFolder, at, ua: navigator.userAgent })
+      report()
       try {
         const f = await p.file()
         // An empty file is refused by the server; it is not a failure.
-        if (!f.size) { skipped++; continue }
+        if (!f.size) { skipped++; empty++; continue }
         const target = folderOf ? await folderOf(p) : folderId
-        await uploadOne(f, target)
+        inFlight.set(i, 0)
+        await uploadOne(f, p.path, target, {
+          onBytes: (b) => { inFlight.set(i, b); report() },
+          onNote: (n) => { if (n !== note) { note = n; report() } },
+        })
+        sentDone += f.size
         ok++
       } catch (e) {
         failed.push(`${p.name}: ${errorMessage(e)}`)
+      } finally {
+        inFlight.delete(i)
+        finished++
+        report()
       }
     }
+  }
+  try {
+    await Promise.all(Array.from({ length: Math.min(PARALLEL, real.length) }, worker))
   } finally {
     window.removeEventListener('beforeunload', guard)
     mark(null)
   }
-  onProgress({ done: real.length, total: real.length, failed: failed.length, name: '' })
+  onProgress({ done: real.length, total: real.length, failed: failed.length, skipped: empty, name: '', sent: sentDone })
   return { ok, failed, skipped }
 }
 
@@ -357,9 +524,15 @@ export async function uploadFolder(items: Pending[], baseFolder: number, onProgr
     }
     return parent
   }
+  // Files go up three at a time, so folder creation is one at a time: two
+  // files from "Trip/" arriving together must not both create "Trip".
+  let lock: Promise<unknown> = Promise.resolve()
   return uploadFiles(items, baseFolder, onProgress, (p) => {
     const parts = p.path.split('/').slice(0, -1)
-    return parts.length ? ensure(parts) : Promise.resolve(baseFolder)
+    if (!parts.length) return Promise.resolve(baseFolder)
+    const r = lock.then(() => ensure(parts))
+    lock = r.catch(() => undefined)
+    return r
   }, true)
 }
 

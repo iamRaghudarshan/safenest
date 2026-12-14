@@ -12,7 +12,8 @@ import zipfile
 import tempfile
 from datetime import date, datetime, timedelta
 
-from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, UploadFile
+from starlette.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 from PIL import Image, ImageFilter, ImageOps
@@ -878,11 +879,25 @@ def create(file: UploadFile = File(...), title: str = Form(""), category: str = 
     # loop and froze every other request while a big file was filed.
     fid = _folder_field(db, user.id, folder_id)
     tmp, size = _spool(file, MAX_BYTES)
+    return _file_upload(db, user, tmp, size, file.filename, fid, title=title,
+                        category=category, doc_number=doc_number,
+                        issue_date=issue_date, expiry_date=expiry_date,
+                        notes=notes, enhance=enhance)
+
+
+def _file_upload(db: Session, user: User, tmp: str, size: int, filename: str | None,
+                 fid: int | None, title: str = "", category: str = "other",
+                 doc_number: str = "", issue_date: str = "", expiry_date: str = "",
+                 notes: str = "", enhance: str = "") -> dict:
+    """File an upload that is already complete on disk at `tmp` (consumed).
+
+    Shared by the one-request upload and the chunked one, so a file sent in
+    pieces is checked, thumbnailed and recorded exactly as a small one is."""
     try:
         if not size:
             raise HTTPException(400, "Empty file")
 
-        ext, mime = _checked_upload(file.filename, path=tmp)
+        ext, mime = _checked_upload(filename, path=tmp)
         if _wants(enhance) and ext in ("jpg", "jpeg", "png", "webp"):
             # A scanned page saved as an image gets the same clean-up as a
             # PDF page. Re-encoded as JPEG, so the stored type is what it is.
@@ -918,16 +933,181 @@ def create(file: UploadFile = File(...), title: str = Form(""), category: str = 
 
     now = ist.now()
     doc = Document(
-        user_id=user.id, title=(title.strip() or os.path.splitext(file.filename or "")[0] or "Document"),
+        user_id=user.id, title=(title.strip() or os.path.splitext(filename or "")[0] or "Document"),
         category=category, doc_number=doc_number.strip() or None,
         issue_date=_parse_date(issue_date), expiry_date=_parse_date(expiry_date),
-        notes=notes.strip() or None, filename=stored, orig_name=file.filename,
+        notes=notes.strip() or None, filename=stored, orig_name=filename,
         mime=mime, ext=ext, size_bytes=size, has_thumb=has_thumb, is_favorite=0,
         folder_id=fid, created_at=now, updated_at=now,
     )
     db.add(doc); db.commit(); db.refresh(doc)
     audit(db, user.id, "create", "document", doc.id, {"label": doc.title, "category": category})
     return {"item": _present(doc)}
+
+
+# ---------------------------------------------------------------------------
+# Chunked, resumable upload — how the web app sends EVERY file now.
+#
+# One request per file failed in two ways, both seen on 14 Dec 2026. Over the
+# internet the app sits behind Cloudflare, which refuses any request body over
+# 100 MB, so a large file could never arrive at all. And a request that
+# stalled in the tunnel never answered, so the upload sat on "51 of 67"
+# forever. In pieces of a few MB, each piece is small enough to pass any proxy
+# and quick enough to time out and retry, and a broken connection costs one
+# piece rather than the whole file. The size limit is the computer's free
+# disk space and nothing else.
+#
+# Pieces land in a part file on the SAME volume as the documents, so filing a
+# huge file is a rename rather than a copy. Finishing is made safe to repeat:
+# the last piece's reply can be lost (Cloudflare gives up on a reply after
+# 100 s, and filing a very large file can take that long), so the result is
+# remembered in a `.done` file and /upload/status reports it — the browser
+# asks, instead of sending the file again.
+# ---------------------------------------------------------------------------
+
+_DISK_HEADROOM = 512 * 1024 * 1024
+_WRITE_BATCH = 8 * 1024 * 1024
+
+
+def _doc_partial(user_id: int, upload_id: str, suffix: str = ".part") -> str:
+    safe = "".join(c for c in upload_id if c.isalnum() or c in "-_")[:64]
+    if not safe:
+        raise HTTPException(422, "Bad upload id")
+    base = os.path.dirname(storage.media_dir(storage.DOCUMENTS, user_id, storage.ORIGINAL))
+    d = os.path.join(base, "partial")
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, safe + suffix)
+
+
+def _done_item(db: Session, user_id: int, upload_id: str) -> dict | None:
+    marker = _doc_partial(user_id, upload_id, ".done")
+    try:
+        with open(marker, encoding="utf-8") as fh:
+            did = int(fh.read().strip() or 0)
+    except (OSError, ValueError):
+        return None
+    doc = db.query(Document).filter(Document.id == did, Document.user_id == user_id).first()
+    return _present(doc) if doc else None
+
+
+@router.get("/upload/status")
+def doc_upload_status(upload_id: str, user: User = Depends(guard("documents", "create")),
+                      db: Session = Depends(get_db)):
+    """How much of this upload the computer holds, and whether it is filed.
+
+    `filing` is true while the last piece is being filed; `item` is the
+    finished document once it is. An unknown id answers received 0."""
+    item = _done_item(db, user.id, upload_id)
+    if item:
+        return {"upload_id": upload_id, "received": item.get("size_bytes") or 0,
+                "complete": True, "item": item}
+    part = _doc_partial(user.id, upload_id)
+    filing = os.path.exists(_doc_partial(user.id, upload_id, ".filing"))
+    return {"upload_id": upload_id,
+            "received": os.path.getsize(part) if os.path.exists(part) else 0,
+            "complete": False, "filing": filing}
+
+
+@router.post("/upload/chunk")
+async def doc_upload_chunk(request: Request, upload_id: str, offset: int = 0, total: int = 0,
+                           filename: str = "", folder_id: str = "",
+                           user: User = Depends(guard("documents", "create")),
+                           db: Session = Depends(get_db)):
+    """Append one piece at `offset`; file the document when `total` is reached.
+
+    Same offset rules as the photo backup's chunk route: a piece re-sent after
+    a dropped reply rewinds the part file (the bytes after `offset` are the
+    ones being re-sent), and a gap is refused with 409 so a file can never be
+    the right size and silently corrupt."""
+    if total <= 0:
+        raise HTTPException(422, "The file's total size is required")
+    done = _done_item(db, user.id, upload_id)
+    if done:
+        return {"upload_id": upload_id, "received": total, "complete": True, "item": done}
+    fid = _folder_field(db, user.id, folder_id)
+    release(db)     # no connection held while bytes stream in
+
+    path = _doc_partial(user.id, upload_id)
+    filing = _doc_partial(user.id, upload_id, ".filing")
+    if os.path.exists(filing):
+        raise HTTPException(409, "This file is already being saved")
+    have = os.path.getsize(path) if os.path.exists(path) else 0
+    if offset < have:
+        with open(path, "r+b") as f:
+            f.truncate(offset)
+        have = offset
+    elif offset > have:
+        raise HTTPException(409, f"Expected offset {have}, got {offset}")
+
+    if MAX_BYTES > 0 and total > MAX_BYTES:
+        raise HTTPException(413, _too_big())
+    try:
+        free = shutil.disk_usage(os.path.dirname(path)).free
+    except OSError:
+        free = None
+    if free is not None and free < (total - have) + _DISK_HEADROOM:
+        raise HTTPException(
+            507, "Not enough space left on your computer for this file "
+                 f"({free // (1024 * 1024)} MB free, "
+                 f"{max(0, total - have) // (1024 * 1024)} MB needed).")
+
+    written = have
+    buf = bytearray()
+
+    async def _flush(f) -> None:
+        if not buf:
+            return
+        data = bytes(buf)
+        buf.clear()
+        try:
+            await run_in_threadpool(f.write, data)
+        except OSError as e:
+            raise HTTPException(507, "Your computer ran out of space while saving this file.") from e
+
+    with open(path, "ab") as f:
+        async for piece in request.stream():
+            if not piece:
+                continue
+            written += len(piece)
+            if written > total:
+                break
+            buf.extend(piece)
+            if len(buf) >= _WRITE_BATCH:
+                await _flush(f)
+        await _flush(f)
+
+    if written > total:
+        _unlink_quiet(path)
+        raise HTTPException(400, "More bytes arrived than the file's size")
+    if written < total:
+        return {"upload_id": upload_id, "received": written, "complete": False}
+
+    # Complete. Renamed first, so a repeated last piece cannot append to it
+    # and /upload/status can say "filing" while this runs.
+    os.replace(path, filing)
+
+    def _finish() -> dict:
+        out = _file_upload(db, user, filing, written, filename or "upload", fid)
+        try:
+            with open(_doc_partial(user.id, upload_id, ".done"), "w", encoding="utf-8") as fh:
+                fh.write(str(out["item"]["id"]))
+        except OSError:
+            pass
+        return out
+
+    try:
+        out = await run_in_threadpool(_finish)
+    finally:
+        _unlink_quiet(filing)
+    return {**out, "upload_id": upload_id, "received": written, "complete": True}
+
+
+@router.post("/upload/abandon")
+def doc_upload_abandon(upload_id: str, user: User = Depends(guard("documents", "create"))):
+    """Throw away a part-uploaded file the browser has given up on."""
+    for suffix in (".part", ".done"):
+        _unlink_quiet(_doc_partial(user.id, upload_id, suffix))
+    return {"upload_id": upload_id, "removed": True}
 
 
 _SCAN_MAX_SIDE = 3508

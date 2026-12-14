@@ -869,11 +869,13 @@ export default function Documents() {
           <div className="drv-up-h">
             <strong>{upProg.reading ? `Reading folder… ${upProg.total.toLocaleString()} files`
               : upProg.done < upProg.total ? `Uploading ${(upProg.done + 1).toLocaleString()} of ${upProg.total.toLocaleString()}`
-              : `${(upProg.total - upProg.failed).toLocaleString()} uploaded`}</strong>
+              : `${(upProg.total - upProg.failed - (upProg.skipped || 0)).toLocaleString()} uploaded`}</strong>
             {upProg.failed > 0 && <span className="bad">{upProg.failed} failed</span>}
           </div>
           <div className="drv-up-bar"><i style={{ width: `${Math.round((upProg.done / Math.max(1, upProg.total)) * 100)}%` }} /></div>
           {upProg.name && <small>{upProg.name}</small>}
+          {!!upProg.sent && <small>{fileSize(upProg.sent)} sent</small>}
+          {upProg.note && <small className="bad">{upProg.note}</small>}
         </div>
       )}
       {renamingDoc && (
@@ -971,7 +973,9 @@ function fileSize(n?: number | null): string {
   if (!n) return '—'
   if (n < 1024) return `${n} B`
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`
-  return `${(n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB`
+  if (n < 1024 ** 3) return `${(n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB`
+  if (n < 1024 ** 4) return `${(n / 1024 ** 3).toFixed(n < 10 * 1024 ** 3 ? 2 : 1)} GB`
+  return `${(n / 1024 ** 4).toFixed(2)} TB`
 }
 
 function DocCard({ d, onOpen, onMove, onTrash, selected, selecting, onToggle, draggable, menu, onContext }: {
