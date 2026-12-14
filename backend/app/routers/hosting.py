@@ -427,11 +427,44 @@ def addresses(request: Request, db: Session = Depends(get_db)):
     from .. import lanaccess
     rate_limit(request, "addresses", limit=120, window=60)
     local = _reached_locally(request.headers.get("host", ""))
+    # Someone signed in owns this computer's addresses already (Profile shows
+    # them), so they get the Wi-Fi address on the internet too: the sign-in
+    # page remembers it and offers "Switch to Wi-Fi" next time. A stranger on
+    # the far side of the tunnel still gets nothing private.
+    known = local or _signed_in(request, db)
     return {
         "current": "lan" if local else "internet",
-        "lan": lanaccess.lan_url(_request_port(request)) if local else "",
+        "lan": lanaccess.lan_url(_request_port(request) if local else _listen_port(request))
+               if known else "",
+        "wifi": lanaccess.wifi_name() if known else "",
         "public": weburl.public_url(db),
     }
+
+
+def _listen_port(request: Request) -> int:
+    """The port this server listens on, for a request that came through the
+    tunnel -- whose URL carries the domain's port, not the computer's."""
+    try:
+        server = request.scope.get("server")
+        if server and server[1]:
+            return int(server[1])
+    except Exception:
+        pass
+    return 8080
+
+
+def _signed_in(request: Request, db: Session) -> bool:
+    """A valid session token on this request? Never raises."""
+    auth = request.headers.get("authorization", "")
+    if not auth.lower().startswith("bearer "):
+        return False
+    try:
+        get_current_user(auth[7:].strip(), db)
+        return True
+    except HTTPException:
+        return False
+    except Exception:
+        return False
 
 
 @router.get("/local-network")

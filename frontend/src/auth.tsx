@@ -1,5 +1,6 @@
 // Auth context: holds the session, restores it on load, exposes login/logout + RBAC helper.
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { rememberWifiRoute } from './wifiRoute'
 import { api, tokenStore, onUnauthorized, onLicenceBlocked, onStorageBlocked,
          type LicenceBlock, type StorageBlock } from './api'
 import { uploadDB } from './uploadDB'
@@ -89,6 +90,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     renew()
     const id = window.setInterval(renew, 24 * 60 * 60 * 1000)
     return () => window.clearInterval(id)
+  }, [userId])
+
+  // Signed in: learn this computer's Wi-Fi address, so the sign-in page can
+  // offer "Switch to Wi-Fi" next time it is opened at the domain.
+  useEffect(() => {
+    if (userId) void rememberWifiRoute()
   }, [userId])
 
   function begin(s: Session) {

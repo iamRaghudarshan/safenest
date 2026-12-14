@@ -1999,10 +1999,10 @@ function WebAddress({ onClose }: { onClose: () => void }) {
  */
 function AccessSection({ onOpenWeb }: { onOpenWeb: () => void }) {
   const toast = useToast()
-  const [a, setA] = useState<{ lan: string; public: string } | null>(null)
+  const [a, setA] = useState<{ lan: string; wifi: string; public: string } | null>(null)
   useEffect(() => {
-    api<{ lan: string; public: string }>('/api/hosting/addresses')
-      .then((r) => setA({ lan: r.lan || '', public: r.public || '' })).catch(() => setA(null))
+    api<{ lan: string; wifi?: string; public: string }>('/api/hosting/addresses')
+      .then((r) => setA({ lan: r.lan || '', wifi: r.wifi || '', public: r.public || '' })).catch(() => setA(null))
   }, [])
 
   const copy = (t: string) => {
@@ -2024,7 +2024,9 @@ function AccessSection({ onOpenWeb }: { onOpenWeb: () => void }) {
     <SettingsGroup title="Use it on another device"
       footer="Install the app on your phone, open it, type one of these addresses, and sign in with the same email and password you use here. This computer has to be switched on — your records live on it, not on any server.">
       <SettingsBlock>
-        <div style={{ fontWeight: 700, fontSize: 13.5 }}>On the same Wi-Fi (at home)</div>
+        <div style={{ fontWeight: 700, fontSize: 13.5 }}>
+          {a?.wifi ? <>On the same Wi-Fi · “{a.wifi}”</> : 'On the same Wi-Fi (at home)'}
+        </div>
         {a?.lan
           ? <Addr url={a.lan} />
           : <p className="muted" style={{ fontSize: 13, margin: '4px 0 0' }}>

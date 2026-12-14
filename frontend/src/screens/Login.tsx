@@ -3,6 +3,7 @@ import { useAuth } from '../auth'
 import { ApiError, api } from '../api'
 import type { EmailCodeSent, TwoFactorChallenge, TwoFactorMethod } from '../types'
 import { useBranding } from '../branding'
+import { readWifiRoute, saveWifiRoute, siteLabel } from '../wifiRoute'
 import safenestLogo from '../assets/brand/safenest-logo.png'
 import imgFamily from '../assets/signin/big-family.jpg'
 import imgPug from '../assets/signin/sq-pug.jpg'
@@ -11,39 +12,95 @@ import imgFood from '../assets/signin/sq-food.jpg'
 import imgFriends from '../assets/signin/sq-friends.jpg'
 import imgPeaks from '../assets/signin/sq-peaks.jpg'
 
-type Addresses = { current: 'lan' | 'internet'; lan: string; public: string }
+type Addresses = { current: 'lan' | 'internet'; lan: string; wifi?: string; public: string }
 
-/** Lets someone signing in at home switch to the faster local address, and lets
- *  anyone confirm which way they are connected. Deliberately a set of plain links,
- *  not a fetch-and-redirect: a page served over the public https domain cannot
- *  probe an http LAN address (mixed content), so a top-level navigation is the
- *  only thing that reliably crosses between the two. The server only ever hands
- *  back the LAN address to a client already on the LAN, so this shows a switch
- *  when it has one to offer and nothing when it does not. */
+const WifiIcon = (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true">
+    <path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01" />
+  </svg>
+)
+const GlobeIcon = (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18" />
+  </svg>
+)
+const ComputerIcon = (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" />
+  </svg>
+)
+
+/** How this browser reaches the computer, and the other way in one tap.
+ *
+ *  Plain links, never fetch-and-redirect: a page served over the public https
+ *  domain cannot probe an http Wi-Fi address (mixed content), so a top-level
+ *  navigation is the only thing that crosses between the two. The server gives
+ *  the Wi-Fi address only to a browser already on the Wi-Fi or to someone
+ *  signed in; this browser remembers it from then on (wifiRoute.ts). */
 function ConnectionSwitch() {
   const [addr, setAddr] = useState<Addresses | null>(null)
   useEffect(() => {
     let live = true
     api<Addresses>('/api/hosting/addresses', { auth: false })
-      .then((a) => { if (live) setAddr(a) })
+      .then((a) => {
+        if (!live) return
+        setAddr(a)
+        if (a.lan) saveWifiRoute({ lan: a.lan, wifi: a.wifi || '' })
+      })
       .catch(() => {})            // a copy with no public address set is the norm, not an error
     return () => { live = false }
   }, [])
 
   if (!addr) return null
-  const onLan = addr.current === 'lan'
-  const other = onLan && addr.public ? addr.public : ''
-  if (!onLan && !addr.public) return null
+  const here = window.location.hostname
+  const thisComputer = here === 'localhost' || here === '127.0.0.1' || here === '::1'
+  const site = addr.public ? siteLabel(addr.public) : ''
 
+  if (addr.current === 'lan') {
+    const lanHost = thisComputer ? 'localhost' : here
+    return (
+      <div className="ln-connect lan" data-testid="conn-lan">
+        <div className="ln-connect-row">
+          <span className="ln-connect-ico">{thisComputer ? ComputerIcon : WifiIcon}</span>
+          <div className="ln-connect-text">
+            <strong>{thisComputer ? 'Open on this computer' : 'Connected through Wi-Fi'}</strong>
+            <span>{thisComputer ? 'localhost · fastest' : `Direct to your computer · ${lanHost} · fastest`}</span>
+          </div>
+        </div>
+        {addr.public && (
+          <div className="ln-connect-alt">
+            <span>Away from home? Use the internet address</span>
+            <a className="ln-connect-pill" href={addr.public}>{site} ↗</a>
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  if (!addr.public) return null
+  const known = readWifiRoute()
   return (
-    <div className={`ln-connect ${onLan ? 'lan' : 'net'}`}>
-      <span className="ln-connect-now">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
-          <path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01" />
-        </svg>
-        {onLan ? 'On your home Wi-Fi' : 'Connected over the internet'}
-      </span>
-      {other && <a className="ln-connect-alt" href={other}>Open from anywhere</a>}
+    <div className="ln-connect net" data-testid="conn-net">
+      <div className="ln-connect-row">
+        <span className="ln-connect-ico">{GlobeIcon}</span>
+        <div className="ln-connect-text">
+          <strong>Connected through the internet</strong>
+          <span>Using {site} · works anywhere</span>
+        </div>
+      </div>
+      <div className="ln-connect-alt">
+        {known ? (
+          <>
+            <span>{known.wifi ? <>On “{known.wifi}” with your computer?</> : 'On the same Wi-Fi as your computer?'}</span>
+            <a className="ln-connect-pill" href={known.lan}
+               title={`Opens ${known.lan.replace(/^http:\/\//, '')} — works only on that Wi-Fi`}>
+              Switch to Wi-Fi
+            </a>
+          </>
+        ) : (
+          <span>At home? After you sign in, a faster Wi-Fi option appears here.</span>
+        )}
+      </div>
     </div>
   )
 }
