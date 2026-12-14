@@ -9,9 +9,8 @@ import { TopBar, Sheet, Field } from '../ui'
 import { IcLogout, IcLock } from '../icons'
 import { getTheme, applyTheme, type Theme, ACCENTS, getAccent, applyAccent, getTopBar, getSideBar, applyBars, type Accent, type BarStyle } from '../theme'
 import { fmtDateTime, fmtTime } from '../format'
-import { SettingsGroup, SettingsRow, SettingsBlock, SettingsDisclosure } from '../settings'
+import { SettingsGroup, SettingsRow, SettingsBlock, SettingsDisclosure, settingsGlyph } from '../settings'
 import { appName, brand as brandStore, useBranding, type Branding } from '../branding'
-import { PhotoIndexCard } from '../PhotoIndex'
 import { ConnectionRow } from '../components/ConnectionSwitch'
 import {
   BUILD_ID, checkForUpdate, clearAppCache, formatBytes, storageInfo, type StorageInfo,
@@ -46,8 +45,7 @@ export default function Profile() {
   // Eight groups, one shown at a time. The screen used to be eleven sections
   // stacked into one 5,000-pixel scroll, with Appearance, Media, exports and
   // licence all at the same level; nobody could find a thing on it.
-  const groups = PROFILE_GROUPS.filter((g) =>
-    (g.id !== 'photos' || can('gallery')) && (g.id !== 'admin' || !!user?.can_admin))
+  const groups = PROFILE_GROUPS.filter((g) => g.id !== 'admin' || !!user?.can_admin)
   const wide = useWide()
   const [picked, setPicked] = useState<GroupId | null>(() => {
     const s = sessionStorage.getItem('profile.group') as GroupId | null
@@ -81,7 +79,7 @@ export default function Profile() {
         {groups.map((g) => (
           <button key={g.id} className={`pf-nav${open?.id === g.id && wide ? ' on' : ''}`}
             style={{ '--k': g.colour } as React.CSSProperties} onClick={() => pick(g.id)}>
-            <span className="pf-ic">{g.icon}</span>
+            <span className="pf-ic">{settingsGlyph(g.icon)}</span>
             <span className="pf-nav-t">{g.label}{!wide && <small>{g.sub}</small>}</span>
             {!wide && <span className="set-chev" aria-hidden="true">›</span>}
           </button>
@@ -96,7 +94,7 @@ export default function Profile() {
       {!wide && <PaneBack onBack={() => pick(null)} />}
       <header className="pf-head">
         {!wide && <button className="pf-back" onClick={() => pick(null)} aria-label="Back to Profile">‹</button>}
-        <span className="pf-ic big">{open.icon}</span>
+        <span className="pf-ic big">{settingsGlyph(open.icon)}</span>
         <div><h2>{open.label}</h2><p>{open.sub}</p></div>
       </header>
       <div className="pf-body">
@@ -176,18 +174,12 @@ export default function Profile() {
 
         {open.id === 'notify' && <NotificationSettings onOpenHistory={() => go('notifications')} />}
 
-        {open.id === 'photos' && <>
-          <PhotoIndexCard />
-          <SettingsGroup title="Photo tools">
-            <SettingsRow icon="🧹" tint="var(--c-gallery)" label="Find duplicate photos"
-              sub="Remove exact copies" onClick={() => go('gallery', 'duplicates')} />
-            <SettingsRow icon="🔍" tint="var(--c-reminders)" label="Find similar photos"
-              sub="Resized, re-saved or edited copies" onClick={() => go('gallery', 'similar')} />
-            <PhoneBackupRow />
-          </SettingsGroup>
+        {open.id === 'devices' && <>
+          <AccessSection onOpenWeb={() => setWebOpen(true)} />
+          {/* Photos are uploaded from the Photos screen and the phone app backs
+              itself up; this is the one route for an iPhone WITHOUT the app. */}
+          {can('gallery') && <SettingsGroup title="iPhone without the app"><PhoneBackupRow /></SettingsGroup>}
         </>}
-
-        {open.id === 'devices' && <AccessSection onOpenWeb={() => setWebOpen(true)} />}
 
         {open.id === 'storage' && <>
           <StorageUse />
@@ -256,13 +248,12 @@ export default function Profile() {
   )
 }
 
-type GroupId = 'account' | 'look' | 'notify' | 'photos' | 'devices' | 'storage' | 'licence' | 'admin'
+type GroupId = 'account' | 'look' | 'notify' | 'devices' | 'storage' | 'licence' | 'admin'
 
 const PROFILE_GROUPS: { id: GroupId; label: string; sub: string; icon: string; colour: string }[] = [
   { id: 'account', label: 'Account & security', sub: 'Password, two-step, who can sign in', icon: '🔐', colour: '#2457e6' },
   { id: 'look', label: 'Look & feel', sub: 'Theme, colour and bars', icon: '🎨', colour: '#7c4ddb' },
   { id: 'notify', label: 'Notifications', sub: 'Daily reminder and history', icon: '🔔', colour: '#e08a1e' },
-  { id: 'photos', label: 'Photos & backup', sub: 'Photo search, duplicates, phone backup', icon: '🖼️', colour: '#1f9d74' },
   { id: 'devices', label: 'Connect devices', sub: 'Web address, Wi-Fi, keep it running', icon: '📶', colour: '#1d8fc4' },
   { id: 'storage', label: 'Storage & data', sub: 'Space used, lists, move to another computer', icon: '💾', colour: '#5a6478' },
   { id: 'licence', label: 'Licence & updates', sub: 'Licence, version and updates', icon: '🎫', colour: '#c2417a' },
@@ -3380,7 +3371,8 @@ function MfaMethodRow({ icon, label, sub, on, action, danger, disabled, onClick 
       <span aria-hidden="true" style={{
         width: 38, height: 38, borderRadius: 11, display: 'grid', placeItems: 'center', flex: 'none',
         background: on ? 'color-mix(in srgb, var(--ok) 16%, transparent)' : 'var(--line)', fontSize: 18,
-      }}>{icon}</span>
+        color: on ? 'var(--ok)' : 'var(--ink-soft)',
+      }}>{settingsGlyph(icon)}</span>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontWeight: 700, fontSize: 14.5 }}>
           {label}{' '}
@@ -3414,7 +3406,7 @@ function PasswordDialog({ title, cta, hint, icon, danger, onConfirm, onClose }: 
     <Sheet title={title} onClose={onClose} size="sm">
       <form className="nf-form" onSubmit={(e) => { e.preventDefault(); submit() }}>
         <div className="nf-row">
-          <span className="nf-ic" style={{ background: danger ? '#fee2e2' : '#e0e7ff', fontSize: 20 }} aria-hidden="true">{icon}</span>
+          <span className="nf-ic" style={{ background: danger ? '#fee2e2' : '#e0e7ff', color: danger ? '#dc2626' : '#4338ca', fontSize: 20 }} aria-hidden="true">{settingsGlyph(icon)}</span>
           <label className="nf-field">
             <span>Your password</span>
             <input className="input" type="password" autoFocus value={password}

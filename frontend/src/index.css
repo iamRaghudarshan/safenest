@@ -3506,3 +3506,7 @@ html.on-auth .auth-bg { opacity: 0.3; }
 .pf-pc:focus-visible, .pf-dots button:focus-visible, .pf-nav:focus-visible { outline: 2px solid var(--k, var(--brand)); outline-offset: 2px; }
 @media (max-width: 420px) { .pf-pick.three { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .pf.wide { max-width: 1180px; }
+.pf-ic .ic { width: 17px; height: 17px; }
+.pf-ic.big .ic { width: 21px; height: 21px; }
+.pf-nav.on .pf-ic, .pf-ic.big { color: #fff; }
+.nf-ic .ic { width: 20px; height: 20px; }

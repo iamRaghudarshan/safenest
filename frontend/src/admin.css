@@ -620,3 +620,4 @@
   background: color-mix(in srgb, var(--sh, #64748b) 6%, var(--card)); border: 1px solid color-mix(in srgb, var(--sh, #64748b) 20%, var(--card)); }
 .pop-box > div { padding: 2px 0 !important; }
 .pop-quote { font-style: italic; color: color-mix(in srgb, var(--sh) 75%, #1e1b4b); margin-bottom: 12px; }
+.sheet.pop .sheet-ic .ic { width: 18px; height: 18px; }

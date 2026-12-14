@@ -5,6 +5,38 @@
 // controls sit together, the eye follows a single left edge, and the page stops
 // looking like a pile of loose tiles.
 import { useState, type ReactNode } from 'react'
+import {
+  IcAlert, IcBell, IcBellOff, IcCalendar, IcChart, IcClock, IcCloud, IcDatabase, IcDoc, IcDrive,
+  IcFolder, IcGlobe, IcHash, IcHelp, IcHourglass, IcImage, IcInfo, IcKey, IcLayers, IcList, IcLock,
+  IcMail, IcMonitor, IcPackage, IcPalette, IcPhone, IcPin, IcPulse, IcRefresh, IcSave, IcShield, IcSparkle,
+  IcTicket, IcTick, IcUpload, IcUser, IcUsers, IcWifi,
+} from './icons'
+
+type Glyph = (p: { className?: string }) => ReactNode
+
+// Rows were written with emoji for icons, and emoji draw differently on every
+// system and never match the line icons in the side menu. Each one now maps to
+// the standard set; anything not listed (initials, a dot) is drawn as given.
+const GLYPHS: Record<string, Glyph> = {
+  '👤': IcUser, '👥': IcUsers, '👪': IcUsers, '🔐': IcLock, '🔑': IcKey, '📋': IcList,
+  '🗂': IcFolder, '💾': IcSave, '🗄': IcDatabase, '📦': IcPackage, '🎫': IcTicket, '🎨': IcPalette,
+  '🔕': IcBellOff, '🔔': IcBell, '📜': IcDoc, '📄': IcDoc, '✓': IcTick, '!': IcInfo, '🕗': IcClock,
+  '✉': IcMail, '⟳': IcRefresh, '▤': IcLayers, '☁': IcCloud, '?': IcHelp, '🧹': IcSparkle,
+  '📍': IcPin, '🩺': IcPulse, '⚠': IcAlert, '💽': IcDrive, '📊': IcChart, '📅': IcCalendar,
+  '⏳': IcHourglass, '#': IcHash, '🌐': IcGlobe, '📲': IcPhone, '📱': IcPhone, '⬆': IcUpload,
+  '📶': IcWifi, '🖥': IcMonitor, '🖼': IcImage, '🛡': IcShield,
+  '🪟': IcMonitor, '🍎': IcMonitor, '🐧': IcMonitor, '💻': IcMonitor,
+  // Two rows spelled their emoji as an escape in a JSX string, which JSX does
+  // not unescape, so the tile showed the literal "\u{1FA7A}".
+  '\\u{1FA7A}': IcPulse, '\\u{1F9F9}': IcSparkle,
+}
+
+/** The standard line icon for an emoji, or the value unchanged. */
+export function settingsGlyph(icon: ReactNode): ReactNode {
+  if (typeof icon !== 'string') return icon
+  const G = GLYPHS[icon.replace(/️/g, '')]
+  return G ? <G className="ic" /> : icon
+}
 
 export function SettingsGroup({ title, footer, children }: {
   title?: string
@@ -35,7 +67,7 @@ export function SettingsRow({ icon, tint, label, sub, value, onClick, right, dan
 }) {
   const body = (
     <>
-      <span className="set-ic" style={tint ? { background: tint } : undefined}>{icon}</span>
+      <span className="set-ic" style={tint ? { background: tint } : undefined}>{settingsGlyph(icon)}</span>
       <span className="set-text">
         <span className={`set-label${danger ? ' danger' : ''}`}>{label}</span>
         {sub && <span className="set-sub">{sub}</span>}
@@ -90,7 +122,7 @@ export function SettingsDisclosure({
     <>
       <button type="button" className="set-row" aria-expanded={open}
         onClick={() => setOpen((o) => !o)}>
-        <span className="set-ic" style={tint ? { background: tint } : undefined}>{icon}</span>
+        <span className="set-ic" style={tint ? { background: tint } : undefined}>{settingsGlyph(icon)}</span>
         <span className="set-text">
           <span className="set-label">{label}</span>
           {sub && <span className="set-sub">{sub}</span>}

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { useOverlayBack } from './nav'
+import { settingsGlyph } from './settings'
 
 export function TopBar({ title, sub, onBack, right, icon }: {
   title: string; sub?: string; onBack?: () => void; right?: ReactNode
@@ -100,7 +101,7 @@ export function Sheet({ title, onClose, children, size, bare, tone: toneProp, ic
               discoverable, and on a phone the sheet often covers the whole screen
               so there is no visible "outside" left to tap. */}
           <div className="sheet-head">
-            {icon && <span className="sheet-ic" aria-hidden>{icon}</span>}
+            {icon && <span className="sheet-ic" aria-hidden>{settingsGlyph(icon)}</span>}
             {sub ? <div className="sheet-tt"><h2>{title}</h2><span>{sub}</span></div> : <h2>{title}</h2>}
             <button className="sheet-x" onClick={onClose} aria-label="Close">✕</button>
           </div>
