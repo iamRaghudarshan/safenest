@@ -937,7 +937,16 @@ def already_have(body: dict = Body(...),
                     GalleryPhoto.source_hash.in_(wanted))
             .all())
     have = sorted({r[0] for r in rows if r[0]})
-    return {"have": have, "asked": len(wanted)}
+    # In the Bin here: the phone ASKS before sending these again rather than
+    # quietly bringing back something deleted on purpose (an upload of a binned
+    # photo restores it, see _store_photo). Older phones ignore the key.
+    binned_rows = (db.query(GalleryPhoto.source_hash)
+                   .filter(GalleryPhoto.user_id == user.id,
+                           GalleryPhoto.is_trashed == 1,
+                           GalleryPhoto.source_hash.in_(wanted))
+                   .all())
+    binned = sorted({r[0] for r in binned_rows if r[0]} - set(have))
+    return {"have": have, "binned": binned, "asked": len(wanted)}
 
 
 @router.post("/backfill-durations")
@@ -2472,6 +2481,27 @@ async def upload_chunk(request: Request,
     if album:
         await run_in_threadpool(_album_add, db, user.id, album, [out["item"]["id"]])
     return {**out, "upload_id": upload_id, "received": written, "complete": True}
+
+
+@router.get("/backup/counts")
+def backup_counts(user: User = Depends(guard("gallery", "view")),
+                  db: Session = Depends(get_db)):
+    """Photos and videos held for this account, split, for the backup screens.
+
+    Archived items COUNT: archiving hides a photo from the main view, it does
+    not make it any less backed up. The plain gallery total leaves them out,
+    which is why it cannot be compared with a phone's library.
+    """
+    is_video = GalleryPhoto.kind == "video"
+    rows = (db.query(is_video, GalleryPhoto.is_trashed, func.count())
+            .filter(GalleryPhoto.user_id == user.id)
+            .group_by(is_video, GalleryPhoto.is_trashed)
+            .all())
+    out = {"photos": 0, "videos": 0, "binned_photos": 0, "binned_videos": 0}
+    for video, trashed, n in rows:
+        key = ("binned_" if trashed else "") + ("videos" if video else "photos")
+        out[key] += int(n)
+    return out
 
 
 @router.post("/backup/report")
