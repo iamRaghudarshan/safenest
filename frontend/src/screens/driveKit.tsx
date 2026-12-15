@@ -235,12 +235,18 @@ async function waitForSignIn(hooks: OneHooks, signal?: AbortSignal) {
 }
 
 async function uploadOne(file: File, path: string, folderId: number, hooks: OneHooks,
-  signal?: AbortSignal): Promise<DocumentItem> {
-  const id = uploadIdOf(file.size, file.lastModified, path, folderId)
+  signal?: AbortSignal, how?: { replaceId?: number; asName?: string }): Promise<DocumentItem> {
+  const replaceId = how?.replaceId || 0
+  const sendName = how?.asName || file.name
+  // A replace or a renamed copy is a different upload from a plain one of the
+  // same file, so it must not resume (or finish as) that one.
+  const id = uploadIdOf(file.size, file.lastModified,
+    path + (replaceId ? `#r${replaceId}` : '') + (how?.asName ? `#n${how.asName}` : ''), folderId)
   const base = '/api/documents/upload'
   const statusUrl = `${base}/status?upload_id=${id}`
   const pieceUrl = (off: number) => `${base}/chunk?upload_id=${id}&offset=${off}&total=${file.size}`
-    + `&filename=${encodeURIComponent(file.name)}${folderId ? `&folder_id=${folderId}` : ''}`
+    + `&filename=${encodeURIComponent(sendName)}${folderId ? `&folder_id=${folderId}` : ''}`
+    + (replaceId ? `&replace_id=${replaceId}` : '')
   // Forget the server's marker: after success so the same file can be uploaded
   // again later; after Cancel so the half-sent copy stops taking disk space.
   const abandon = () => { call(`${base}/abandon?upload_id=${id}`, { method: 'POST' }).catch(() => undefined) }
@@ -270,6 +276,7 @@ async function uploadOne(file: File, path: string, folderId: number, hooks: OneH
     // with a time limit and retries, rather than failing every upload.
     const probe = await call(statusUrl, {}, 30_000, signal)
     if (probe.status === 404 || probe.status === 405 || (probe.status === 200 && !('upload_id' in probe.body))) {
+      if (replaceId || how?.asName) throw new Error('Restart SafeNest on your computer to replace files or keep both copies.')
       return await legacyUpload(file, folderId, hooks, signal)
     }
 
@@ -343,7 +350,15 @@ export type UploadProgress = {
   speed?: number
   current?: { name: string; sent: number; size: number } | null
 }
-export type UploadResult = { ok: number; failed: string[]; skipped: number; cancelled?: boolean }
+export type UploadResult = { ok: number; failed: string[]; skipped: number; cancelled?: boolean
+  /** Already in the folder, and left alone (the person chose Skip, or identical). */
+  existing?: number
+  /** Put in place of a file of the same name; the old one is kept as a version. */
+  replaced?: number }
+
+/** What to do with one file that is already in its folder. No entry: upload
+ *  it as usual. */
+export type Decision = { kind: 'skip' } | { kind: 'replace'; id: number } | { kind: 'rename'; name: string }
 
 /** One file waiting to go up. Its name and folder path are known at once; the
  *  File itself is fetched only when its turn comes.
@@ -403,8 +418,11 @@ export function takeUnfinishedUpload(): Mark | null {
  *  counted, not thrown, so one bad file does not stop the other forty; Cancel
  *  (the signal) stops everything and is reported as `cancelled`. */
 export async function uploadFiles(items: Pending[], folderId: number, onProgress: (p: UploadProgress) => void,
-  folderOf?: (p: Pending) => Promise<number>, asFolder = false, signal?: AbortSignal): Promise<UploadResult> {
+  folderOf?: (p: Pending) => Promise<number>, asFolder = false, signal?: AbortSignal,
+  decide?: Map<Pending, Decision>): Promise<UploadResult> {
   const failed: string[] = []
+  let existing = 0
+  let replaced = 0
   const real = items.filter((p) => !isJunkName(p.name))
   let skipped = items.length - real.length
   let empty = 0                                     // empty files among `real`
@@ -479,13 +497,16 @@ export async function uploadFiles(items: Pending[], folderId: number, onProgress
         const f = await p.file()
         // An empty file is refused by the server; it is not a failure.
         if (!f.size) { skipped++; empty++; continue }
+        const d = decide?.get(p)
+        if (d?.kind === 'skip') { existing++; continue }
         const target = folderOf ? await folderOf(p) : folderId
         inFlight.set(i, { name: p.name, sent: 0, size: f.size })
         await uploadOne(f, p.path, target, {
           onBytes: (b) => { inFlight.set(i, { name: p.name, sent: b, size: f.size }); report() },
           onNote: (n) => { if ((notes.get(i) ?? null) !== n) { if (n) notes.set(i, n); else notes.delete(i); report() } },
-        }, signal)
+        }, signal, d?.kind === 'replace' ? { replaceId: d.id } : d?.kind === 'rename' ? { asName: d.name } : undefined)
         sentDone += f.size
+        if (d?.kind === 'replace') replaced++
         ok++
       } catch (e) {
         if (e instanceof Cancelled || signal?.aborted) cancelled = true
@@ -508,7 +529,98 @@ export async function uploadFiles(items: Pending[], folderId: number, onProgress
   cancelled = cancelled || !!signal?.aborted
   onProgress({ ...snapshot(), done: cancelled ? finished : real.length, name: '', note: null, current: null,
     fraction: cancelled ? snapshot().fraction : 1 })
-  return { ok, failed, skipped, cancelled }
+  return { ok, failed, skipped, cancelled, existing, replaced }
+}
+
+// ---- files that are already there
+//
+// Uploading the same folder twice used to put a second copy of every file in
+// it (14 Dec 2026: ID PROOF ended up with three of each). Before an upload
+// starts, every file is matched by name against what is already in the folder
+// it is going to, and the person is asked once, as a file manager does:
+// skip them, replace them, or keep both.
+
+/** One file whose name is already taken in its folder. */
+export type Conflict = { p: Pending; folderId: number; existingId: number; existingSize: number
+  size: number; identical: boolean }
+
+const nameKey = (folderId: number, name: string) => `${folderId}|${name.toLowerCase()}`
+
+/** Files in `items` whose name is already used in the folder each is going
+ *  to (`baseFolder`, or its sub-folder for a folder upload), plus every name
+ *  taken in those folders so "keep both" can pick a free one. Sizes are read
+ *  only for the matches, so a large folder is not read through to find out. */
+export async function findConflicts(items: Pending[], baseFolder: number, asFolder: boolean,
+  signal?: AbortSignal): Promise<{ conflicts: Conflict[]; taken: Set<string> }> {
+  const real = items.filter((p) => !isJunkName(p.name))
+  const ask = async <T,>(fn: () => Promise<T>): Promise<T> => {
+    for (let n = 1; ; n++) {
+      if (signal?.aborted) throw new Cancelled()
+      try { return await fn() } catch (e) {
+        if (e instanceof ApiError && !e.offline && !transient(e.status)) throw e
+        await sleep(backoff(n), signal)
+      }
+    }
+  }
+  // Where each file is going, among folders that exist already. A sub-folder
+  // that does not exist yet holds nothing, so nothing in it can clash.
+  const where = new Map<Pending, number>()
+  if (asFolder) {
+    const all = await ask(() => api<{ items: DocFolder[] }>('/api/documents/folders').then((r) => r.items))
+    const kids = new Map<string, number>()
+    for (const f of all) kids.set(`${f.parent_id || 0}|${f.name}`, f.id)
+    for (const p of real) {
+      let at: number | undefined = baseFolder
+      for (const part of p.path.split('/').slice(0, -1)) {
+        at = kids.get(`${at}|${part}`)
+        if (at === undefined) break
+      }
+      if (at !== undefined) where.set(p, at)
+    }
+  } else {
+    for (const p of real) where.set(p, baseFolder)
+  }
+  const folders = [...new Set(where.values())]
+  const taken = new Set<string>()
+  if (!folders.length) return { conflicts: [], taken }
+  const have = await ask(() => api<{ items: { id: number; folder_id: number; name: string; size: number }[] }>(
+    '/api/documents/upload/check', { method: 'POST', body: { folders } }).then((r) => r.items))
+  const byName = new Map<string, { id: number; size: number }>()
+  for (const h of have) { byName.set(nameKey(h.folder_id, h.name), h); taken.add(nameKey(h.folder_id, h.name)) }
+  const conflicts: Conflict[] = []
+  let n = 0
+  for (const [p, fid] of where) {
+    const hit = byName.get(nameKey(fid, p.name))
+    if (!hit) continue
+    let size = -1
+    try { size = (await p.file()).size } catch { /* unreadable: decided when it is sent */ }
+    conflicts.push({ p, folderId: fid, existingId: hit.id, existingSize: hit.size, size, identical: size === hit.size })
+    if (++n % 100 === 0) await breathe()
+  }
+  return { conflicts, taken }
+}
+
+/** "Report.pdf" -> "Report (2).pdf", the first such name free in its folder. */
+export function freeName(name: string, folderId: number, taken: Set<string>): string {
+  const dot = name.lastIndexOf('.')
+  const stem = dot > 0 ? name.slice(0, dot) : name
+  const ext = dot > 0 ? name.slice(dot) : ''
+  for (let i = 2; ; i++) {
+    const n = `${stem} (${i})${ext}`
+    if (!taken.has(nameKey(folderId, n))) { taken.add(nameKey(folderId, n)); return n }
+  }
+}
+
+/** The one answer for every clash, as decisions per file. Identical files are
+ *  never replaced (that would only stack up versions of the same bytes). */
+export function decisionsFor(choice: 'skip' | 'replace' | 'keep', found: { conflicts: Conflict[]; taken: Set<string> }) {
+  const out = new Map<Pending, Decision>()
+  for (const c of found.conflicts) {
+    if (choice === 'skip' || (choice === 'replace' && c.identical)) out.set(c.p, { kind: 'skip' })
+    else if (choice === 'replace') out.set(c.p, { kind: 'replace', id: c.existingId })
+    else out.set(c.p, { kind: 'rename', name: freeName(c.p.name, c.folderId, found.taken) })
+  }
+  return out
 }
 
 // ---- reading a folder without freezing the page
@@ -599,7 +711,7 @@ export async function filesFromDrop(dt: DataTransfer): Promise<{ items: Pending[
 /** Upload a folder (picked or dropped): its sub-folders are made under
  *  `baseFolder` as they are reached, and each file goes straight into its own. */
 export async function uploadFolder(items: Pending[], baseFolder: number, onProgress: (p: UploadProgress) => void,
-  signal?: AbortSignal) {
+  signal?: AbortSignal, decide?: Map<Pending, Decision>) {
   /** Folder calls ride out outages like the pieces do: a folder list that
    *  failed would make every folder again as a duplicate. */
   async function persist<T>(fn: () => Promise<T>): Promise<T> {
@@ -657,7 +769,7 @@ export async function uploadFolder(items: Pending[], baseFolder: number, onProgr
     const r = lock.then(() => ensure(parts))
     lock = r.catch(() => undefined)
     return r
-  }, true, signal)
+  }, true, signal, decide)
 }
 
 // ------------------------------------------------------------------ misc

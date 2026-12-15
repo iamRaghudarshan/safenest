@@ -885,6 +885,67 @@ def create(file: UploadFile = File(...), title: str = Form(""), category: str = 
                         notes=notes, enhance=enhance)
 
 
+def _make_thumb(user_id: int, stored: str, ext: str, dest: str) -> int:
+    """Thumbnail for an image (best-effort); 0 means none, and a PDF or any
+    other file then shows its type icon."""
+    if ext not in IMAGE_EXT:
+        return 0
+    try:
+        with Image.open(dest) as src:
+            pil = src.convert("RGB") if src.mode not in ("RGB", "L") else src
+            pil.thumbnail((THUMB_MAX, THUMB_MAX))
+            tbuf = io.BytesIO(); pil.save(tbuf, format="JPEG", quality=80)
+        storage.save(storage.DOCUMENTS, user_id, storage.THUMB, f"{stored}.jpg", tbuf.getvalue())
+        return 1
+    except Exception:
+        return 0
+
+
+def _replace_from_path(db: Session, user: User, d: Document, tmp: str, size: int,
+                       filename: str | None) -> dict:
+    """Put a finished upload at `tmp` in place of document `d`, keeping the old
+    file as a version. The same rules as /{id}/replace, for a file that came
+    in pieces: chosen as "Replace" when an upload met a file of the same name,
+    so a large file can replace one too, which a single request cannot carry
+    past Cloudflare's 100 MB limit."""
+    try:
+        if not size:
+            raise HTTPException(400, "Empty file")
+        ext, mime = _checked_upload(filename, path=tmp)
+        stored = f"{uuid.uuid4().hex}.{ext}"
+        dest = storage.media_path(storage.DOCUMENTS, user.id, storage.ORIGINAL, stored)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        shutil.move(tmp, dest)
+    finally:
+        _unlink_quiet(tmp)
+
+    now = ist.now()
+    nxt = (db.query(func.coalesce(func.max(DocumentVersion.version), 0))
+           .filter(DocumentVersion.document_id == d.id).scalar() or 0) + 1
+    db.add(DocumentVersion(
+        user_id=user.id, document_id=d.id, version=int(nxt),
+        filename=d.filename, orig_name=d.orig_name, mime=d.mime, ext=d.ext,
+        size_bytes=d.size_bytes, content_hash=d.content_hash,
+        note="Replaced by an upload", created_at=now))
+    d.filename = stored
+    d.orig_name = (filename or "")[-255:] or d.orig_name
+    d.ext, d.mime, d.size_bytes, d.content_hash = ext, mime, size, None
+    d.has_thumb = _make_thumb(user.id, stored, ext, dest)
+    # The text and the type described the old file; see replace().
+    d.ocr_text = None
+    d.ocr_at = None
+    if (d.kind_source or "auto") != "user":
+        d.kind = None
+        d.kind_confidence = None
+        d.kind_source = None
+    d.updated_at = now
+    db.commit()
+    dropped = _trim_versions(db, d.id, user.id)
+    audit(db, user.id, "replace", "document", d.id,
+          {"label": d.title, "version": int(nxt), "dropped": dropped})
+    return {"item": _present(d), "kept_as_version": int(nxt)}
+
+
 def _file_upload(db: Session, user: User, tmp: str, size: int, filename: str | None,
                  fid: int | None, title: str = "", category: str = "other",
                  doc_number: str = "", issue_date: str = "", expiry_date: str = "",
@@ -918,18 +979,7 @@ def _file_upload(db: Session, user: User, tmp: str, size: int, filename: str | N
     finally:
         _unlink_quiet(tmp)      # gone already after a successful move
 
-    # Thumbnail for images (best-effort). PDFs fall back to a UI icon.
-    has_thumb = 0
-    if ext in IMAGE_EXT:
-        try:
-            with Image.open(dest) as src:
-                pil = src.convert("RGB") if src.mode not in ("RGB", "L") else src
-                pil.thumbnail((THUMB_MAX, THUMB_MAX))
-                tbuf = io.BytesIO(); pil.save(tbuf, format="JPEG", quality=80)
-            storage.save(storage.DOCUMENTS, user.id, storage.THUMB, f"{stored}.jpg", tbuf.getvalue())
-            has_thumb = 1
-        except Exception:
-            has_thumb = 0
+    has_thumb = _make_thumb(user.id, stored, ext, dest)
 
     now = ist.now()
     doc = Document(
@@ -1010,7 +1060,7 @@ def doc_upload_status(upload_id: str, user: User = Depends(guard("documents", "c
 
 @router.post("/upload/chunk")
 async def doc_upload_chunk(request: Request, upload_id: str, offset: int = 0, total: int = 0,
-                           filename: str = "", folder_id: str = "",
+                           filename: str = "", folder_id: str = "", replace_id: int = 0,
                            user: User = Depends(guard("documents", "create")),
                            db: Session = Depends(get_db)):
     """Append one piece at `offset`; file the document when `total` is reached.
@@ -1025,6 +1075,8 @@ async def doc_upload_chunk(request: Request, upload_id: str, offset: int = 0, to
     if done:
         return {"upload_id": upload_id, "received": total, "complete": True, "item": done}
     fid = _folder_field(db, user.id, folder_id)
+    if replace_id:
+        _owned(db, user.id, replace_id)     # refused before any bytes arrive
     release(db)     # no connection held while bytes stream in
 
     path = _doc_partial(user.id, upload_id)
@@ -1087,7 +1139,9 @@ async def doc_upload_chunk(request: Request, upload_id: str, offset: int = 0, to
     os.replace(path, filing)
 
     def _finish() -> dict:
-        out = _file_upload(db, user, filing, written, filename or "upload", fid)
+        out = (_replace_from_path(db, user, _owned(db, user.id, replace_id), filing, written,
+                                  filename or "upload")
+               if replace_id else _file_upload(db, user, filing, written, filename or "upload", fid))
         try:
             with open(_doc_partial(user.id, upload_id, ".done"), "w", encoding="utf-8") as fh:
                 fh.write(str(out["item"]["id"]))
@@ -1100,6 +1154,37 @@ async def doc_upload_chunk(request: Request, upload_id: str, offset: int = 0, to
     finally:
         _unlink_quiet(filing)
     return {**out, "upload_id": upload_id, "received": written, "complete": True}
+
+
+@router.post("/upload/check")
+def doc_upload_check(body: dict = Body(...), user: User = Depends(guard("documents", "view")),
+                     db: Session = Depends(get_db)):
+    """The files already in these folders (0 = the top level), by name and size.
+
+    Asked before an upload starts, so a file that is already there can be
+    skipped or replaced instead of silently becoming a second copy: uploading
+    the same folder twice used to double every file in it."""
+    try:
+        ids = {int(x) for x in (body.get("folders") or [])}
+    except (TypeError, ValueError):
+        raise HTTPException(422, "folders must be a list of folder ids")
+    if not ids or len(ids) > 20000:
+        return {"items": []}
+    q = db.query(Document.id, Document.folder_id, Document.orig_name, Document.title,
+                 Document.ext, Document.size_bytes).filter(
+        Document.user_id == user.id, Document.is_trashed == 0)
+    inner = [i for i in ids if i]
+    if 0 in ids and inner:
+        q = q.filter((Document.folder_id.is_(None)) | (Document.folder_id.in_(inner)))
+    elif 0 in ids:
+        q = q.filter(Document.folder_id.is_(None))
+    else:
+        q = q.filter(Document.folder_id.in_(inner))
+    return {"items": [
+        {"id": r.id, "folder_id": r.folder_id or 0,
+         "name": r.orig_name or (f"{r.title}.{r.ext}" if r.ext else r.title),
+         "size": int(r.size_bytes or 0)}
+        for r in q.all()]}
 
 
 @router.post("/upload/abandon")

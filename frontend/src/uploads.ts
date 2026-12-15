@@ -7,7 +7,11 @@
 // they run one after another, any screen can show their progress, and the
 // only thing that ends one early is Cancel.
 import { useSyncExternalStore } from 'react'
-import { uploadFiles, uploadFolder, type Pending, type UploadProgress, type UploadResult } from './screens/driveKit'
+import { Cancelled, decisionsFor, findConflicts, uploadFiles, uploadFolder,
+  type Decision, type Pending, type UploadProgress, type UploadResult } from './screens/driveKit'
+
+/** The answer to "these files are already there". */
+export type ClashChoice = 'skip' | 'replace' | 'keep' | 'cancel'
 
 export type UploadJob = {
   id: number
@@ -15,7 +19,12 @@ export type UploadJob = {
   where: string
   /** What it is: a folder's name, or "12 files". */
   label: string
-  state: 'waiting' | 'running' | 'done' | 'cancelled'
+  /** checking: looking for files already in the folder; asking: waiting for
+   *  the person to say what to do with them. */
+  state: 'waiting' | 'checking' | 'asking' | 'running' | 'done' | 'cancelled'
+  /** Set while asking: how many clash, how many of those are the very same
+   *  file (same name and size), and a few names to show. */
+  clash?: { count: number; identical: number; names: string[] }
   progress: UploadProgress
   result?: UploadResult
   startedAt: number
@@ -28,6 +37,7 @@ let jobs: UploadJob[] = []
 const internals = new Map<number, Internal>()
 const listeners = new Set<() => void>()
 const finishListeners = new Set<(job: UploadJob) => void>()
+const answers = new Map<number, (c: ClashChoice) => void>()
 let seq = 0
 let running = false
 
@@ -45,15 +55,30 @@ async function pump() {
       const job = jobs.find((j) => j.state === 'waiting')
       if (!job) return
       const inner = internals.get(job.id)!
-      patch(job.id, { state: 'running', startedAt: Date.now() })
       const onProgress = (p: UploadProgress) => patch(job.id, { progress: p })
       let result: UploadResult
       try {
+        // First: which of these are already there? Asked once, for all of them.
+        patch(job.id, { state: 'checking' })
+        let decide: Map<Pending, Decision> | undefined
+        const found = await findConflicts(inner.items, inner.target, inner.asFolder, inner.ctl.signal)
+        if (found.conflicts.length) {
+          patch(job.id, { state: 'asking', clash: {
+            count: found.conflicts.length,
+            identical: found.conflicts.filter((c) => c.identical).length,
+            names: found.conflicts.slice(0, 3).map((c) => c.p.name) } })
+          const choice = await new Promise<ClashChoice>((ok) => answers.set(job.id, ok))
+          answers.delete(job.id)
+          if (choice === 'cancel') throw new Cancelled()
+          decide = decisionsFor(choice, found)
+        }
+        patch(job.id, { state: 'running', startedAt: Date.now(), clash: undefined })
         result = inner.asFolder
-          ? await uploadFolder(inner.items, inner.target, onProgress, inner.ctl.signal)
-          : await uploadFiles(inner.items, inner.target, onProgress, undefined, false, inner.ctl.signal)
+          ? await uploadFolder(inner.items, inner.target, onProgress, inner.ctl.signal, decide)
+          : await uploadFiles(inner.items, inner.target, onProgress, undefined, false, inner.ctl.signal, decide)
       } catch (e) {
-        result = { ok: 0, failed: [String((e as Error)?.message || e)], skipped: 0, cancelled: inner.ctl.signal.aborted }
+        const stopped = e instanceof Cancelled || inner.ctl.signal.aborted
+        result = { ok: 0, failed: stopped ? [] : [String((e as Error)?.message || e)], skipped: 0, cancelled: stopped }
       }
       internals.delete(job.id)                      // let the File handles go
       patch(job.id, { state: result.cancelled ? 'cancelled' : 'done', result, finishedAt: Date.now() })
@@ -88,15 +113,20 @@ export function cancelUpload(id: number) {
     return
   }
   inner?.ctl.abort()
+  answers.get(id)?.('cancel')
 }
+
+/** The person's answer to "these files are already there". */
+export function answerClash(id: number, choice: ClashChoice) { answers.get(id)?.(choice) }
 
 /** Take a finished or cancelled upload off the list. */
 export function dismissUpload(id: number) {
-  jobs = jobs.filter((j) => j.id !== id || j.state === 'running' || j.state === 'waiting')
+  jobs = jobs.filter((j) => j.id !== id || busy(j))
   emit()
 }
 
-export function uploadsBusy() { return jobs.some((j) => j.state === 'running' || j.state === 'waiting') }
+const busy = (j: UploadJob) => j.state !== 'done' && j.state !== 'cancelled'
+export function uploadsBusy() { return jobs.some(busy) }
 
 /** Called with each upload as it finishes; returns the unsubscribe. */
 export function onUploadFinished(fn: (job: UploadJob) => void) {

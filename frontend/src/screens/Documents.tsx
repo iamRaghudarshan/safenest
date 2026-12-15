@@ -293,7 +293,7 @@ export default function Documents() {
   // Uploads run in the app-wide queue (uploads.ts), so they carry on while you
   // use other screens. This screen shows them and refreshes when one lands.
   const jobs = useUploads()
-  const live = jobs.find((j) => j.state === 'running')
+  const live = jobs.find((j) => j.state === 'running' || j.state === 'checking' || j.state === 'asking')
   const waiting = jobs.filter((j) => j.state === 'waiting').length
   // Its result is announced by UploadDock, on whatever screen is open.
   useEffect(() => onUploadFinished(() => { load(true) }), [load])

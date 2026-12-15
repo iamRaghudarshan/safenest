@@ -2711,3 +2711,8 @@ html[data-sbcollapsed='1'] .sidebar .sb-group .snav-row:has(.snav.on)::before { 
   .fd-list .fd-hit { grid-template-columns: 32px minmax(0, 1fr) 84px; grid-template-areas: "ic name mod"; padding-right: 44px; }
   .fd-list .fd-col:last-child { display: none; }
 }
+.drv-up-ask { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.drv-up-ask button { border: 0; border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.drv-up-ask .drv-up-ok { padding: 6px 12px !important; }
+.drv-up-link { background: none; color: #64748b; text-decoration: underline; }
+.drv-up-done small { white-space: normal; }
