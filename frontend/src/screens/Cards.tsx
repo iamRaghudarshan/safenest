@@ -119,7 +119,7 @@ function Top({ items, onPay, onOpen }: { items: Card[]; onPay: (id: number) => v
       <div className="cd-top">
         {win && (
           <div>
-            <div className="cov-h in">Use today</div>
+            <div className="cd-h">Use today</div>
             <div className="card cd-use" onClick={() => onOpen(win)}>
               <span className="cd-mini" style={{ background: bg }} />
               <div className="who"><b>{win.bank}</b><span>Spend today, bill on <mark>{dm(win.today_bill)}</mark>, pay by <mark>{dm(win.today_due)}</mark></span></div>
@@ -131,7 +131,7 @@ function Top({ items, onPay, onOpen }: { items: Card[]; onPay: (id: number) => v
           </div>
         )}
         <div>
-          <div className="cov-h in">Pay next</div>
+          <div className="cd-h">Pay next</div>
           <div className="card cd-pay">
             {due.map((c) => {
               const t = tone(c.days_left ?? 0)
@@ -151,7 +151,7 @@ function Top({ items, onPay, onOpen }: { items: Card[]; onPay: (id: number) => v
           </div>
         </div>
       </div>
-      <div className="cov-h">Your cards</div>
+      <div className="cd-h cd-h-cards">Your cards</div>
     </>
   )
 }
@@ -187,6 +187,19 @@ export default function Cards() {
       ))}
       {edit && <CardForm initial={edit === 'new' ? null : edit} onSave={save} onDelete={del} onChanged={reload} onClose={() => setEdit(null)} />}
     </ModuleScreen>
+  )
+}
+
+/** Days 1–31 as a small month grid: every day visible at once, no sideways
+ *  scrolling to reach the 20s on a computer. */
+function DayGrid({ value, onPick, label }: { value?: number; onPick: (d: number) => void; label: string }) {
+  return (
+    <div className="cd-days" role="group" aria-label={label}>
+      {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+        <button key={d} type="button" className={value === d ? 'on' : ''} aria-pressed={value === d}
+          onClick={() => onPick(d)}>{d}</button>
+      ))}
+    </div>
   )
 }
 
@@ -242,19 +255,11 @@ function CardForm({ initial, onSave, onDelete, onChanged, onClose }: {
       </div>
 
       <Field label={billDay ? `Bill date: ${ordinal(billDay)} of every month` : 'Bill date (the statement date on your bill)'}>
-        <div className="dayscroll">
-          {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
-            <button key={d} type="button" className={billDay === d ? 'on' : ''} onClick={() => setBillDay(d)}>{d}</button>
-          ))}
-        </div>
+        <DayGrid value={billDay} onPick={setBillDay} label="Bill date" />
       </Field>
 
       <Field label={day ? `Due date: ${ordinal(day)} of every month` : 'Payment due date'}>
-        <div className="dayscroll">
-          {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
-            <button key={d} type="button" className={day === d ? 'on' : ''} onClick={() => setDay(d)}>{d}</button>
-          ))}
-        </div>
+        <DayGrid value={day} onPick={setDay} label="Due date" />
       </Field>
       {billDay && day && billDay === day && (
         <p className="form-hint warn">The bill date and the due date are usually about 20 days apart. Check your statement.</p>
