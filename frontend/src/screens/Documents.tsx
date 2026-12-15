@@ -17,7 +17,7 @@ import type { DocFolder, DocumentItem, DocumentsData, MasterItem } from '../type
 import { DateField } from '../DatePicker'
 import { BinView } from './BinView'
 import { isIOS } from '../notifications'
-import { ContextMenu, DetailsPanel, DropOverlay, canPickFolder, filesFromDrop, pendingOf, pickFolder, downloadByLink, downloadZipByLink, takeUnfinishedUpload, WhereOnComputer, uploadSingle, type MenuItem, type Pending } from './driveKit'
+import { ContextMenu, DetailsPanel, DropOverlay, canPickFolder, filesFromDrop, pendingOf, pickFolder, downloadByLink, downloadZipByLink, takeUnfinishedUpload, WhereOnComputer, type MenuItem, type Pending } from './driveKit'
 import { onUploadFinished, startUpload, uploadsBusy, useUploads } from '../uploads'
 
 type Cat = { key: string; label: string; emoji: string }
@@ -948,8 +948,7 @@ export default function Documents() {
           onSave={(name) => renameFolder(renaming, name)} />
       )}
 
-      {addFile && <AddDoc file={addFile} folderId={uploadTarget()} onClose={() => setAddFile(null)}
-        onSaved={() => { setAddFile(null); load(true) }} />}
+      {addFile && <AddDoc file={addFile} folderId={uploadTarget()} where={hereName()} onClose={() => setAddFile(null)} />}
       {view && <DocViewer d={view} canEdit={canEdit} onClose={() => setView(null)}
         onFav={() => toggleFav(view)} onDelete={() => remove(view)}
         onEdit={() => { setEdit(view); }} onChanged={() => load(true)} />}
@@ -1619,18 +1618,14 @@ function fmtBytes(n: number) {
     : n >= 1024 ** 2 ? `${Math.round(n / 1024 ** 2)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`
 }
 
-function AddDoc({ file, folderId, onClose, onSaved }: { file: File; folderId: number; onClose: () => void; onSaved: () => void }) {
+function AddDoc({ file, folderId, where, onClose }: { file: File; folderId: number; where: string; onClose: () => void }) {
   const toast = useToast()
-  const [sent, setSent] = useState(0)
-  const [note, setNote] = useState<string | null>(null)
-  const abort = useRef<AbortController | null>(null)
   const [title, setTitle] = useState(file.name.replace(/\.[^.]+$/, ''))
   const [cat, setCat] = useState('id')
   const [number, setNumber] = useState('')
   const [issue, setIssue] = useState('')
   const [expiry, setExpiry] = useState('')
   const [notes, setNotes] = useState('')
-  const [busy, setBusy] = useState(false)
   const isPdf = /pdf$/i.test(file.type) || /\.pdf$/i.test(file.name)
   const isImage = /^image\//i.test(file.type)
   const ext = (file.name.split('.').pop() || '').toLowerCase()
@@ -1645,31 +1640,23 @@ function AddDoc({ file, folderId, onClose, onSaved }: { file: File; folderId: nu
   // that explains none of this.
   const unreadable = file.size === 0
 
-  async function submit() {
+  function submit() {
     if (unreadable) {
       toast('That file came back empty — open it once in Finder first, then try again')
       return
     }
-    setBusy(true); setSent(0); setNote(null)
-    const ctl = new AbortController()
-    abort.current = ctl
-    try {
-      // In resumable 8 MB pieces, then the form's details on top: any size
-      // gets through, and a dropped connection carries on where it stopped.
-      const item = await uploadSingle(file, folderId, setSent, setNote, ctl.signal)
-      await api(`/api/documents/${item.id}`, { method: 'PUT', body: {
-        title, category: cat, doc_number: number, issue_date: issue, expiry_date: expiry, notes } })
-      toast('Document saved'); onSaved()
-    } catch (e) {
-      if (!ctl.signal.aborted) toast(errorMessage(e))
-    } finally { abort.current = null; if (!ctl.signal.aborted) setBusy(false) }
+    // Handed to the app's upload queue and the form closes at once: the file
+    // goes up in the background (resumable pieces, progress on the upload
+    // card) while you carry on anywhere in SafeNest, and the details below
+    // are saved onto it when it arrives.
+    if (uploadsBusy()) toast('Queued. It starts when the upload before it finishes.')
+    startUpload([pendingOf(file, file.name)], folderId, { where, label: file.name,
+      meta: { title, category: cat, doc_number: number, issue_date: issue, expiry_date: expiry, notes } })
+    onClose()
   }
-  // Closing the sheet mid-upload stops it and throws the half-sent copy away.
-  function close() { abort.current?.abort(); onClose() }
-  const pct = file.size ? Math.min(100, Math.floor((sent / file.size) * 100)) : 0
 
   return (
-    <Sheet title="Add document" onClose={close}>
+    <Sheet title="Add document" onClose={onClose}>
       <div className="doc-filechip">{icon} <span>{file.name}</span>
         <em>{unreadable ? '0 KB' : fmtBytes(file.size)}</em></div>
       {unreadable && (
@@ -1686,10 +1673,8 @@ function AddDoc({ file, folderId, onClose, onSaved }: { file: File; folderId: nu
         <Field label="Expiry date"><DateField value={expiry} onChange={(v) => setExpiry(v)} /></Field>
       </div>
       <Field label="Notes (optional)"><textarea className="input" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
-      {busy && note && <p className="form-hint warn">{note}</p>}
-      <button className="btn block" disabled={busy || !title.trim()} onClick={submit}>
-        {busy ? (pct < 100 ? `Uploading… ${pct}% · ${fmtBytes(sent)} of ${fmtBytes(file.size)}` : 'Saving…') : 'Save document'}
-      </button>
+      <button className="btn block" disabled={!title.trim()} onClick={submit}>Save document</button>
+      {file.size > 20 * 1024 * 1024 && <p className="form-hint">It uploads in the background. You can keep using SafeNest.</p>}
     </Sheet>
   )
 }

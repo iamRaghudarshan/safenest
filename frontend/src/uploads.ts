@@ -7,7 +7,8 @@
 // they run one after another, any screen can show their progress, and the
 // only thing that ends one early is Cancel.
 import { useSyncExternalStore } from 'react'
-import { Cancelled, decisionsFor, findConflicts, uploadFiles, uploadFolder,
+import { api } from './api'
+import { Cancelled, decisionsFor, findConflicts, uploadFiles, uploadFolder, uploadSingle,
   type Decision, type Pending, type UploadProgress, type UploadResult } from './screens/driveKit'
 
 /** The answer to "these files are already there". */
@@ -31,7 +32,41 @@ export type UploadJob = {
   finishedAt?: number
 }
 
-type Internal = { items: Pending[]; target: number; asFolder: boolean; ctl: AbortController }
+/** The "Add document" form's details, saved onto the file once it has
+ *  arrived. A form upload runs here, in the app's queue, so the person can
+ *  close the form and go anywhere while a large file goes up. */
+export type DocMeta = { title: string; category: string; doc_number: string; issue_date: string; expiry_date: string; notes: string }
+
+type Internal = { items: Pending[]; target: number; asFolder: boolean; ctl: AbortController; meta?: DocMeta }
+
+/** One file from the form: pieces, progress on the upload card, then the details. */
+async function runSingle(inner: Internal, onProgress: (p: UploadProgress) => void): Promise<UploadResult> {
+  const file = await inner.items[0].file()
+  const at = Date.now()
+  let note: string | null = null
+  let sent = 0
+  const report = () => onProgress({ done: 0, total: 1, failed: 0, name: file.name, sent, note,
+    totalBytes: file.size, fraction: file.size ? sent / file.size : 0,
+    speed: sent / Math.max(1, (Date.now() - at) / 1000),
+    current: { name: file.name, sent, size: file.size } })
+  report()
+  const guard = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+  window.addEventListener('beforeunload', guard)
+  try {
+    const item = await uploadSingle(file, inner.target, (n) => { sent = n; report() },
+      (n) => { note = n; report() }, inner.ctl.signal)
+    try {
+      await api(`/api/documents/${item.id}`, { method: 'PUT', body: inner.meta })
+    } catch (e) {
+      // The file is safe; only its details did not stick. Say which.
+      return { ok: 1, failed: [`${file.name}: uploaded, but the title and details were not saved (${(e as Error)?.message || e})`], skipped: 0 }
+    }
+    onProgress({ done: 1, total: 1, failed: 0, name: file.name, sent: file.size, totalBytes: file.size, fraction: 1, current: null })
+    return { ok: 1, failed: [], skipped: 0 }
+  } finally {
+    window.removeEventListener('beforeunload', guard)
+  }
+}
 
 let jobs: UploadJob[] = []
 const internals = new Map<number, Internal>()
@@ -58,6 +93,15 @@ async function pump() {
       const onProgress = (p: UploadProgress) => patch(job.id, { progress: p })
       let result: UploadResult
       try {
+        if (inner.meta) {
+          patch(job.id, { state: 'running', startedAt: Date.now() })
+          result = await runSingle(inner, onProgress)
+          internals.delete(job.id)
+          patch(job.id, { state: 'done', result, finishedAt: Date.now() })
+          const fin = jobs.find((j) => j.id === job.id)!
+          finishListeners.forEach((l) => l(fin))
+          continue
+        }
         // First: which of these are already there? Asked once, for all of them.
         patch(job.id, { state: 'checking' })
         let decide: Map<Pending, Decision> | undefined
@@ -91,9 +135,10 @@ async function pump() {
 }
 
 /** Queue an upload. It starts at once if nothing else is uploading. */
-export function startUpload(items: Pending[], target: number, opts: { asFolder?: boolean; where: string; label: string }): number {
+export function startUpload(items: Pending[], target: number,
+  opts: { asFolder?: boolean; where: string; label: string; meta?: DocMeta }): number {
   const id = ++seq
-  internals.set(id, { items, target, asFolder: !!opts.asFolder, ctl: new AbortController() })
+  internals.set(id, { items, target, asFolder: !!opts.asFolder, ctl: new AbortController(), meta: opts.meta })
   jobs.push({ id, where: opts.where, label: opts.label, state: 'waiting', startedAt: Date.now(),
     progress: { done: 0, total: items.length, failed: 0, name: items[0]?.name || '', fraction: 0 } })
   emit()
