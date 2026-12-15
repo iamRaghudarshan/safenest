@@ -11,6 +11,7 @@ import { Zoomable } from '../Zoomable'
 import { PhotoIndexCard } from '../PhotoIndex'
 import { PhotoTimeline, type TimelineGroup } from './PhotoTimeline'
 import { BinView } from './BinView'
+import { DiskPath, WhereOnComputer } from './driveKit'
 import { IcImage } from '../icons'
 import { fmtDate, fmtDateTime } from '../format'
 import { formatBytes } from '../maintenance'
@@ -384,12 +385,33 @@ export default function Gallery() {
   // duplicate finder is its own screen; resolving reloads the main grid
   if (dupOpen) return <DuplicatesView initialMode={dupMode} onBack={(changed) => { setDupOpen(false); if (changed) refresh() }} canEdit={canEdit} />
 
+  // The whole library as one zip, streamed by the computer (gallery.py
+  // /export/dl), so its size is limited only by the disk it is saved to.
+  async function downloadAllPhotos() {
+    try {
+      const r = await api<{ url: string }>('/api/gallery/export/link', { method: 'POST', body: {} })
+      const a = document.createElement('a')
+      a.href = r.url; a.download = ''; document.body.appendChild(a); a.click(); a.remove()
+      toast('Downloading all your photos and videos as one zip')
+    } catch (e) { toast(errorMessage(e)) }
+  }
+
   const shown = photos // server already filters favourites when the ★ tab is active
   const headerRight = (
     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
       {/* "Photos not read yet" lives up here, so the toolbar below stays one line. */}
       {(tab === 'all' || tab === 'fav' || tab === 'archive') && <span className="ph-idx band-idx"><PhotoIndexCard onStatus={setIndex} /></span>}
       {/* Order, as on Files: bin, ⋯, then the main action last. */}
+      <Dropdown tone="#7c3aed" className="new-menu"
+        trigger={(open, toggle) => (
+          <button className="fb-btn" onClick={toggle} aria-expanded={open}>{ActIc.download} Download all</button>
+        )}>
+        {(close) => <>
+          <button className="dd-item mm-item" onClick={() => { close(); void downloadAllPhotos() }}><span className="mm-row">{ActIc.download}<span>Download all as zip</span></span><small>Every photo and video, in year folders</small></button>
+          <div role="separator" style={{ height: 1, background: 'var(--line, #e2e8f0)', margin: '4px 0' }} />
+          <WhereOnComputer />
+        </>}
+      </Dropdown>
       <button className="fb-btn" onClick={() => setTrashOpen(true)}>{ActIc.bin} Bin</button>
       {canEdit && <MoreMenu label="More photo tools" items={[
         { label: 'Find duplicates', icon: <IcDuplicate className="ic" />, hint: 'Same photo saved twice', onClick: () => setDupOpen(true) },
@@ -1746,6 +1768,7 @@ function DetailsSheet({ info, onClose }: { info: PhotoInfo | null; onClose: () =
           ? info.people.map((x) => x.name).join(', ') : 'None tagged'} />
         <InfoRow label="Albums" value={info.albums.length
           ? info.albums.map((x) => x.name).join(', ') : 'Not in any album'} />
+        <InfoRow label="On this computer" value={<DiskPath url={`/api/gallery/${p.id}/disk-path`} />} />
       </div>
 
       {noCapture && (

@@ -12,6 +12,7 @@ import shutil
 import tempfile
 import time
 import uuid
+import zipfile
 from datetime import date, datetime, timedelta
 
 from fastapi import (APIRouter, Body, Depends, File, Form, HTTPException,
@@ -68,8 +69,8 @@ MAX_VIDEO_BYTES = 256 * 1024 * 1024  # 256 MB per video, in ONE request
 #: up; what stops it is the free space on the computer, which is the honest
 #: limit and the one the owner can see.
 #:
-#: Not unlimited: a bad or hostile client could otherwise fill the disk with a
-#: single endless request, and 16 GB is far beyond any real phone recording.
+#: No longer used as a cap: since 15 Dec 2026 a chunked upload stops only at
+#: the computer's free space minus DISK_HEADROOM (see upload_chunk).
 MAX_CHUNKED_BYTES = 16 * 1024 * 1024 * 1024
 
 #: What one chunk might weigh when the phone has not said the total yet.
@@ -2354,7 +2355,10 @@ async def upload_chunk(request: Request,
         except OSError:
             head = b""
     is_video = bool(duration_ms) or looks_like_video(head, filename)
-    limit = MAX_CHUNKED_BYTES if is_video else MAX_BYTES
+    # No size cap on a chunked upload, photo or video: the owner asked for
+    # none, and the piece loop never holds the file in memory. The disk is the
+    # limit, enforced below while the bytes arrive.
+    limit = 0
 
     # IS THERE ROOM? Asked before the write, not discovered during it.
     #
@@ -2380,6 +2384,9 @@ async def upload_chunk(request: Request,
                 507,
                 "Not enough space left on your computer for this file "
                 f"({free // (1024 * 1024)} MB free).")
+        # Never write into the headroom, however long the request runs: a
+        # client that keeps sending stops here with a 507 it can explain.
+        limit = have + free - DISK_HEADROOM
 
     written = have
     # Pieces are gathered into ~8 MB batches and each batch is written on a
@@ -2409,11 +2416,11 @@ async def upload_chunk(request: Request,
             if not piece:
                 continue
             written += len(piece)
-            if written > limit:
+            if limit and written > limit:
                 f.close()
                 os.remove(path)
                 raise HTTPException(
-                    413, f"File too large (max {limit // (1024 * 1024)} MB)")
+                    507, "Not enough space left on your computer for this file.")
             buf.extend(piece)
             if len(buf) >= _CHUNK_WRITE_BATCH:
                 await _flush(f)
@@ -3934,3 +3941,101 @@ def destroy(id: int, user: User = Depends(guard("gallery", "delete")), db: Sessi
     purge_photos(db, [p])
     audit(db, user.id, "delete", "photo", id, {"label": label})
     return {"deleted": id}
+
+
+# ---------------------------------------------------------------- download all
+#
+# Every photo and video as one zip: the whole library, one album, or a
+# selection. Streamed while it is built (documents._zip_stream), so there is no
+# size limit and Cloudflare's 100 s silence timeout never trips. Originals are
+# sent, never thumbnails, and nothing is re-compressed: photos and videos are
+# already compressed, so ZIP_STORED keeps the zip as fast as a plain copy.
+
+GALLERY_ZIP_TTL = 300
+
+
+def _gallery_export_rows(db: Session, uid: int, ids: list[int], album_id: int):
+    q = db.query(GalleryPhoto).filter(GalleryPhoto.user_id == uid, GalleryPhoto.is_trashed == 0)
+    if ids:
+        q = q.filter(GalleryPhoto.id.in_(ids))
+    elif album_id:
+        q = q.filter(GalleryPhoto.id.in_(
+            db.query(AlbumPhoto.photo_id).filter(AlbumPhoto.album_id == album_id)))
+    return q.order_by(GalleryPhoto.taken_at, GalleryPhoto.id).all()
+
+
+@router.post("/export/link")
+def gallery_export_link(body: dict = Body(...), user: User = Depends(guard("gallery", "view")),
+                        db: Session = Depends(get_db)):
+    """A short-lived signed URL for the zip. The selection is inside the
+    signature, so the link cannot be edited to take in anything else."""
+    raw = body.get("ids") or []
+    ids = sorted({int(x) for x in raw if str(x).isdigit()})[:5000]
+    album_id = int(body.get("album_id") or 0)
+    if album_id and not ids:
+        _own_album(db, user.id, album_id)
+    if not _gallery_export_rows(db, user.id, ids, 0 if ids else album_id):
+        raise HTTPException(404, "Nothing to download")
+    sel = ",".join(map(str, ids))
+    alb = 0 if ids else album_id
+    t = sign(user.id, f"gal-zip/{sel}/{alb}", ttl=GALLERY_ZIP_TTL)
+    return {"url": f"/api/gallery/export/dl?u={user.id}&ids={sel}&album={alb}&t={t}"}
+
+
+@router.get("/export/dl")
+def gallery_export_download(u: int, t: str, ids: str = "", album: int = 0,
+                            db: Session = Depends(get_db)):
+    """The zip behind /export/link: Year/2026-03-14 10.22.31.jpg, oldest first."""
+    from fastapi.responses import StreamingResponse
+    from urllib.parse import quote
+    from .documents import _zip_stream
+
+    if not verify(u, f"gal-zip/{ids}/{album}", t):
+        raise HTTPException(404, "Not found")
+    id_list = [int(x) for x in ids.split(",") if x.isdigit()]
+    rows = _gallery_export_rows(db, u, id_list, 0 if id_list else album)
+    files, used = [], set()
+    for p in rows:
+        path = photo_path(p, storage.ORIGINAL)
+        if not os.path.isfile(path):
+            continue
+        ext = os.path.splitext(p.filename or "")[1].lower() or ".jpg"
+        when = p.taken_at
+        if isinstance(when, datetime):
+            folder, base = f"{when.year}/", when.strftime("%Y-%m-%d %H.%M.%S")
+        elif isinstance(when, date):
+            folder, base = f"{when.year}/", when.strftime("%Y-%m-%d")
+        else:
+            folder, base = "Undated/", f"photo-{p.id}"
+        name = f"{folder}{base}{ext}"
+        n = 2
+        while name.lower() in used:
+            name = f"{folder}{base} ({n}){ext}"
+            n += 1
+        used.add(name.lower())
+        files.append((path, name, zipfile.ZIP_STORED))
+    if not files:
+        raise HTTPException(404, "Not found")
+    label = "photos"
+    if album and not id_list:
+        a = db.query(Album).filter(Album.id == album, Album.user_id == u).first()
+        nm = "".join(c for c in (getattr(a, "name", "") or "") if c.isalnum() or c in " -_.").strip(" .")
+        label = nm or label
+    audit(db, u, "export", "gallery", None, {"count": len(files)})
+    release(db)
+    fname = f"{label}-{ist.now().strftime('%Y-%m-%d')}.zip"
+    return StreamingResponse(
+        _zip_stream(files), media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(fname)}",
+                 "Cache-Control": "no-store"})
+
+
+@router.get("/{id}/disk-path")
+def photo_disk_path(id: int, user: User = Depends(guard("gallery", "view")),
+                    db: Session = Depends(get_db)):
+    """Where this photo's original is on the computer (see documents.disk_paths)."""
+    p = db.query(GalleryPhoto).filter(GalleryPhoto.id == id, GalleryPhoto.user_id == user.id).first()
+    if not p:
+        raise HTTPException(404, "Not found")
+    path = photo_path(p, storage.ORIGINAL)
+    return {"path": path, "folder": os.path.dirname(path), "exists": os.path.isfile(path)}

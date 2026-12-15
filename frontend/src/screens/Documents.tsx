@@ -17,7 +17,7 @@ import type { DocFolder, DocumentItem, DocumentsData, MasterItem } from '../type
 import { DateField } from '../DatePicker'
 import { BinView } from './BinView'
 import { isIOS } from '../notifications'
-import { ContextMenu, DetailsPanel, DropOverlay, canPickFolder, filesFromDrop, pendingOf, pickFolder, downloadByLink, downloadZipByLink, takeUnfinishedUpload, type MenuItem, type Pending } from './driveKit'
+import { ContextMenu, DetailsPanel, DropOverlay, canPickFolder, filesFromDrop, pendingOf, pickFolder, downloadByLink, downloadZipByLink, takeUnfinishedUpload, WhereOnComputer, type MenuItem, type Pending } from './driveKit'
 import { onUploadFinished, startUpload, uploadsBusy, useUploads } from '../uploads'
 
 type Cat = { key: string; label: string; emoji: string }
@@ -502,6 +502,12 @@ export default function Documents() {
     try { await api(`/api/documents/folders/${f.id}`, { method: 'PUT', body: { parent_id: target } }); setMovingFolder(null); toast('Folder moved'); load(true) }
     catch (e) { toast(errorMessage(e)) }
   }
+  async function downloadAll() {
+    try {
+      await downloadZipByLink({ folder_id: 0 })
+      toast('Downloading all your files as one zip')
+    } catch (e) { toast(errorMessage(e)) }
+  }
   async function downloadFolder(f: DocFolder) {
     try {
       await downloadZipByLink({ folder_id: f.id })
@@ -600,6 +606,18 @@ export default function Documents() {
   // something, and the recycle bin as a named button beside it.
   const headerRight = (
     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+      {/* Every file, every folder, as one zip streamed while it is built, so
+          its size is limited only by the disk it is saved to. */}
+      <Dropdown tone="var(--poso-600)" className="new-menu"
+        trigger={(open, toggle) => (
+          <button className="fb-btn" onClick={toggle} aria-expanded={open}>{ActIc.upload} Download all</button>
+        )}>
+        {(close) => <>
+          <button className="dd-item mm-item" onClick={() => { close(); void downloadAll() }}><span className="mm-row">{ActIc.upload}<span>Download all as zip</span></span><small>Every file and folder, real names kept</small></button>
+          <div role="separator" style={{ height: 1, background: 'var(--line, #e2e8f0)', margin: '4px 0' }} />
+          <WhereOnComputer />
+        </>}
+      </Dropdown>
       <button className="fb-btn" onClick={() => setTrashOpen(true)}>
         {ActIc.bin} Bin
         {!!data?.trashed && <span className="cnt-pill">{data.trashed > 99 ? '99+' : data.trashed}</span>}

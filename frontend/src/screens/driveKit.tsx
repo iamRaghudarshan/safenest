@@ -91,6 +91,80 @@ const TYPE_NAMES: Record<string, string> = {
   pptx: 'PowerPoint deck', txt: 'Text file', zip: 'Zip archive',
 }
 
+/** Put text on the clipboard. navigator.clipboard exists only on https and
+ *  localhost; on the home network (plain http to the computer's address) the
+ *  old select-and-copy is the only way, so it is the fallback. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true }
+  } catch { /* fall through to the old way */ }
+  const ta = document.createElement('textarea')
+  ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0'
+  document.body.appendChild(ta); ta.select()
+  let ok = false
+  try { ok = document.execCommand('copy') } catch { ok = false }
+  ta.remove()
+  return ok
+}
+
+/** Where one file is on the computer, with Copy. Asked for when shown, never
+ *  in the list, so a grid of 500 files costs nothing extra. */
+export function DiskPath({ url }: { url: string }) {
+  const [path, setPath] = useState<string | null>(null)
+  const [msg, setMsg] = useState('')
+  useEffect(() => {
+    let live = true
+    setPath(null); setMsg('')
+    api<{ path: string; exists: boolean }>(url)
+      .then((r) => { if (live) { setPath(r.path); if (!r.exists) setMsg('Not on the disk') } })
+      .catch((e) => { if (live) setMsg(errorMessage(e)) })
+    return () => { live = false }
+  }, [url])
+  if (path == null) return <span style={{ color: 'var(--ink-3, #64748b)' }}>{msg || '…'}</span>
+  return (
+    <span style={{ display: 'grid', gap: 4 }}>
+      <code style={{ fontSize: 11.5, wordBreak: 'break-all', userSelect: 'all' }}>{path}</code>
+      <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <button className="btn ghost sm" onClick={async () => setMsg(await copyText(path) ? 'Copied' : 'Select the path and copy it')}>Copy path</button>
+        {msg && <small>{msg}</small>}
+      </span>
+    </span>
+  )
+}
+
+/** The two folders that hold every file and every photo, with Copy, and the
+ *  honest caveat: on disk the names are codes, so copying the folder gives
+ *  the bytes, while Download all gives the real names and folders. */
+export function WhereOnComputer() {
+  const [p, setP] = useState<{ files: string; photos: string } | null>(null)
+  const [err, setErr] = useState('')
+  const [copied, setCopied] = useState('')
+  useEffect(() => {
+    api<{ files: string; photos: string }>('/api/documents/disk-path').then(setP).catch((e) => setErr(errorMessage(e)))
+  }, [])
+  if (err) return <div style={{ padding: 12, fontSize: 13 }}>{err}</div>
+  if (!p) return <div style={{ padding: 12, fontSize: 13 }}>…</div>
+  const row = (label: string, path: string) => (
+    <div style={{ display: 'grid', gap: 4 }}>
+      <strong style={{ fontSize: 12.5 }}>{label}</strong>
+      <code style={{ fontSize: 11.5, wordBreak: 'break-all', userSelect: 'all' }}>{path}</code>
+      <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <button className="btn ghost sm" onClick={async () => setCopied(await copyText(path) ? label : '')}>Copy path</button>
+        {copied === label && <small>Copied</small>}
+      </span>
+    </div>
+  )
+  return (
+    <div style={{ padding: 12, display: 'grid', gap: 12, maxWidth: 360 }}>
+      {row('Files', p.files)}
+      {row('Photos and videos', p.photos)}
+      <small style={{ color: 'var(--ink-3, #64748b)', lineHeight: 1.45 }}>
+        Open these on the computer SafeNest runs on. The files there have coded names and no folders; to get them with their real names and folders, use Download all.
+      </small>
+    </div>
+  )
+}
+
 export function DetailsPanel({ d, location, catLabel, onClose, onOpen, onDownload }: {
   d: DocumentItem; location: string; catLabel: string
   onClose: () => void; onOpen: () => void; onDownload: () => void
@@ -108,6 +182,7 @@ export function DetailsPanel({ d, location, catLabel, onClose, onOpen, onDownloa
     ['Category', catLabel],
     ['Modified', fmtWhen(d.updated_at || d.created_at)],
     ['Created', fmtWhen(d.created_at)],
+    ['On this computer', <DiskPath url={`/api/documents/${d.id}/disk-path`} />],
   ]
   if (d.doc_number) rows.push(['Number', d.doc_number])
   if (d.expiry_date) rows.push(['Expires', `${d.expiry_fmt || d.expiry_date}${d.expiry_status === 'expired' ? ' · expired' : d.expiry_status === 'soon' ? ' · soon' : ''}`])

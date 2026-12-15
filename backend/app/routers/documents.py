@@ -112,11 +112,13 @@ DOWNLOAD_MIME = {
     "mp3": "audio/mpeg", "mp4": "video/mp4", "mov": "video/quicktime",
 }
 
-# Extensions refused outright: executables and scripts. Storing them offers no
-# benefit to a documents feature and turns a shared account into a delivery route.
-BLOCKED_EXT = {"exe", "com", "bat", "cmd", "msi", "scr", "pif", "cpl", "jar",
-               "app", "dmg", "pkg", "sh", "bash", "zsh", "ps1", "vbs", "js",
-               "jse", "wsf", "wsh", "hta", "reg", "dll", "so", "dylib"}
+# Extensions refused outright. EMPTY since 15 Dec 2026: the owner asked to
+# store anything, programs and scripts included. That is safe because nothing
+# outside INLINE_MIME is ever served inline: an .exe or .js always comes back
+# as application/octet-stream with Content-Disposition: attachment, so the
+# browser saves it and never runs it on this origin. Add an extension here to
+# refuse it again.
+BLOCKED_EXT: set[str] = set()
 
 MAX_NAME = 200
 
@@ -768,9 +770,9 @@ def _clean_part(s: str, fallback: str) -> str:
     return "".join(c for c in (s or "") if c.isalnum() or c in " -_.").strip(" .") or fallback
 
 
-#: The most files one streamed folder export takes in. Streamed, size is not
-#: the limit any more; this only bounds the query and the zip's directory.
-EXPORT_MAX_FILES = 5000
+#: No longer applied (15 Dec 2026): the owner asked for no limit, and the
+#: zip is streamed, so a folder of any size costs only its query.
+EXPORT_MAX_FILES = 0
 
 
 def _export_docs(db: Session, uid: int, ids: list[int], folder) -> list[tuple[Document, str]]:
@@ -782,14 +784,16 @@ def _export_docs(db: Session, uid: int, ids: list[int], folder) -> list[tuple[Do
         return [(d, "") for d in q.filter(Document.id.in_(ids)).all()]
     if folder is None:
         return []
+    # 0 / "" is My files itself, which means EVERYTHING: the loose files at
+    # the top plus every folder under it, as folders in the zip. It used to be
+    # the loose files only, so "download all my files" quietly left out every
+    # file that had been put in a folder.
     fid = int(folder) if folder else None
-    if fid is None:
-        return [(d, "") for d in q.filter(Document.folder_id.is_(None)).limit(EXPORT_MAX_FILES).all()]
     rows = (db.query(DocumentFolder.id, DocumentFolder.parent_id, DocumentFolder.name)
             .filter(DocumentFolder.user_id == uid, DocumentFolder.is_trashed == 0).all())
     kids: dict = {}
     for r in rows:
-        kids.setdefault(r.parent_id, []).append(r)
+        kids.setdefault(r.parent_id or None, []).append(r)
     rel = {fid: ""}
     todo = [fid]
     while todo:
@@ -799,8 +803,13 @@ def _export_docs(db: Session, uid: int, ids: list[int], folder) -> list[tuple[Do
                 continue            # a cycle in bad data must not loop forever
             rel[r.id] = f"{rel[cur]}{_clean_part(r.name, 'folder')}/"
             todo.append(r.id)
-    docs = q.filter(Document.folder_id.in_(list(rel))).limit(EXPORT_MAX_FILES).all()
-    return [(d, rel[d.folder_id]) for d in docs]
+    inner = [k for k in rel if k is not None]
+    if fid is None:
+        q = q.filter(Document.folder_id.is_(None) | Document.folder_id.in_(inner)) if inner             else q.filter(Document.folder_id.is_(None))
+    else:
+        q = q.filter(Document.folder_id.in_(inner))
+    docs = q.order_by(Document.id).all()
+    return [(d, rel.get(d.folder_id, "")) for d in docs]
 
 
 class _ZipSink(io.RawIOBase):
@@ -2308,3 +2317,28 @@ def destroy_permanent(id: int, user: User = Depends(guard("documents", "delete")
     db.delete(d); db.commit()
     audit(db, user.id, "delete", "document", id, {"label": label})
     return {"deleted": id}
+
+
+# ---------------------------------------------------------------- where on disk
+#
+# The owner asked to SEE where their files are, so they can copy them straight
+# off the computer. Paths are only ever for the caller's own files. Worth being
+# plain about on screen: on disk a file has a coded name (<uuid>.pdf) in one
+# flat folder per person; the real names and the folders live in the database,
+# which is why "Download all" is the way to get them with their names.
+
+@router.get("/disk-path")
+def disk_paths(user: User = Depends(guard("documents", "view"))):
+    return {
+        "files": storage.media_dir(storage.DOCUMENTS, user.id, storage.ORIGINAL),
+        "photos": storage.media_dir(storage.GALLERY, user.id, storage.ORIGINAL),
+        "root": storage.PRIVATE_ROOT,
+    }
+
+
+@router.get("/{id}/disk-path")
+def doc_disk_path(id: int, user: User = Depends(guard("documents", "view")),
+                  db: Session = Depends(get_db)):
+    d = _owned(db, user.id, id)
+    path = storage.media_path(storage.DOCUMENTS, user.id, storage.ORIGINAL, d.filename)
+    return {"path": path, "folder": os.path.dirname(path), "exists": os.path.isfile(path)}
