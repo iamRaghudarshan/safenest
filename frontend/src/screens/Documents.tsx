@@ -17,7 +17,7 @@ import type { DocFolder, DocumentItem, DocumentsData, MasterItem } from '../type
 import { DateField } from '../DatePicker'
 import { BinView } from './BinView'
 import { isIOS } from '../notifications'
-import { ContextMenu, DetailsPanel, DropOverlay, canPickFolder, filesFromDrop, pendingOf, pickFolder, saveBlob, takeUnfinishedUpload, type MenuItem, type Pending } from './driveKit'
+import { ContextMenu, DetailsPanel, DropOverlay, canPickFolder, filesFromDrop, pendingOf, pickFolder, downloadByLink, saveBlob, takeUnfinishedUpload, type MenuItem, type Pending } from './driveKit'
 import { onUploadFinished, startUpload, uploadsBusy, useUploads } from '../uploads'
 
 type Cat = { key: string; label: string; emoji: string }
@@ -395,8 +395,17 @@ export default function Documents() {
     const ids = [...sel]
     if (!ids.length) return
     try {
-      // Downloaded through the API helper so the bearer token goes with it —
-      // a plain <a href> to the endpoint is unauthenticated and comes back 401.
+      // The share sheet needs the zip in hand, so it is offered only for a
+      // modest selection. Anything bigger downloads as a zip streamed by the
+      // server, which never sits in this tab's memory.
+      const bytes = (data?.items ?? []).filter((d) => sel.has(d.id))
+        .reduce((n, d) => n + (d.size_bytes || 0), 0)
+      if (!canShareFiles() || bytes > 100 * 1024 * 1024) {
+        await downloadZipByLink({ ids })
+        toast(`Downloading ${ids.length} file${ids.length === 1 ? '' : 's'} as a zip`)
+        clearSel()
+        return
+      }
       const blob = await apiBlob('/api/documents/export', { method: 'POST', body: { ids } })
       const name = `documents-${new Date().toISOString().slice(0, 10)}.zip`
       // Offer the zip to the share sheet where there is one, so several
@@ -478,10 +487,8 @@ export default function Documents() {
   }
 
   async function downloadDoc(d: DocumentItem) {
-    try {
-      const blob = await apiBlob(`/api/documents/${d.id}/file`)
-      saveBlob(blob, safeFilename(d.title, d.ext || 'bin'))
-    } catch (e) { toast(errorMessage(e)) }
+    try { await downloadByLink(d.id) }
+    catch (e) { toast(errorMessage(e)) }
   }
   async function copyDoc(d: DocumentItem) {
     try { await api(`/api/documents/${d.id}/copy`, { method: 'POST', body: {} }); toast(`Copy of “${d.title}” made`); load(true) }
@@ -497,8 +504,8 @@ export default function Documents() {
   }
   async function downloadFolder(f: DocFolder) {
     try {
-      const blob = await apiBlob('/api/documents/export', { method: 'POST', body: { folder_id: f.id } })
-      saveBlob(blob, safeFilename(f.name, 'zip'))
+      await downloadZipByLink({ folder_id: f.id })
+      toast(`Downloading “${f.name}” as a zip`)
     } catch (e) { toast(errorMessage(e)) }
   }
 
@@ -1476,15 +1483,8 @@ export function VersionsSheet({ doc, onClose, onChanged }: {
    *  somebody then has to undo. */
   async function download(v: V) {
     setBusy(true)
-    try {
-      const blob = await apiBlob(`/api/documents/${doc.id}/versions/${v.version}/file`)
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = v.orig_name || `${doc.title} (v${v.version}).${v.ext || 'bin'}`
-      document.body.appendChild(a); a.click(); a.remove()
-      setTimeout(() => URL.revokeObjectURL(url), 10_000)
-    } catch (e) { toast(errorMessage(e)) }
+    try { await downloadByLink(doc.id, v.version) }
+    catch (e) { toast(errorMessage(e)) }
     finally { setBusy(false) }
   }
 

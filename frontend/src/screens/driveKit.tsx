@@ -786,6 +786,32 @@ export function DropOverlay({ where }: { where: string }) {
   )
 }
 
+/** Download one document (or one old version) through the browser's own
+ *  download manager.
+ *
+ *  The server hands out a five-minute signed link, so no Authorization header
+ *  is needed and nothing passes through this tab's memory. Fetching into a
+ *  Blob first held the whole file in RAM with no progress shown, and failed
+ *  outright on a file of a few GB. */
+export async function downloadByLink(docId: number, version = 0) {
+  const { url } = await api<{ url: string }>(
+    `/api/documents/${docId}/link${version ? `?version=${version}` : ''}`, { method: 'POST' })
+  const a = document.createElement('a')
+  a.href = url
+  a.download = ''   // same origin: keeps the page and takes the server's file name
+  document.body.appendChild(a); a.click(); a.remove()
+}
+
+/** Download several documents, or a whole folder, as one zip that the server
+ *  streams while it builds it (see /export/link). */
+export async function downloadZipByLink(body: { ids: number[] } | { folder_id: number | null }) {
+  const { url } = await api<{ url: string }>('/api/documents/export/link', { method: 'POST', body })
+  const a = document.createElement('a')
+  a.href = url
+  a.download = ''
+  document.body.appendChild(a); a.click(); a.remove()
+}
+
 export function saveBlob(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')

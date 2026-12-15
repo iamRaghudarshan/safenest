@@ -14,7 +14,7 @@ from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, UploadFile
 from starlette.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from starlette.background import BackgroundTask
 from PIL import Image, ImageFilter, ImageOps
 from sqlalchemy import func
@@ -35,6 +35,7 @@ from ..database import get_db, release
 from ..helpers import audit
 from ..models import Document, DocumentFolder, DocumentVersion, User
 from ..security import guard
+from ..signing import sign, verify
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
@@ -761,6 +762,164 @@ def export_zip(body: dict = Body(...),
         filename=f"documents-{ist.now().strftime('%Y-%m-%d')}.zip",
         background=BackgroundTask(lambda: os.path.exists(tmp.name)
                                   and os.unlink(tmp.name)))
+
+
+def _clean_part(s: str, fallback: str) -> str:
+    return "".join(c for c in (s or "") if c.isalnum() or c in " -_.").strip(" .") or fallback
+
+
+#: The most files one streamed folder export takes in. Streamed, size is not
+#: the limit any more; this only bounds the query and the zip's directory.
+EXPORT_MAX_FILES = 5000
+
+
+def _export_docs(db: Session, uid: int, ids: list[int], folder) -> list[tuple[Document, str]]:
+    """(document, folder path inside the zip) for an export, owner only, never
+    the bin. A folder takes in its subfolders too, kept as folders in the zip:
+    downloading a folder and finding its subfolders missing is a lost file."""
+    q = db.query(Document).filter(Document.user_id == uid, Document.is_trashed == 0)
+    if ids:
+        return [(d, "") for d in q.filter(Document.id.in_(ids)).all()]
+    if folder is None:
+        return []
+    fid = int(folder) if folder else None
+    if fid is None:
+        return [(d, "") for d in q.filter(Document.folder_id.is_(None)).limit(EXPORT_MAX_FILES).all()]
+    rows = (db.query(DocumentFolder.id, DocumentFolder.parent_id, DocumentFolder.name)
+            .filter(DocumentFolder.user_id == uid, DocumentFolder.is_trashed == 0).all())
+    kids: dict = {}
+    for r in rows:
+        kids.setdefault(r.parent_id, []).append(r)
+    rel = {fid: ""}
+    todo = [fid]
+    while todo:
+        cur = todo.pop()
+        for r in kids.get(cur, []):
+            if r.id in rel:
+                continue            # a cycle in bad data must not loop forever
+            rel[r.id] = f"{rel[cur]}{_clean_part(r.name, 'folder')}/"
+            todo.append(r.id)
+    docs = q.filter(Document.folder_id.in_(list(rel))).limit(EXPORT_MAX_FILES).all()
+    return [(d, rel[d.folder_id]) for d in docs]
+
+
+class _ZipSink(io.RawIOBase):
+    """Where zipfile writes while streaming: bytes collect here and are handed
+    to the response between writes. Not seekable, so zipfile writes each entry
+    with a data descriptor instead of going back to patch its header."""
+
+    def __init__(self):
+        self.buf = bytearray()
+        self.pos = 0
+
+    def writable(self):
+        return True
+
+    def write(self, b):
+        self.buf += b
+        self.pos += len(b)
+        return len(b)
+
+    def tell(self):
+        return self.pos
+
+    def take(self) -> bytes:
+        out = bytes(self.buf)
+        self.buf.clear()
+        return out
+
+
+def _zip_stream(files: list[tuple[str, str, int]]):
+    """Yield a zip of (path, arcname, compress_type) as it is built.
+
+    Zipping first and sending after meant a large folder sent nothing until
+    the whole zip existed, and Cloudflare gives up on a response after about
+    100 seconds of silence. Streamed, the first bytes leave at once and the
+    browser shows the download growing."""
+    sink = _ZipSink()
+    with zipfile.ZipFile(sink, "w") as z:
+        for path, arc, ctype in files:
+            try:
+                info = zipfile.ZipInfo.from_file(path, arc)
+            except OSError:
+                continue
+            info.compress_type = ctype
+            with open(path, "rb") as src, z.open(info, "w") as dst:
+                while chunk := src.read(1024 * 1024):
+                    dst.write(chunk)
+                    if len(sink.buf) >= 1024 * 1024:
+                        yield sink.take()
+            yield sink.take()
+    yield sink.take()
+
+
+@router.post("/export/link")
+def export_link(body: dict = Body(...),
+                user: User = Depends(guard("documents", "view")),
+                db: Session = Depends(get_db)):
+    """A short-lived signed URL that streams the export zip (see _zip_stream).
+    The same selection rules as /export; the selection itself is signed, so the
+    link cannot be edited to take in other files."""
+    raw = body.get("ids") or []
+    ids = sorted({int(x) for x in raw if str(x).lstrip("-").isdigit()})[:500]
+    folder = body.get("folder_id")
+    if not ids and folder is None:
+        raise HTTPException(404, "Nothing to export")
+    if not _export_docs(db, user.id, ids, folder):
+        raise HTTPException(404, "Nothing to export")
+    sel = ",".join(map(str, ids)) if ids else ""
+    fol = "" if ids else str(int(folder) if folder else 0)
+    t = sign(user.id, f"doc-zip/{sel}/{fol}", ttl=DOWNLOAD_LINK_TTL)
+    q = f"ids={sel}" if ids else f"folder={fol}"
+    return {"url": f"/api/documents/export/dl?u={user.id}&{q}&t={t}"}
+
+
+@router.get("/export/dl")
+def export_download(u: int, t: str, ids: str = "", folder: str = "",
+                    db: Session = Depends(get_db)):
+    """The zip behind an /export/link URL, streamed while it is written."""
+    if not verify(u, f"doc-zip/{ids}/{folder}", t):
+        raise HTTPException(404, "Not found")
+    id_list = [int(x) for x in ids.split(",") if x.isdigit()]
+    fid = None if id_list else (int(folder) if folder.isdigit() else None)
+    if not id_list and fid is None:
+        raise HTTPException(404, "Not found")
+    docs = _export_docs(db, u, id_list, fid)
+    files, used = [], set()
+    for d, where in docs:
+        path = storage.media_path(storage.DOCUMENTS, u, storage.ORIGINAL, d.filename)
+        if not os.path.isfile(path):
+            continue
+        # Readable, unique names, as /export makes them, inside their folder.
+        base = where + _clean_part(d.title, "document")
+        ext = d.ext or "bin"
+        if base.lower().endswith("." + ext.lower()):
+            base = base[:-(len(ext) + 1)]
+        name = f"{base}.{ext}"
+        n = 2
+        while name.lower() in used:
+            name = f"{base} ({n}).{ext}"
+            n += 1
+        used.add(name.lower())
+        ctype = (zipfile.ZIP_STORED if (d.ext or "").lower() in _PRECOMPRESSED
+                 else zipfile.ZIP_DEFLATED)
+        files.append((path, name, ctype))
+    if not files:
+        raise HTTPException(404, "Not found")
+    audit(db, u, "export", "document", None, {"count": len(files)})
+    label = "documents"
+    if fid:
+        f = db.query(DocumentFolder).filter(DocumentFolder.id == fid,
+                                            DocumentFolder.user_id == u).first()
+        if f and f.name:
+            label = _clean_part(f.name, label)
+    release(db)   # see database.release
+    fname = f"{label}-{ist.now().strftime('%Y-%m-%d')}.zip"
+    from urllib.parse import quote
+    return StreamingResponse(
+        _zip_stream(files), media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(fname)}",
+                 "Cache-Control": "no-store"})
 
 
 @router.post("/bulk")
@@ -1532,6 +1691,78 @@ def get_thumb(id: int, user: User = Depends(guard("documents", "view")), db: Ses
     if not os.path.exists(path):
         raise HTTPException(404, "No thumbnail")
     return FileResponse(path, media_type="image/jpeg", content_disposition_type="inline")
+
+
+#: How long a download link from /link stays usable. Only long enough for the
+#: browser to start the download; a download already running is not cut off
+#: when it lapses, and a resume after that asks for a fresh link.
+DOWNLOAD_LINK_TTL = 300
+
+
+@router.post("/{id}/link")
+def download_link(id: int, version: int = 0,
+                  user: User = Depends(guard("documents", "view")),
+                  db: Session = Depends(get_db)):
+    """A short-lived signed URL for downloading one file (or one old version).
+
+    The web app used to fetch the file into a Blob with the bearer token and
+    then save the Blob, so the whole file sat in the tab's memory first: a few
+    hundred MB was slow and a few GB failed outright, with no progress shown.
+    A plain link cannot carry the Authorization header, so it carries an HMAC
+    instead (the gallery's scheme, app/signing.py) and the browser's own
+    download manager does the rest: any size, real progress, and Range resume.
+    """
+    _owned(db, user.id, id)
+    if version:
+        exists = (db.query(DocumentVersion.id)
+                  .filter(DocumentVersion.user_id == user.id,
+                          DocumentVersion.document_id == id,
+                          DocumentVersion.version == version).first())
+        if not exists:
+            raise HTTPException(404, "No such version")
+    t = sign(user.id, f"doc-dl/{id}/{version}", ttl=DOWNLOAD_LINK_TTL)
+    v = f"&v={version}" if version else ""
+    return {"url": f"/api/documents/{id}/dl?u={user.id}{v}&t={t}"}
+
+
+@router.get("/{id}/dl")
+def signed_download(id: int, u: int, t: str, v: int = 0, db: Session = Depends(get_db)):
+    """The file behind a /link URL. No session: the token is the permission.
+
+    Always an attachment whatever the type, so nothing fetched this way is ever
+    rendered on this origin. 404 for every failure, so a bad token says nothing
+    about whether the document exists.
+    """
+    if not verify(u, f"doc-dl/{id}/{v}", t):
+        raise HTTPException(404, "Not found")
+    d = db.query(Document).filter(Document.id == id, Document.user_id == u).first()
+    if not d:
+        raise HTTPException(404, "Not found")
+    if v:
+        row = (db.query(DocumentVersion)
+               .filter(DocumentVersion.user_id == u, DocumentVersion.document_id == id,
+                       DocumentVersion.version == v).first())
+        if not row:
+            raise HTTPException(404, "Not found")
+        path = storage.media_path(storage.DOCUMENTS, u, storage.ORIGINAL, row.filename)
+        name = row.orig_name or f"version-{v}.{row.ext or 'bin'}"
+        ext = (row.ext or "").lower()
+    else:
+        path = doc_path(d, storage.ORIGINAL)
+        ext = (d.ext or "").lower()
+        # Named as the owner sees it in the list (a rename changes the title),
+        # as the old in-tab download did, with the extension put back on.
+        title = "".join(c if c not in '\\/:*?"<>|' else "_" for c in (d.title or "")).strip()[:120]
+        if title:
+            name = title if not ext or title.lower().endswith("." + ext) else f"{title}.{ext}"
+        else:
+            name = d.orig_name or f"document.{ext or 'bin'}"
+    release(db)   # see database.release
+    if not os.path.isfile(path):
+        raise HTTPException(404, "Not found")
+    media = INLINE_MIME.get(ext) or DOWNLOAD_MIME.get(ext) or "application/octet-stream"
+    return FileResponse(path, media_type=media, filename=name,
+                        content_disposition_type="attachment")
 
 
 @router.put("/{id}")
