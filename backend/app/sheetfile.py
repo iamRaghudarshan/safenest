@@ -692,6 +692,100 @@ def blank_xlsx(sheet_name: str = "Sheet1") -> bytes:
     return buf.getvalue()
 
 
+def _time(h: int, m: int):
+    import datetime as _dt
+    return _dt.time(h, m)
+
+
+#: Starter workbooks offered on the Sheets page: (title, headers, widths,
+#: example rows, number format for the money columns). Formulas are real Excel
+#: formulas, so the file works the same in Excel as here. "{r}" is the row.
+TEMPLATES: dict[str, dict] = {
+    "budget": {
+        "title": "Monthly budget",
+        "headers": ["Month", "Income", "Spend", "Saved"],
+        "widths": [14, 14, 14, 14],
+        "rows": [["Jan", 85000, 52300, "=B{r}-C{r}"], ["Feb", 85000, 61900, "=B{r}-C{r}"],
+                 ["Mar", 90000, 48250, "=B{r}-C{r}"]],
+        "money": [2, 3, 4],
+        "total": [2, 3, 4],
+    },
+    "expenses": {
+        "title": "Expense log",
+        "headers": ["Date", "Item", "Type", "Amount"],
+        "widths": [12, 26, 14, 14],
+        "rows": [["02-12-2026", "Rent", "Home", 22000], ["05-12-2026", "Petrol", "Travel", 3400],
+                 ["09-12-2026", "Groceries", "Food", 6120]],
+        "money": [4],
+        "total": [4],
+    },
+    "timesheet": {
+        "title": "Time sheet",
+        "headers": ["Date", "In", "Out", "Hours"],
+        "widths": [12, 10, 10, 10],
+        "rows": [["Mon", _time(9, 30), _time(18, 10), "=ROUND((C{r}-B{r})*24,1)"],
+                 ["Tue", _time(9, 45), _time(18, 30), "=ROUND((C{r}-B{r})*24,1)"]],
+        "clock": [2, 3],
+        "money": [],
+        "total": [4],
+    },
+    "portfolio": {
+        "title": "Portfolio",
+        "headers": ["Stock", "Qty", "Buy price", "Now", "Gain"],
+        "widths": [14, 8, 12, 12, 14],
+        "rows": [["INFY", 40, 1420, 1612, "=(D{r}-C{r})*B{r}"], ["TCS", 12, 3350, 3980, "=(D{r}-C{r})*B{r}"]],
+        "money": [3, 4, 5],
+        "total": [5],
+    },
+    "todo": {
+        "title": "To-do list",
+        "headers": ["Task", "Who", "Due", "Done"],
+        "widths": [30, 12, 12, 8],
+        "rows": [["Renew insurance", "Me", "20-12-2026", "No"], ["Car service", "Me", "28-12-2026", "Yes"]],
+        "money": [],
+        "total": [],
+    },
+}
+
+
+def template_xlsx(kind: str) -> bytes | None:
+    """A starter workbook from TEMPLATES, or None for an unknown kind."""
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    t = TEMPLATES.get(kind)
+    if not t:
+        return None
+    wb = Workbook()
+    ws = wb.active
+    ws.title = _safe_sheet_name(t["title"], set())
+    ws.append(t["headers"])
+    for c in ws[1]:
+        c.font = Font(bold=True)
+        c.fill = PatternFill("solid", fgColor="E6F6F3")
+    for i, row in enumerate(t["rows"], start=2):
+        ws.append([v.format(r=i) if isinstance(v, str) and v.startswith("=") else v for v in row])
+    last = 1 + len(t["rows"])
+    if t["total"]:
+        tr = last + 1
+        ws.cell(tr, 1, "Total").font = Font(bold=True)
+        for col in t["total"]:
+            L = get_column_letter(col)
+            ws.cell(tr, col, f"=SUM({L}2:{L}{last})").font = Font(bold=True)
+        last = tr
+    for col in t["money"]:
+        for r in range(2, last + 1):
+            ws.cell(r, col).number_format = "#,##0"
+    for col in t.get("clock", []):
+        for r in range(2, last + 1):
+            ws.cell(r, col).number_format = "hh:mm"
+    for i, w in enumerate(t["widths"], start=1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+    ws.freeze_panes = "A2"
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
 # ----------------------------------------------------------------------------
 # Writing
 

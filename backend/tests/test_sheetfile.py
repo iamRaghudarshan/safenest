@@ -643,5 +643,49 @@ class Blank(unittest.TestCase):
         self.assertEqual(book["sheets"]["sheet-1"]["cellData"], {})
 
 
+
+class StarterTemplates(unittest.TestCase):
+    """The starters offered on the Sheets page open in the editor with real formulas."""
+
+    def test_every_starter_reads_back_with_its_headers(self):
+        for kind, t in sf.TEMPLATES.items():
+            raw = sf.template_xlsx(kind)
+            self.assertIsNotNone(raw, kind)
+            ws = load_workbook(io.BytesIO(raw)).active
+            self.assertEqual([c.value for c in ws[1]][:len(t["headers"])], t["headers"], kind)
+            book = sf.read_xlsx(raw, t["title"], "u1")
+            self.assertTrue(book["sheets"], kind)
+
+    def test_formulas_point_at_their_own_row(self):
+        ws = load_workbook(io.BytesIO(sf.template_xlsx("budget"))).active
+        self.assertEqual(ws["D3"].value, "=B3-C3")
+        self.assertEqual(ws["B5"].value, "=SUM(B2:B4)")
+
+    def test_unknown_starter_is_none(self):
+        self.assertIsNone(sf.template_xlsx("nope"))
+
+
+class SheetCardText(unittest.TestCase):
+    """The Sheets card shows cells roughly as Excel would, not raw floats."""
+
+    def _cell(self, v, fmt="General"):
+        class C:
+            pass
+        c = C(); c.value = v; c.number_format = fmt
+        return c
+
+    def test_shapes(self):
+        from app.doc_thumbs import _cell_text
+        self.assertEqual(_cell_text(self._cell(80.0)), "80")
+        self.assertEqual(_cell_text(self._cell(46000.0)), "46,000")
+        self.assertEqual(_cell_text(self._cell(2026)), "2026")
+        self.assertEqual(_cell_text(self._cell(12.5)), "12.50")
+        self.assertEqual(_cell_text(self._cell(0.25, "0%")), "25%")
+        self.assertEqual(_cell_text(self._cell(dt.datetime(2026, 1, 2))), "02-01-2026")
+        self.assertEqual(_cell_text(self._cell(dt.time(9, 30))), "09:30")
+        self.assertEqual(_cell_text(self._cell(None)), "")
+        self.assertEqual(_cell_text(self._cell(True)), "TRUE")
+
+
 if __name__ == "__main__":
     unittest.main()

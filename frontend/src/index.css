@@ -3299,6 +3299,79 @@ html.on-auth .auth-bg { opacity: 0.3; }
 .sheet-go { color: var(--c-sheets); font-weight: 700; font-size: 13px; white-space: nowrap; }
 .sheet-item.off .sheet-title, .sheet-item.off .sheet-go { color: var(--ink-faint); }
 
+/* Sheets home: starters, Recent cards, then a table or a grid of cards. */
+.sh-starters { display: flex; align-items: center; gap: 8px; overflow-x: auto; padding: 2px 2px 4px; margin: 12px 0 4px; scrollbar-width: none; }
+.sh-starters::-webkit-scrollbar { display: none; }
+.sh-label { font-size: 11px; font-weight: 750; letter-spacing: .07em; text-transform: uppercase; color: var(--ink-faint); white-space: nowrap; }
+.sh-starters .sh-label { margin-right: 4px; }
+.sh-chip { flex-shrink: 0; height: 32px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: 600 13px/1 inherit; cursor: pointer; white-space: nowrap; }
+.sh-chip:hover:not(:disabled) { border-color: var(--c-sheets); color: var(--c-sheets); }
+.sh-chip:disabled { opacity: .6; cursor: default; }
+.sheets-home { display: flex; flex-direction: column; gap: 18px; margin-top: 10px; }
+/* Sideways strips must scroll inside themselves, never widen the screen. */
+.sheets-screen { min-width: 0; }
+.sh-starters, .sheets-home, .sh-sec, .shc-recent { min-width: 0; max-width: 100%; }
+.sh-sec { display: flex; flex-direction: column; gap: 10px; }
+.sh-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sh-sp { flex: 1; }
+.sh-sort { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-faint); }
+.sh-sort select { height: 32px; border-radius: 9px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: 600 13px inherit; padding: 0 8px; }
+.sh-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); }
+.sh-seg button { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px; border: 0; background: none; color: var(--ink-soft); font: 600 12.5px inherit; cursor: pointer; }
+.sh-seg button.on { background: var(--c-sheets); color: #fff; }
+
+.shc-recent { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.shc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+.shc { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
+.shc:hover { border-color: color-mix(in srgb, var(--c-sheets) 55%, var(--line)); }
+.shc-open { display: flex; flex-direction: column; border: 0; padding: 0; background: none; color: var(--ink); text-align: left; cursor: pointer; font: inherit; }
+.shc-pv { aspect-ratio: 440 / 250; overflow: hidden; background: #fff; border-bottom: 1px solid var(--line); display: grid; place-items: center; }
+.shc.small .shc-pv { aspect-ratio: 440 / 210; }
+.shc-pv img { width: 100%; height: 100%; object-fit: cover; object-position: top left; display: block; }
+.shc-load { width: 100%; height: 100%; background: linear-gradient(90deg, var(--bg) 0%, var(--line) 50%, var(--bg) 100%); background-size: 200% 100%; animation: shc-shimmer 1.2s linear infinite; }
+@keyframes shc-shimmer { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .shc-load { animation: none; } }
+.shc-meta { display: flex; flex-direction: column; gap: 2px; padding: 9px 40px 10px 11px; min-width: 0; }
+.shc-title { font-weight: 700; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shc-sub { font-size: 11.5px; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shc-more { position: absolute; right: 4px; bottom: 6px; }
+.shc.off .shc-title { color: var(--ink-faint); }
+
+.sh-table { background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+.sh-tr { display: grid; grid-template-columns: 36px minmax(0, 1fr) 170px 140px 84px 110px; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 13px; font-variant-numeric: tabular-nums; }
+.sh-tr:last-child { border-bottom: 0; }
+.sh-tr:not(.sh-th):hover { background: color-mix(in srgb, var(--c-sheets) 6%, transparent); }
+.sh-tr .sheet-badge { width: 34px; height: 34px; border-radius: 9px; font-size: 8.5px; }
+.sh-th { padding-block: 9px; border-radius: 14px 14px 0 0; background: var(--bg); }
+.sh-th, .sh-th button { font-size: 11px; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-faint); }
+.sh-th button { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; font-family: inherit; }
+.sh-th button.on { color: var(--c-sheets); }
+.sh-th button.on::after { content: " ↓"; }
+.sh-th button.sh-c-size.on::after { content: " ↓"; }
+.sh-th button:first-of-type.on::after { content: " ↑"; }
+.sh-name { display: flex; flex-direction: column; min-width: 0; border: 0; background: none; padding: 0; text-align: left; color: var(--ink); cursor: pointer; font: inherit; }
+.sh-name b { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-name small { display: none; font-size: 11.5px; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-c-when, .sh-c-folder, .sh-c-size { color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-acts { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.sh-openbtn { height: 28px; padding: 0 11px; border-radius: 8px; border: 0; background: color-mix(in srgb, var(--c-sheets) 14%, transparent); color: var(--c-sheets); font: 700 12.5px inherit; cursor: pointer; }
+.sh-tr.off .sh-name b { color: var(--ink-faint); }
+.sh-tr:has(.dd-pop) { position: relative; z-index: 35; }
+
+@media (max-width: 900px) {
+  .sh-tr { grid-template-columns: 36px minmax(0, 1fr) 140px 40px; }
+  .sh-c-folder, .sh-c-size, .sh-openbtn { display: none; }
+  .sh-name small { display: block; }
+}
+@media (max-width: 640px) {
+  .shc-recent { display: flex; overflow-x: auto; scrollbar-width: none; }
+  .shc-recent .shc { flex: 0 0 150px; }
+  .shc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .sh-tr { grid-template-columns: 34px minmax(0, 1fr) 40px; }
+  .sh-c-when { display: none; }
+  .sh-th { display: none; }
+}
+
 /* The editor takes the whole window, above the tab bar (z 40) and below
    sheets and toasts. Safe-area padding keeps the strip clear of a notch. */
 .sheet-editor {

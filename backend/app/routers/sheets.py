@@ -36,13 +36,14 @@ import uuid
 from datetime import timedelta
 
 from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi.responses import Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from .. import ist, sheetfile, storage
+from .. import doc_thumbs, ist, sheetfile, storage
 from ..database import get_db
 from ..helpers import audit
-from ..models import Document, DocumentVersion, User
+from ..models import Document, DocumentFolder, DocumentVersion, User
 from ..security import guard
 from . import documents
 
@@ -66,11 +67,21 @@ def _sha(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def _present(d: Document) -> dict:
+def _present(d: Document, folders: dict[int, str] | None = None) -> dict:
     out = documents._present(d)
     ext = (d.ext or "").lower()
     out["sheet_editable"] = ext in sheetfile.EDITABLE_EXT
+    # The card picture follows the file: a new hash is a new URL, so a browser
+    # never shows yesterday's cells from its cache.
+    out["preview_url"] = (f"/api/sheets/{d.id}/preview?v={(d.content_hash or d.filename or '')[:12]}"
+                          if ext in CARD_EXT else None)
+    if folders is not None:
+        out["folder_name"] = folders.get(d.folder_id) if d.folder_id else None
     return out
+
+
+#: Spreadsheets the card preview can draw (the old .xls and .ods cannot be read).
+CARD_EXT = {"xlsx", "xlsm", "csv", "tsv"}
 
 
 def _editable(d: Document) -> str:
@@ -108,7 +119,43 @@ def index(user: User = Depends(guard("documents", "view")), db: Session = Depend
                     func.lower(Document.ext).in_(sorted(sheetfile.SHEET_EXT)))
             .order_by(Document.updated_at.desc(), Document.id.desc())
             .limit(LIST_LIMIT).all())
-    return {"items": [_present(d) for d in rows], "total": len(rows)}
+    ids = {d.folder_id for d in rows if d.folder_id}
+    folders = ({f.id: f.name for f in db.query(DocumentFolder)
+                .filter(DocumentFolder.user_id == user.id, DocumentFolder.id.in_(ids))}
+               if ids else {})
+    return {"items": [_present(d, folders) for d in rows], "total": len(rows)}
+
+
+@router.get("/{id}/preview")
+def preview(id: int, user: User = Depends(guard("documents", "view")),
+            db: Session = Depends(get_db)):
+    """A picture of the sheet's first rows for its card, drawn on first ask.
+
+    Cached beside the thumbnails under the stored file's name, which changes on
+    every save, so an edited sheet is redrawn on its next view and never
+    shows stale cells."""
+    d = documents._owned(db, user.id, id)
+    ext = (d.ext or "").lower()
+    if ext not in CARD_EXT:
+        raise HTTPException(404, "No preview")
+    name = f"{d.filename}.card.jpg"
+    cached = storage.media_path(storage.DOCUMENTS, d.user_id, storage.THUMB, name)
+    if os.path.isfile(cached):
+        with open(cached, "rb") as fh:
+            jpg = fh.read()
+    else:
+        src = storage.media_path(storage.DOCUMENTS, d.user_id, storage.ORIGINAL, d.filename)
+        if not os.path.isfile(src) or os.path.getsize(src) > MAX_OPEN_BYTES:
+            raise HTTPException(404, "No preview")
+        jpg = doc_thumbs.sheet_card(src, ext)
+        if not jpg:
+            raise HTTPException(404, "No preview")
+        try:
+            storage.save(storage.DOCUMENTS, d.user_id, storage.THUMB, name, jpg)
+        except OSError:
+            pass
+    return Response(jpg, media_type="image/jpeg",
+                    headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
 @router.post("")
@@ -124,7 +171,15 @@ def create(body: dict = Body(...), user: User = Depends(guard("documents", "crea
             raise HTTPException(400, "Bad folder")
         documents._own_folder(db, user.id, folder_id)      # 404 if it is not theirs
 
-    raw = sheetfile.blank_xlsx()
+    kind = str(body.get("template") or "").strip()
+    raw = None
+    if kind:
+        raw = sheetfile.template_xlsx(kind)
+        if raw is None:
+            raise HTTPException(400, "Unknown starter")
+        if not str(body.get("title") or "").strip():
+            title = sheetfile.TEMPLATES[kind]["title"]
+    raw = raw or sheetfile.blank_xlsx()
     stored = f"{uuid.uuid4().hex}.xlsx"
     storage.save(storage.DOCUMENTS, user.id, storage.ORIGINAL, stored, raw)
     now = ist.now()
@@ -257,6 +312,10 @@ def save(id: int, body: dict = Body(...), user: User = Depends(guard("documents"
         except Exception:
             pass
 
+    try:   # the old card picture describes the old cells
+        storage.remove(storage.DOCUMENTS, user.id, storage.THUMB, f"{d.filename}.card.jpg")
+    except Exception:
+        pass
     d.filename = new_name
     if new_ext != ext:
         d.ext = new_ext

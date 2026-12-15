@@ -346,6 +346,72 @@ def _plain_page(path: str, ext: str, title: str) -> Image.Image | None:
     return _text_page(head or title, rest[:60])
 
 
+def _cell_text(c) -> str:
+    """A cell as Excel would show it, roughly: dates as dates, whole numbers
+    without ".0", large numbers with separators, booleans as words."""
+    import datetime as _dt
+    v = c.value
+    if v is None:
+        return ""
+    if isinstance(v, _dt.datetime):
+        return v.strftime("%H:%M") if v.date() == _dt.date(1899, 12, 30) else v.strftime("%d-%m-%Y")
+    if isinstance(v, _dt.date):
+        return v.strftime("%d-%m-%Y")
+    if isinstance(v, _dt.time):
+        return v.strftime("%H:%M")
+    if isinstance(v, bool):
+        return "TRUE" if v else "FALSE"
+    if isinstance(v, (int, float)):
+        fmt = (getattr(c, "number_format", "") or "").lower()
+        if "%" in fmt:
+            return f"{v * 100:.0f}%"
+        if float(v).is_integer():
+            n = int(v)
+            return f"{n:,}" if abs(n) >= 10000 or "," in fmt else str(n)
+        return f"{v:,.2f}"
+    return str(v)
+
+
+def _xlsx_rows(path: str) -> list[list[str]]:
+    """The first rows of the first visible sheet, with cached formula results."""
+    from openpyxl import load_workbook
+    wb = load_workbook(path, read_only=True, data_only=True)
+    try:
+        ws = next((s for s in wb.worksheets if getattr(s, "sheet_state", "visible") == "visible"), wb.active)
+        rows = []
+        for r in ws.iter_rows(max_row=40, max_col=10):
+            rows.append([_cell_text(c) for c in r])
+            if len(rows) >= 20 and sum(1 for x in rows if any(x)) >= 18:
+                break
+        return rows
+    finally:
+        wb.close()
+
+
+def sheet_card(path: str, ext: str) -> bytes | None:
+    """The bare cell grid of a spreadsheet's first rows, for a Sheets card.
+
+    Unlike render() there is no backdrop, shadow or type tag, and a picture
+    Excel embedded is ignored: the card shows what the cells say now."""
+    ext = (ext or "").lower()
+    try:
+        if ext in ("xlsx", "xlsm"):
+            rows = _xlsx_rows(path)
+        elif ext in ("csv", "tsv"):
+            with open(path, "rb") as fh:
+                text = fh.read(64 * 1024).decode("utf-8-sig", errors="replace")
+            rows = list(csv.reader(io.StringIO(text), delimiter="\t" if ext == "tsv" else ","))[:20]
+        else:
+            return None
+        page = _sheet_page(rows).resize((440, 310), Image.LANCZOS)
+        out = io.BytesIO()
+        page.save(out, format="JPEG", quality=84)
+        return out.getvalue()
+    except Exception as e:  # best-effort: the card falls back to its type badge
+        print(f"[doc-thumb] no sheet card for a {ext}: {type(e).__name__}: {e}")
+        return None
+
+
 def render(path: str, ext: str, title: str = "") -> bytes | None:
     """A 480x360 JPEG for this document, or None to keep the icon."""
     ext = (ext or "").lower()
