@@ -2252,8 +2252,9 @@ def _partial_path(user_id: int, upload_id: str) -> str:
 
 
 @router.get("/upload/status")
-def upload_status(upload_id: str,
-                  user: User = Depends(guard("gallery", "create"))):
+def upload_status(upload_id: str, album_id: int = 0,
+                  user: User = Depends(guard("gallery", "create")),
+                  db: Session = Depends(get_db)):
     """How many bytes of this upload the computer already holds.
 
     THE POINT: a 300 MB video that failed at 280 MB should not start again from
@@ -2263,7 +2264,16 @@ def upload_status(upload_id: str,
     An unknown id answers 0 rather than 404: "nothing here yet" is exactly what
     a fresh upload needs to hear, and making the client handle a 404 to learn it
     only invites getting that wrong.
+
+    `album_id`, when given, is checked here too. A refused piece is answered
+    before its body is read, and a client talking to this server directly
+    (not through Cloudflare, which buffers the body) then sees the connection
+    drop instead of the 404, and would retry for ever. The retry asks this
+    route first, which carries no body, so the 404 reaches it.
     """
+    if album_id:
+        _own_album(db, user.id, album_id)
+    release(db)   # see database.release
     path = _partial_path(user.id, upload_id)
     return {"upload_id": upload_id,
             "received": os.path.getsize(path) if os.path.exists(path) else 0}

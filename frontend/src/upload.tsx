@@ -170,7 +170,9 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       // interrupted, or restored after a reload, asks the server what it holds.
       let off = 0
       if (item.tries > 0 || item.sent > 0 || item.key >= 0) {
-        const st = await call(item, `/api/gallery/upload/status?upload_id=${id}`, 'GET')
+        // The album goes along so a deleted album is a clear 404 here: a refused
+        // piece can reach a browser as a dropped connection instead.
+        const st = await call(item, `/api/gallery/upload/status?upload_id=${id}${album}`, 'GET')
         off = Math.min(Number(st.received) || 0, size)
       }
       item.sent = off
