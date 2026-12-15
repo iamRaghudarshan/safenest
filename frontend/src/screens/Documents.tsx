@@ -148,7 +148,7 @@ function docIcon(d: { is_pdf: boolean; is_image: boolean; ext: string }) {
 }
 
 export default function Documents() {
-  const { back, canBack } = useNav()
+  const { back, canBack, registerOverlay, unregisterOverlay } = useNav()
   const { can } = useAuth()
   const toast = useToast()
   const canEdit = can('documents')
@@ -170,6 +170,7 @@ export default function Documents() {
   // Which folder is open. 0 is the top level, which is a real place — not
   // "no filter". Searching leaves the tree entirely (see `load`).
   const [folderId, setFolderId] = useState(() => peekOpenTarget('documents')?.folder ?? 0)
+
   // A file or folder picked in search. A folder is simply where the tree
   // starts (above). A file is fetched by its id and opened, because no list
   // can be relied on to hold it: browsing shows one folder, and this screen's
@@ -294,6 +295,26 @@ export default function Documents() {
   // use other screens. This screen shows them and refreshes when one lands.
   const jobs = useUploads()
   const live = jobs.find((j) => j.state === 'running' || j.state === 'checking' || j.state === 'asking')
+  // Where Back goes: out of a search or filter to all files, else up a folder.
+  const filtered = !!(q || cat || recent || starred)
+  const crumbPath = data?.path || []
+  const goHome = () => { setQ(''); setCat(''); setRecent(false); setStarred(false); setFolderId(0) }
+  const goBack = () => {
+    if (filtered) { setQ(''); setCat(''); setRecent(false); setStarred(false); return }
+    setFolderId(crumbPath.length > 1 ? crumbPath[crumbPath.length - 2].id : 0)
+  }
+  // The browser's Back button and a phone's back gesture do the same as the
+  // Back button while inside a folder or a search: registered with nav.tsx's
+  // back handling (as sheets are, so an open sheet still closes first), which
+  // otherwise would take the person out of Files altogether.
+  const backRef = useRef(goBack)
+  backRef.current = goBack
+  const deep = folderId !== 0 || filtered
+  useEffect(() => {
+    if (!deep) return
+    const id = registerOverlay(() => backRef.current())
+    return () => unregisterOverlay(id)
+  }, [deep, registerOverlay, unregisterOverlay])
   const waiting = jobs.filter((j) => j.state === 'waiting').length
   // Its result is announced by UploadDock, on whatever screen is open.
   useEffect(() => onUploadFinished(() => { load(true) }), [load])
@@ -749,20 +770,35 @@ export default function Documents() {
         </div>
       </div>
 
-      {(q || cat || recent || starred || (data?.path || []).length > 0) && (
-        <div className="doc-crumbs fb-crumbs">
-          {q || cat || recent || starred
-            ? <span className="crumb here">{q ? `Results for “${q}”` : recent ? 'Recent' : starred ? 'Starred' : (cats.find((c) => c.key === cat)?.label || 'Files')}</span>
-            : <>
-                <button className="crumb" onClick={() => setFolderId(0)}>My files</button>
-                {(data?.path || []).map((c, i, all) => (
-                  <span key={c.id}>
-                    <span className="crumb-sep">›</span>
-                    <button className={`crumb${i === all.length - 1 ? ' here' : ''}`} onClick={() => setFolderId(c.id)}>{c.name}</button>
-                  </span>
+      {(filtered || crumbPath.length > 0) && (
+        // A Back button people recognise, then the path with every step that
+        // can be clicked looking like a link. It used to be grey text only, so
+        // nobody could tell "My files" and the parent folders were a way back.
+        <nav className="fb-nav" aria-label="Where you are">
+          <button type="button" className="fb-up" onClick={goBack}
+            title={filtered ? 'Back to all files' : `Back to ${crumbPath.length > 1 ? crumbPath[crumbPath.length - 2].name : 'My files'}`}>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
+            Back
+          </button>
+          <ol className="fb-path">
+            <li>
+              <button type="button" className="fb-link" onClick={goHome}>
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" /></svg>
+                My files
+              </button>
+            </li>
+            {filtered
+              ? <li><span className="fb-sep" aria-hidden="true">›</span><span className="fb-here" aria-current="page">{q ? `Results for “${q}”` : recent ? 'Recent' : starred ? 'Starred' : (cats.find((c) => c.key === cat)?.label || 'Files')}</span></li>
+              : crumbPath.map((c, i, all) => (
+                  <li key={c.id}>
+                    <span className="fb-sep" aria-hidden="true">›</span>
+                    {i === all.length - 1
+                      ? <span className="fb-here" aria-current="page">{c.name}</span>
+                      : <button type="button" className="fb-link" onClick={() => setFolderId(c.id)}>{c.name}</button>}
+                  </li>
                 ))}
-              </>}
-        </div>
+          </ol>
+        </nav>
       )}
 
       <PullToRefresh onRefresh={() => load(true)}>
