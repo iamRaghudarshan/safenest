@@ -112,13 +112,22 @@ DOWNLOAD_MIME = {
     "mp3": "audio/mpeg", "mp4": "video/mp4", "mov": "video/quicktime",
 }
 
-# Extensions refused outright. EMPTY since 15 Dec 2026: the owner asked to
-# store anything, programs and scripts included. That is safe because nothing
-# outside INLINE_MIME is ever served inline: an .exe or .js always comes back
-# as application/octet-stream with Content-Disposition: attachment, so the
-# browser saves it and never runs it on this origin. Add an extension here to
-# refuse it again.
-BLOCKED_EXT: set[str] = set()
+# Extensions refused outright: programs, scripts and shortcuts, anything
+# Windows, macOS or Linux will RUN when it is double-clicked after download.
+# Storing them offers nothing to a documents feature, and a shared link would
+# turn the account into a way of delivering malware. (Briefly emptied on 15 Dec
+# 2026 and restored the same day at the owner's request.) Everything else is
+# allowed, of any size.
+BLOCKED_EXT = {"exe", "com", "bat", "cmd", "msi", "msp", "msc", "scr", "pif", "cpl",
+               "jar", "app", "dmg", "pkg", "sh", "bash", "zsh", "ps1", "psm1",
+               "vbs", "vbe", "js", "jse", "wsf", "wsh", "wsc", "hta", "reg", "dll",
+               "so", "dylib", "lnk", "scf", "url", "inf", "gadget", "application"}
+
+
+def _blocked_name(name: str) -> bool:
+    # Trailing dots and spaces stripped first: Windows drops them when saving,
+    # so "tool.exe." and "tool.exe " are .exe files the moment they land.
+    return os.path.splitext((name or "").rstrip(" .\t"))[1].lstrip(".").lower() in BLOCKED_EXT
 
 MAX_NAME = 200
 
@@ -1005,13 +1014,13 @@ def _checked_upload(filename: str | None, raw: bytes | None = None,
 
     Takes the bytes, or the path of a spooled upload (create streams to disk).
     """
-    ext = (os.path.splitext(filename or "")[1].lstrip(".") or "").lower()[:12]
+    ext = (os.path.splitext((filename or "").rstrip(" .\t"))[1].lstrip(".") or "").lower()[:12]
     if ext == "jpe":
         ext = "jpg"
     if not ext:
         ext = "bin"
     if ext in BLOCKED_EXT:
-        raise HTTPException(415, "Programs and scripts can't be stored as documents.")
+        raise HTTPException(415, "Programs and scripts (.exe, .bat, .js and similar) can't be stored, for safety.")
 
     # Only the types that get rendered in place need their bytes checked, because
     # only those can be made to run something. A spreadsheet is sent as a download
@@ -1251,6 +1260,13 @@ async def doc_upload_chunk(request: Request, upload_id: str, offset: int = 0, to
     the right size and silently corrupt."""
     if total <= 0:
         raise HTTPException(422, "The file's total size is required")
+    if _blocked_name(filename):
+        # Refused at the first piece, not after a 2 GB .exe has arrived. The
+        # piece is read first: an answer sent over an unread body reaches the
+        # client through the tunnel as a dropped connection, which it retries.
+        async for _ in request.stream():
+            pass
+        raise HTTPException(415, "Programs and scripts (.exe, .bat, .js and similar) can't be stored, for safety.")
     done = _done_item(db, user.id, upload_id)
     if done:
         return {"upload_id": upload_id, "received": total, "complete": True, "item": done}
