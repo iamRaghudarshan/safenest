@@ -418,6 +418,14 @@ async function uploadOne(file: File, path: string, folderId: number, hooks: OneH
   }
 }
 
+/** One file through the piece routes, for the "Add document" form. That form
+ *  used to post the file whole, which Cloudflare refuses over 100 MB, so a
+ *  150 MB zip sat on "Saving…" for ever (15 Dec 2026). */
+export function uploadSingle(file: File, folderId: number, onBytes: (sent: number) => void,
+  onNote: (note: string | null) => void, signal?: AbortSignal): Promise<DocumentItem> {
+  return uploadOne(file, file.name, folderId, { onBytes, onNote }, signal)
+}
+
 export type UploadProgress = {
   done: number; total: number; failed: number; name: string; reading?: boolean
   /** Empty files met so far, which are passed over rather than uploaded. */
