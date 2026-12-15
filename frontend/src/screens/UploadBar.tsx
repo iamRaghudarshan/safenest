@@ -18,6 +18,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { useUpload } from '../upload'
+import { formatBytes } from '../maintenance'
 
 export function UploadBar() {
   const u = useUpload()
@@ -45,21 +46,19 @@ export function UploadBar() {
 
   const finished = u.pending === 0 && u.active === 0 && (u.done + u.failed) >= u.total
 
-  // Clear itself once it has nothing left to say. A success banner that waits
-  // to be dismissed is a success banner that is still there tomorrow; a
-  // failure is NOT auto-dismissed, because that is the one the person has to
-  // read and act on.
-  useEffect(() => {
-    if (!finished || u.failed > 0) return
-    const t = window.setTimeout(() => setDismissed(true), 4000)
-    return () => window.clearTimeout(t)
-  }, [finished, u.failed])
-
+  // The finished card stays until OK is pressed, as the Files upload card
+  // does: a result that vanishes after four seconds is one the owner, who
+  // looked away during a long upload, never sees.
   useEffect(() => { if (u.total > 0 && !finished) setDismissed(false) }, [u.total, finished])
 
   if (u.total === 0 || dismissed) return null
 
-  const pct = u.total ? Math.round((u.done / u.total) * 100) : 0
+  // By bytes, not by count: one 2 GB video among ten photos would otherwise
+  // sit at 90% for the whole of the time that actually matters.
+  const pct = u.bytesTotal
+    ? Math.min(100, Math.round((u.bytesSent / u.bytesTotal) * 100))
+    : u.total ? Math.round((u.done / u.total) * 100) : 0
+  const big = (u.currentSize || 0) > 20 * 1024 * 1024
   const added = u.done - u.dupes
 
   const title = finished
@@ -67,7 +66,7 @@ export function UploadBar() {
       ? `${added} uploaded, ${u.failed} could not be sent`
       : u.dupes
         ? `${added} added, ${u.dupes} already here`
-        : u.done === 1 ? 'Photo uploaded' : `${u.done} photos uploaded`
+        : u.done === 1 ? 'Uploaded' : `All ${u.done} uploaded`
     : u.offline ? 'Waiting for a connection'
       : u.paused ? 'Paused'
         : `Uploading ${Math.min(u.done + 1, u.total)} of ${u.total}`
@@ -78,7 +77,9 @@ export function UploadBar() {
   const sub = finished
     ? null
     : u.offline ? 'It will carry on by itself when you are back online'
-      : u.currentName || `${pct}%`
+      : big && u.currentName
+        ? `${u.currentName} · ${formatBytes(u.currentSent || 0)} of ${formatBytes(u.currentSize || 0)}`
+        : u.currentName || `${pct}%`
 
   const state = finished ? (u.failed ? 'err' : 'ok') : u.paused ? 'hold' : ''
 
@@ -104,9 +105,10 @@ export function UploadBar() {
           {finished && u.failed > 0 && (
             <button className="upcard-btn wide" onClick={u.retryFailed}>Retry</button>
           )}
-          <button className="upcard-btn" title={finished ? 'Dismiss' : 'Cancel'}
-            aria-label={finished ? 'Dismiss' : 'Cancel'}
-            onClick={() => { if (finished) setDismissed(true); else u.cancelAll() }}>✕</button>
+          {finished
+            ? <button className="upcard-btn wide" onClick={() => setDismissed(true)}>OK</button>
+            : <button className="upcard-btn" title="Cancel" aria-label="Cancel"
+                onClick={u.cancelAll}>✕</button>}
         </div>
       </div>
 

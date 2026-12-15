@@ -37,8 +37,14 @@ const ALBUM_INPUT_ID = 'album-file-input'
 // out of the photo library, so trusting `type` alone would throw away exactly the
 // files a phone backup is made of.
 const IMAGE_EXT = /\.(jpe?g|png|gif|webp|bmp|tiff?|heic|heif|avif|dng)$/i
+// Videos too, now that uploads go up in resumable pieces: a single request
+// could never carry a phone video past Cloudflare's 100 MB limit, which is
+// why the web app used to turn them away. The server stores them as the
+// phone's backup does; these are the containers it recognises.
+const VIDEO_EXT = /\.(mp4|mov|m4v|3gp|mkv|webm|avi|wmv)$/i
 const looksLikeImage = (f: File) =>
-  f.type.startsWith('image/') || (!f.type && IMAGE_EXT.test(f.name)) || IMAGE_EXT.test(f.name)
+  f.type.startsWith('image/') || f.type.startsWith('video/')
+  || IMAGE_EXT.test(f.name) || VIDEO_EXT.test(f.name)
 
 // How many photos to ask an iPhone for at once.
 //
@@ -210,11 +216,11 @@ export default function Gallery() {
     const arr = all.filter(looksLikeImage)
     const notPhotos = all.length - arr.length
     if (!arr.length) {
-      toast(notPhotos === 1 ? 'That is not a photo' : 'None of those are photos')
+      toast(notPhotos === 1 ? 'That is not a photo or video' : 'None of those are photos or videos')
       return
     }
     if (notPhotos > 0) {
-      toast(`Skipped ${notPhotos} item${notPhotos === 1 ? '' : 's'} that ${notPhotos === 1 ? 'is' : 'are'} not a photo`)
+      toast(`Skipped ${notPhotos} item${notPhotos === 1 ? '' : 's'} that ${notPhotos === 1 ? 'is' : 'are'} not a photo or video`)
     }
     const n = arr.length
     const plural = n === 1 ? '' : 's'
@@ -2663,11 +2669,11 @@ function AlbumView({ album, onBack, canEdit }: {
     const arr = all.filter(looksLikeImage)
     const notPhotos = all.length - arr.length
     if (!arr.length) {
-      toast(notPhotos === 1 ? 'That is not a photo' : 'None of those are photos')
+      toast(notPhotos === 1 ? 'That is not a photo or video' : 'None of those are photos or videos')
       return
     }
     if (notPhotos > 0) {
-      toast(`Skipped ${notPhotos} item${notPhotos === 1 ? '' : 's'} that ${notPhotos === 1 ? 'is' : 'are'} not a photo`)
+      toast(`Skipped ${notPhotos} item${notPhotos === 1 ? '' : 's'} that ${notPhotos === 1 ? 'is' : 'are'} not a photo or video`)
     }
     const CHUNK = 30
     const persist = arr.length <= CHUNK

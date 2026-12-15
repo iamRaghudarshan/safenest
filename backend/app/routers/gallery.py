@@ -2272,10 +2272,14 @@ def upload_status(upload_id: str,
 @router.post("/upload/chunk")
 async def upload_chunk(request: Request,
                        upload_id: str, offset: int = 0, total: int = 0,
-                       filename: str = "", duration_ms: int = 0,
+                       filename: str = "", duration_ms: int = 0, album_id: int = 0,
                        user: User = Depends(guard("gallery", "create")),
                        db: Session = Depends(get_db)):
     """Take one piece of a large upload, and finish it when the last one lands.
+
+    `album_id` (the web app sends it) files the finished photo into that album
+    too, as /upload does. Checked on every piece, so a wrong album costs one
+    query rather than a whole upload.
 
     Chunks are appended in order. `offset` is not a courtesy -- it is checked
     against what is actually on disk, because a client that resumed from the
@@ -2285,6 +2289,7 @@ async def upload_chunk(request: Request,
     The body is streamed to disk rather than read whole: holding a chunk of a
     4K video in memory is how a server on somebody's laptop runs out.
     """
+    album = _own_album(db, user.id, album_id) if album_id else None
     path = _partial_path(user.id, upload_id)
     have = os.path.getsize(path) if os.path.exists(path) else 0
 
@@ -2432,6 +2437,8 @@ async def upload_chunk(request: Request,
     if bool(duration_ms) or looks_like_video(head, filename):
         out = await run_in_threadpool(store_video_path, db, user, path,
                                       filename or "upload", duration_ms=duration_ms)
+        if album:
+            await run_in_threadpool(_album_add, db, user.id, album, [out["item"]["id"]])
         return {**out, "upload_id": upload_id, "received": written,
                 "complete": True}
 
@@ -2444,6 +2451,9 @@ async def upload_chunk(request: Request,
     blob = await run_in_threadpool(_read_and_drop)
     out = await run_in_threadpool(store_photo, db, user, blob, filename or "upload",
                                   duration_ms=duration_ms)
+    # A duplicate lands in the album too, as /upload does.
+    if album:
+        await run_in_threadpool(_album_add, db, user.id, album, [out["item"]["id"]])
     return {**out, "upload_id": upload_id, "received": written, "complete": True}
 
 

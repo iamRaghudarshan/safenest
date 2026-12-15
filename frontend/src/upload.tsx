@@ -15,8 +15,20 @@ const CONCURRENCY = 4
 // agent says CriOS, not chrome, so this catches it deliberately.
 const isWebKit = typeof navigator !== 'undefined'
   && /^(?:(?!chrome|android).)*safari/i.test(navigator.userAgent)
-const MAX_TRIES = 6
-const ENDPOINT = '/api/gallery/upload?faces=0' // skip slow face detection during bulk
+/** A failure that is the SERVER's answer (a 5xx) is retried this many times;
+ *  a lost or stalled connection is retried until it works or is cancelled,
+ *  because that is the network, not the file, and it comes back. */
+const MAX_SERVER_TRIES = 8
+/** Every file goes up in pieces of this size through /upload/chunk. One
+ *  request per file could never carry anything over Cloudflare's 100 MB
+ *  request limit (most phone videos), and a dropped connection restarted the
+ *  whole file. Pieces resume from what the server already holds. */
+const PIECE = 8 * 1024 * 1024
+/** A piece that has not been answered in this long is treated as lost and
+ *  sent again. Without a limit a stalled request held one of the four upload
+ *  slots for ever. 8 MB at 0.5 Mbit/s is about two minutes. */
+const PIECE_TIMEOUT_MS = 240_000
+const CHUNK = '/api/gallery/upload/chunk'
 
 type Status = 'pending' | 'uploading' | 'error'
 interface Item {
@@ -25,10 +37,36 @@ interface Item {
   reason?: string
   /** Destination album — the server attaches the photo after storing it. */
   albumId?: number
+  /** Bytes of this file the server has confirmed. */
+  sent: number
+  /** 5xx answers so far; see MAX_SERVER_TRIES. */
+  serverFails?: number
+  /** Aborts this file's request in flight, for Cancel. */
+  ctrl?: AbortController
+  cancelled?: boolean
 }
+
+/** A stable id for one file's chunked upload, so a retry or a page reload
+ *  continues the same part file on the server. Letters and digits only,
+ *  which is all the server keeps. */
+function uploadIdFor(sig: string): string {
+  let a = 0x811c9dc5, b = 0x01000193 ^ sig.length
+  for (let i = 0; i < sig.length; i++) {
+    const c = sig.charCodeAt(i)
+    a = Math.imul(a ^ c, 0x01000193) >>> 0
+    b = Math.imul(b ^ c, 0x5bd1e995) >>> 0
+  }
+  return `w${a.toString(16).padStart(8, '0')}${b.toString(16).padStart(8, '0')}`
+}
+
+class Stop extends Error {}
 
 interface UploadState {
   total: number; done: number; failed: number; dupes: number; pending: number; active: number
+  /** Bytes across the whole batch, so one big video moves the bar too. */
+  bytesTotal: number; bytesSent: number
+  /** How far the file going up now has got, for a large one. */
+  currentSent?: number; currentSize?: number
   uploading: boolean; paused: boolean; offline: boolean
   /** The file being sent right now, so the bar can show WHICH one rather than
    *  a number. Handed over as a Blob rather than an object URL: whoever
@@ -56,12 +94,61 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   const queuedSigs = useRef<Set<string>>(new Set())
   const active = useRef(0)
   const paused = useRef(false)
-  const counts = useRef({ total: 0, done: 0, failed: 0, dupes: 0 })
+  const counts = useRef({ total: 0, done: 0, failed: 0, dupes: 0, bytesTotal: 0, bytesDone: 0 })
   const batchCbs = useRef<Set<() => void>>(new Set())
   const pumpRef = useRef<() => void>(() => {})
   const [, force] = useState(0)
   const [offline, setOffline] = useState(typeof navigator !== 'undefined' && navigator.onLine === false)
   const bump = () => force((n) => (n + 1) & 0xffff)
+
+  type Fail = Error & { fatal?: boolean; server?: boolean }
+
+  /** One request of the chunked upload, with a time limit and Cancel. */
+  async function call(item: Item, path: string, method: 'GET' | 'POST', body?: Blob) {
+    const ctrl = new AbortController()
+    const timer = window.setTimeout(() => ctrl.abort(), PIECE_TIMEOUT_MS)
+    const cancel = () => ctrl.abort()
+    item.ctrl?.signal.addEventListener('abort', cancel)
+    let res: Response
+    try {
+      res = await fetch(path, {
+        method, body, signal: ctrl.signal,
+        headers: { Authorization: `Bearer ${tokenStore.get()}` },
+      })
+    } catch {
+      if (item.cancelled) throw new Stop()
+      throw new Error(ctrl.signal.aborted
+        ? 'The connection stalled — trying again'
+        : 'Connection lost — trying again')
+    } finally {
+      window.clearTimeout(timer)
+      item.ctrl?.signal.removeEventListener('abort', cancel)
+    }
+    if (res.status === 401) {
+      paused.current = true
+      const err: Fail = new Error('Signed out — sign in again'); err.fatal = true; throw err
+    }
+    if (!res.ok) {
+      const detail = (await res.json().catch(() => ({}))).detail
+      // A validation error comes back as a LIST, so the old code fell through to
+      // "Upload failed (422)" — a number, to somebody holding a phone. It means
+      // the file part did not arrive, which is worth saying in words.
+      const said = typeof detail === 'string' && detail
+        ? detail
+        : res.status === 422
+          ? 'The photo did not reach the app — pick it again'
+          : res.status >= 500 ? 'The computer could not save it just now — trying again'
+            : `Upload failed (${res.status})`
+      const err: Fail = new Error(said)
+      // A 4xx means the server has judged this file and will judge it the same
+      // way every time, so retrying only delays a certain failure. 409 is the
+      // exception: the offsets disagreed, and the retry asks where to resume.
+      if (res.status >= 400 && res.status < 500 && ![408, 409, 429].includes(res.status)) err.fatal = true
+      if (res.status >= 500) err.server = true
+      throw err
+    }
+    return res.json().catch(() => ({}))
+  }
 
   async function uploadOne(item: Item) {
     try {
@@ -70,51 +157,60 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       // iOS releases the picker's reference — and sending an empty part gets a
       // 422 whose message tells the owner nothing they can act on.
       if (!(item.blob instanceof Blob) || item.blob.size === 0) {
-        const gone = new Error('This photo is no longer readable — pick it again')
-        ;(gone as Error & { fatal?: boolean }).fatal = true
+        const gone: Fail = new Error('This photo is no longer readable — pick it again')
+        gone.fatal = true
         throw gone
       }
-      const fd = new FormData()
-      fd.append('file', item.blob, item.name || 'photo.jpg')
-      const url = item.albumId ? `${ENDPOINT}&album_id=${item.albumId}` : ENDPOINT
-      const res = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${tokenStore.get()}` }, body: fd })
-      if (res.status === 401) { paused.current = true; throw new Error('Signed out — sign in again') }
-      if (!res.ok) {
-        const detail = (await res.json().catch(() => ({}))).detail
-        // A validation error comes back as a LIST, so the old code fell through to
-        // "Upload failed (422)" — a number, to somebody holding a phone. It means
-        // the file part did not arrive, which is worth saying in words.
-        const said = typeof detail === 'string' && detail
-          ? detail
-          : res.status === 422
-            ? 'The photo did not reach the app — pick it again'
-            : `Upload failed (${res.status})`
-        const err = new Error(said)
-        // A 4xx means the server has judged this file and will judge it the same
-        // way every time. Retrying six times with backoff just makes a certain
-        // failure take half a minute. Only network faults and 5xx are worth a retry.
-        if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) {
-          ;(err as Error & { fatal?: boolean }).fatal = true
-        }
-        throw err
+      item.ctrl = new AbortController()
+      const size = item.blob.size
+      const id = uploadIdFor(item.sig)
+      const album = item.albumId ? `&album_id=${item.albumId}` : ''
+      const name = encodeURIComponent(item.name || 'photo.jpg')
+      // Where to start. A fresh file starts at 0 without asking; one that was
+      // interrupted, or restored after a reload, asks the server what it holds.
+      let off = 0
+      if (item.tries > 0 || item.sent > 0 || item.key >= 0) {
+        const st = await call(item, `/api/gallery/upload/status?upload_id=${id}`, 'GET')
+        off = Math.min(Number(st.received) || 0, size)
       }
-      const out = await res.json().catch(() => ({}))
+      item.sent = off
+      let out: { complete?: boolean; received?: number; duplicate?: boolean } = {}
+      for (;;) {
+        // Pause and going offline stop between pieces, not only between files:
+        // a 2 GB video must not carry on for ten minutes after Pause.
+        if (paused.current || navigator.onLine === false) throw new Stop()
+        const end = Math.min(off + PIECE, size)
+        out = await call(item,
+          `${CHUNK}?upload_id=${id}&offset=${off}&total=${size}&filename=${name}${album}`,
+          'POST', item.blob.slice(off, end))
+        off = Math.min(Number(out.received) || end, size)
+        item.sent = off
+        bump()
+        if (out.complete) break
+      }
       counts.current.done++
-      if (out && out.duplicate) counts.current.dupes++ // server already had this image
+      counts.current.bytesDone += size
+      if (out.duplicate) counts.current.dupes++ // server already had this image
       doneSigs.current.add(item.sig)
       queuedSigs.current.delete(item.sig)
       uploadDB.addSig(item.sig)
       if (item.key >= 0) uploadDB.deleteFile(item.key).catch(() => {})
       items.current = items.current.filter((i) => i !== item)
     } catch (e) {
-      const err = e as Error & { fatal?: boolean }
+      if (item.cancelled) return
+      if (e instanceof Stop) { item.status = 'pending'; return }   // paused or offline
+      const err = e as Fail
       item.reason = err.message || 'Upload failed'
       item.tries++
-      if (err.fatal || item.tries >= MAX_TRIES) {
+      if (err.server) item.serverFails = (item.serverFails || 0) + 1
+      if (err.fatal || (item.serverFails || 0) >= MAX_SERVER_TRIES) {
         item.status = 'error'; counts.current.failed++
       } else {
-        item.status = 'pending'
-        await new Promise((r) => setTimeout(r, Math.min(1500 * item.tries, 6000)))
+        // Still 'uploading' through the wait, so the pump cannot start a second
+        // copy of this file meanwhile; two writers on one part file would be a
+        // corrupt photo.
+        await new Promise((r) => setTimeout(r, Math.min(2000 * item.tries, 30_000)))
+        if (!item.cancelled) item.status = 'pending'
       }
     } finally {
       active.current--
@@ -142,6 +238,12 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   async function enqueue(files: FileList | File[], opts?: { persist?: boolean; albumId?: number }) {
     let added = 0
     const albumId = opts?.albumId || 0
+    // A new batch after a finished one starts its counts afresh, or the card
+    // reads "Uploading 6 of 16" for six photos. Failures left over keep the
+    // old counts, since they are still in the queue to be retried.
+    if (items.current.length === 0) {
+      counts.current = { total: 0, done: 0, failed: 0, dupes: 0, bytesTotal: 0, bytesDone: 0 }
+    }
     // How many bytes this batch may copy into IndexedDB before it stops.
     //
     // Persisting every blob up front is what breaks a big selection from a phone.
@@ -200,7 +302,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       if (queuedSigs.current.has(sig)) {
         const stuck = items.current.find((i) => i.sig === sig && i.status === 'error')
         if (stuck) {
-          stuck.status = 'pending'; stuck.tries = 0; stuck.reason = undefined
+          stuck.status = 'pending'; stuck.tries = 0; stuck.serverFails = 0; stuck.reason = undefined
           stuck.blob = f // the old handle is what failed; this one was just picked
           counts.current.failed = Math.max(0, counts.current.failed - 1)
           added++
@@ -214,17 +316,18 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       // only that it "failed".
       if (f.size === 0) {
         items.current.push({
-          key: -1, blob: f, name: f.name, sig, tries: MAX_TRIES, status: 'error',
+          key: -1, blob: f, name: f.name, sig, tries: 0, sent: 0, status: 'error',
           reason: 'This file reads as empty — if it is in iCloud, open it once so it downloads',
         })
         queuedSigs.current.add(sig)
         counts.current.total++; counts.current.failed++; added++
         continue
       }
-      const item: Item = { key: -1, blob: f, name: f.name, sig, tries: 0, status: 'pending', albumId: albumId || undefined }
+      const item: Item = { key: -1, blob: f, name: f.name, sig, tries: 0, sent: 0, status: 'pending', albumId: albumId || undefined }
       items.current.push(item)
       queuedSigs.current.add(sig)
       counts.current.total++
+      counts.current.bytesTotal += f.size
       added++
       if (persist && budget - f.size >= 0) {
         budget -= f.size
@@ -238,17 +341,25 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   }
 
   function cancelAll() {
-    items.current = items.current.filter((i) => i.status === 'uploading') // let in-flight finish
-    queuedSigs.current = new Set(items.current.map((i) => i.sig))
-    // Not zero. The requests already in flight still land, and each one increments
-    // `done` when it does — against a total of nothing, so a cancelled batch
-    // finished by reporting "2 of 0 uploaded". The kept items are the honest total.
-    counts.current = { total: items.current.length, done: 0, failed: 0, dupes: 0 }
+    // Files in flight are stopped too, not left to finish: with pieces, one of
+    // them can be a video with minutes still to go. Their part files on the
+    // server are thrown away so they do not sit on the disk.
+    for (const i of items.current) {
+      if (i.status !== 'uploading') continue
+      i.cancelled = true
+      i.ctrl?.abort()
+      fetch(`/api/gallery/upload/abandon?upload_id=${uploadIdFor(i.sig)}`, {
+        method: 'POST', headers: { Authorization: `Bearer ${tokenStore.get()}` },
+      }).catch(() => {})
+    }
+    items.current = []
+    queuedSigs.current = new Set()
+    counts.current = { total: 0, done: 0, failed: 0, dupes: 0, bytesTotal: 0, bytesDone: 0 }
     uploadDB.clearFiles().catch(() => {})
     bump()
   }
   function retryFailed() {
-    items.current.forEach((i) => { if (i.status === 'error') { i.status = 'pending'; i.tries = 0; counts.current.failed-- } })
+    items.current.forEach((i) => { if (i.status === 'error') { i.status = 'pending'; i.tries = 0; i.serverFails = 0; counts.current.failed-- } })
     bump()
     pumpRef.current()
   }
@@ -272,9 +383,10 @@ export function UploadProvider({ children }: { children: ReactNode }) {
           uploadDB.deleteFile(p.id!).catch(() => {})
           continue
         }
-        items.current.push({ key: p.id!, blob: p.blob, name: p.name, sig: p.sig, tries: 0, status: 'pending', albumId: p.albumId })
+        items.current.push({ key: p.id!, blob: p.blob, name: p.name, sig: p.sig, tries: 0, sent: 0, status: 'pending', albumId: p.albumId })
         queuedSigs.current.add(p.sig)
         counts.current.total++
+        counts.current.bytesTotal += p.blob.size
       }
       bump()
       pumpRef.current()
@@ -294,8 +406,11 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   const pending = items.current.filter((i) => i.status === 'pending').length
   const activeN = items.current.filter((i) => i.status === 'uploading').length
   const c = counts.current
+  const inFlight = items.current.reduce((n, i) => n + (i.status === 'error' ? 0 : i.sent), 0)
   const value: UploadState = {
     total: c.total, done: c.done, failed: c.failed, dupes: c.dupes, pending, active: activeN,
+    bytesTotal: c.bytesTotal, bytesSent: c.bytesDone + inFlight,
+    currentSent: current?.sent, currentSize: current?.blob.size,
     uploading: pending > 0 || activeN > 0, paused: paused.current, offline,
     currentBlob: current?.blob, currentName: current?.name,
     enqueue,
