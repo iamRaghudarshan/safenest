@@ -1,6 +1,1 @@
-{
-  "version": "1.97.1",
-  "build": 239,
-  "notes": "Home gets a soft lavender look: light background, frosted white cards with clear dark text.",
-  "filename": "app-release.apk"
-}
+{"version":"1.99.0","build":254,"notes":"Upload and download files of any size in Files, carrying on after a dropped connection; Download all for Files and Photos; see where each file is on your computer.","filename":"app-release.apk"}
