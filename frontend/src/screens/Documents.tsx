@@ -679,7 +679,7 @@ export default function Documents() {
         {canBack && <button className="fb-back" onClick={back} aria-label="Back">‹</button>}
         <div className="fb-title">
           <span className="fb-ic"><IcDoc /></span>
-          <div><h1>Files</h1><span>{data ? `${data.total} file${data.total === 1 ? '' : 's'} · encrypted` : 'Loading…'}</span></div>
+          <div><h1>Files</h1><span>{data ? `${data.total} file${data.total === 1 ? '' : 's'} · on your computer` : 'Loading…'}</span></div>
         </div>
         <label className="fb-search">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
