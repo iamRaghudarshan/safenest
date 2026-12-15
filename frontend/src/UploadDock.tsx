@@ -1,9 +1,8 @@
 // The upload card, shown on every screen while an upload runs (uploads.ts).
 // Same card the Files screen always had, now app-wide, with bytes, speed, time
 // left and a Cancel that asks first: one stray tap must not throw away hours.
-import { useEffect, useState } from 'react'
-import { useToast } from './toast'
-import { cancelUpload, dismissUpload, onUploadFinished, useUploads } from './uploads'
+import { useState } from 'react'
+import { cancelUpload, dismissUpload, useUploads, type UploadJob } from './uploads'
 
 function size(b: number) {
   if (b < 1024) return `${b} B`
@@ -21,25 +20,53 @@ function duration(s: number) {
   return `${Math.floor(s / 86_400)} d ${Math.round((s % 86_400) / 3600)} h`
 }
 
+const files = (k: number) => `${k.toLocaleString()} file${k === 1 ? '' : 's'}`
+
+// How an upload ended. Stays on screen until OK is pressed: a toast that
+// vanished after a few seconds was easy to miss after a long upload, and the
+// one thing worth knowing at the end — did everything arrive — went with it.
+function Finished({ job }: { job: UploadJob }) {
+  const r = job.result || { ok: 0, failed: [], skipped: 0 }
+  const total = job.progress.total
+  const allIn = !r.cancelled && r.failed.length === 0
+  const title = r.cancelled ? 'Upload stopped'
+    : allIn ? (r.ok === 1 ? 'Uploaded' : `All ${files(r.ok)} uploaded`)
+      : `${r.ok.toLocaleString()} of ${files(total)} uploaded`
+  const took = job.finishedAt ? duration((job.finishedAt - job.startedAt) / 1000) : ''
+  const bytes = job.progress.totalBytes || job.progress.sent || 0
+  return (
+    <div className={`drv-up drv-up-done ${allIn ? 'ok' : 'warn'}`} role="alertdialog" aria-live="assertive" aria-label={title}>
+      <div className="drv-up-h">
+        <strong><span className="drv-up-ic" aria-hidden>{allIn ? '✓' : '!'}</span>{title}</strong>
+      </div>
+      <small title={job.label}>{job.label} → {job.where}</small>
+      <small>
+        {r.cancelled ? `${files(r.ok)} had already arrived · the rest were not sent` : `${files(r.ok)} arrived`}
+        {bytes ? ` · ${size(bytes)}` : ''}{took ? ` · took ${took}` : ''}
+      </small>
+      {r.skipped > 0 && <small>{files(r.skipped)} skipped (empty or system files)</small>}
+      {r.failed.length > 0 && (
+        <>
+          <small className="bad">{files(r.failed.length)} could not be added:</small>
+          <ul className="drv-up-fails">{r.failed.map((f, i) => <li key={i}>{f}</li>)}</ul>
+        </>
+      )}
+      <div className="drv-up-act">
+        <span />
+        <button type="button" className="drv-up-ok" autoFocus onClick={() => dismissUpload(job.id)}>OK</button>
+      </div>
+    </div>
+  )
+}
+
 export function UploadDock() {
   const jobs = useUploads()
   const [asking, setAsking] = useState(false)
-  const toast = useToast()
-  // Say how it ended, on whichever screen is open.
-  useEffect(() => onUploadFinished((job) => {
-    const r = job.result
-    dismissUpload(job.id)
-    if (!r) return
-    const n = (k: number) => `${k.toLocaleString()} file${k === 1 ? '' : 's'}`
-    const skipped = r.skipped ? ` · ${n(r.skipped)} empty or system, skipped` : ''
-    toast(r.cancelled ? `Upload stopped · ${n(r.ok)} had already arrived in ${job.where}`
-      : r.failed.length
-        ? `${n(r.ok)} uploaded · ${r.failed.length} could not be added (${r.failed[0]})${skipped}`
-        : `${n(r.ok)} uploaded to ${job.where}${skipped}`)
-  }), [toast])
   const live = jobs.find((j) => j.state === 'running')
   const waiting = jobs.filter((j) => j.state === 'waiting').length
-  if (!live) return null
+  // Finished cards wait while another upload runs, then show one at a time.
+  const ended = jobs.find((j) => j.state === 'done' || j.state === 'cancelled')
+  if (!live) return ended ? <Finished job={ended} /> : null
   const p = live.progress
   const pct = Math.floor((p.fraction || 0) * 100)
   const sent = p.sent || 0

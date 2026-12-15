@@ -1901,6 +1901,15 @@ button.plan-row:hover { background: #f8fafc; }
 .drv-up-act button { border: 0; border-radius: 8px; padding: 5px 10px; font: inherit; font-weight: 700; cursor: pointer; }
 .drv-up-keep { background: #f1f5f9; color: #0f172a; }
 .drv-up-stop { background: #dc2626; color: #fff; }
+.drv-up-done.ok { border-left: 4px solid #16a34a; }
+.drv-up-done.warn { border-left: 4px solid #f59e0b; }
+.drv-up-ic { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-right: 8px; border-radius: 50%;
+  font-size: 12px; font-weight: 800; color: #fff; vertical-align: -4px; }
+.drv-up-done.ok .drv-up-ic { background: #16a34a; }
+.drv-up-done.warn .drv-up-ic { background: #f59e0b; }
+.drv-up-fails { margin: 0; padding: 0 0 0 16px; max-height: 120px; overflow-y: auto; font-size: 12px; color: #334155; }
+.drv-up-fails li { overflow-wrap: anywhere; }
+.drv-up-ok { background: #16a34a; color: #fff; padding: 6px 20px !important; }
 @media (max-width: 520px) { .drv-up { left: 12px; right: 12px; width: auto; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); } }
 
 /* Sortable list header. */

@@ -19,6 +19,7 @@ export type UploadJob = {
   progress: UploadProgress
   result?: UploadResult
   startedAt: number
+  finishedAt?: number
 }
 
 type Internal = { items: Pending[]; target: number; asFolder: boolean; ctl: AbortController }
@@ -55,7 +56,7 @@ async function pump() {
         result = { ok: 0, failed: [String((e as Error)?.message || e)], skipped: 0, cancelled: inner.ctl.signal.aborted }
       }
       internals.delete(job.id)                      // let the File handles go
-      patch(job.id, { state: result.cancelled ? 'cancelled' : 'done', result })
+      patch(job.id, { state: result.cancelled ? 'cancelled' : 'done', result, finishedAt: Date.now() })
       const done = jobs.find((j) => j.id === job.id)!
       finishListeners.forEach((l) => l(done))
     }
@@ -83,7 +84,7 @@ export function cancelUpload(id: number) {
   if (!job) return
   if (job.state === 'waiting') {
     internals.delete(id)
-    patch(id, { state: 'cancelled', result: { ok: 0, failed: [], skipped: 0, cancelled: true } })
+    patch(id, { state: 'cancelled', result: { ok: 0, failed: [], skipped: 0, cancelled: true }, finishedAt: Date.now() })
     return
   }
   inner?.ctl.abort()
