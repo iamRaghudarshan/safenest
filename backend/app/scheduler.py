@@ -254,6 +254,16 @@ def _loop() -> None:
             run_sweeps()
         except Exception as e:
             print(f"[sweep] pass failed: {e}")
+        # First-page pictures for documents uploaded before they existed, a
+        # dozen a minute so a large library never holds the computer up.
+        try:
+            db = SessionLocal()
+            try:
+                documents.backfill_thumbs(db)
+            finally:
+                db.close()
+        except Exception as e:
+            print(f"[doc-thumb] pass failed: {e}")
         time.sleep(CHECK_SECONDS)
 
 

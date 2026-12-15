@@ -26,7 +26,7 @@ try:
 except Exception:
     pass
 
-from .. import doctype, ist, ocr
+from .. import doc_thumbs, doctype, ist, ocr
 from .. import sheetfile
 from .. import storage
 from ..config import settings
@@ -885,9 +885,21 @@ def create(file: UploadFile = File(...), title: str = Form(""), category: str = 
                         notes=notes, enhance=enhance)
 
 
-def _make_thumb(user_id: int, stored: str, ext: str, dest: str) -> int:
-    """Thumbnail for an image (best-effort); 0 means none, and a PDF or any
-    other file then shows its type icon."""
+def _make_thumb(user_id: int, stored: str, ext: str, dest: str, title: str = "") -> int:
+    """Thumbnail (best-effort); 0 means none and the file shows its type icon.
+
+    Images are scaled down; PDF, Word, Excel, PowerPoint, text and CSV get a
+    picture of their first page from doc_thumbs, so a folder of documents can
+    be told apart without opening each one."""
+    if ext in doc_thumbs.DRAWABLE:
+        jpg = doc_thumbs.render(dest, ext, title)
+        if not jpg:
+            return 0
+        try:
+            storage.save(storage.DOCUMENTS, user_id, storage.THUMB, f"{stored}.jpg", jpg)
+            return 1
+        except OSError:
+            return 0
     if ext not in IMAGE_EXT:
         return 0
     try:
@@ -930,7 +942,7 @@ def _replace_from_path(db: Session, user: User, d: Document, tmp: str, size: int
     d.filename = stored
     d.orig_name = (filename or "")[-255:] or d.orig_name
     d.ext, d.mime, d.size_bytes, d.content_hash = ext, mime, size, None
-    d.has_thumb = _make_thumb(user.id, stored, ext, dest)
+    d.has_thumb = _make_thumb(user.id, stored, ext, dest, d.title or "")
     # The text and the type described the old file; see replace().
     d.ocr_text = None
     d.ocr_at = None
@@ -979,7 +991,7 @@ def _file_upload(db: Session, user: User, tmp: str, size: int, filename: str | N
     finally:
         _unlink_quiet(tmp)      # gone already after a successful move
 
-    has_thumb = _make_thumb(user.id, stored, ext, dest)
+    has_thumb = _make_thumb(user.id, stored, ext, dest, title.strip() or os.path.splitext(filename or "")[0])
 
     now = ist.now()
     doc = Document(
@@ -1790,6 +1802,8 @@ def replace(id: int, file: UploadFile = File(...),
     ext, mime = _checked_upload(file.filename, raw)
     new_name = f"{uuid.uuid4().hex}.{ext}"
     storage.save(storage.DOCUMENTS, user.id, storage.ORIGINAL, new_name, raw)
+    new_thumb = _make_thumb(user.id, new_name, ext,
+                            storage.media_path(storage.DOCUMENTS, user.id, storage.ORIGINAL, new_name), d.title or "")
 
     now = ist.now()
     nxt = (db.query(func.coalesce(func.max(DocumentVersion.version), 0))
@@ -1805,6 +1819,7 @@ def replace(id: int, file: UploadFile = File(...),
     d.ext = ext
     d.mime = mime
     d.size_bytes = len(raw)
+    d.has_thumb = new_thumb
     d.content_hash = hashlib.sha256(raw).hexdigest()
     # The text and the type describe the OLD file. Clearing them puts this
     # document back in the indexing queue rather than leaving it searchable by
@@ -1914,6 +1929,36 @@ def _delete_files(d: Document, db: Session | None = None) -> None:
 #: thing nobody can hold in their head, and the one they guess wrong about is
 #: the one holding something irreplaceable.
 TRASH_RETENTION_DAYS = 30
+
+
+#: Documents a background pass could not draw, so it does not try them again
+#: every minute (a password-protected PDF stays unreadable). Per run: a
+#: restart tries them once more, which is cheap and picks up a better renderer.
+_thumb_tried: set[int] = set()
+
+
+def backfill_thumbs(db: Session, limit: int = 12) -> int:
+    """Draw first-page thumbnails for documents that have none yet, a few at a
+    time. Called every minute by the scheduler, so a library of thousands is
+    covered within hours without ever holding the computer up."""
+    q = (db.query(Document)
+         .filter(Document.has_thumb == 0, Document.is_trashed == 0,
+                 Document.ext.in_(sorted(doc_thumbs.DRAWABLE)))
+         .order_by(Document.id.desc()))
+    if _thumb_tried:
+        q = q.filter(Document.id.notin_(list(_thumb_tried)[-5000:]))
+    made = 0
+    for d in q.limit(limit).all():
+        _thumb_tried.add(d.id)
+        path = doc_path(d, storage.ORIGINAL)
+        if not os.path.exists(path):
+            continue
+        if _make_thumb(d.user_id, d.filename, (d.ext or "").lower(), path, d.title or ""):
+            d.has_thumb = 1
+            made += 1
+    if made:
+        db.commit()
+    return made
 
 
 # How long a half-sent file may sit untouched before it is thrown away. Long,

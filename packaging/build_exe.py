@@ -75,6 +75,9 @@ HIDDEN = [
     "email.mime.text", "email.mime.multipart",
     "create_account", "create_admin", "wizard",
     "tkinter", "tkinter.ttk", "tkinter.filedialog",
+    # Imported inside a function (app/doc_thumbs.py), and it carries the PDFium
+    # library beside its code; its PyInstaller hook collects that once named.
+    "pypdfium2", "pypdfium2_raw",
 ]
 
 # In a NATIVE build the app package is excluded from analysis (its machine-code
