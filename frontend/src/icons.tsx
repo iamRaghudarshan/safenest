@@ -21,6 +21,7 @@ export const IcImage = S('M3 3h18v18H3z|M3 15l5-5 4 4 3-3 6 6')
 export const IcLock = S('M5 11h14v10H5z|M8 11V7a4 4 0 0 1 8 0v4')
 export const IcDoc = S('M6 2h8l4 4v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z|M14 2v6h6|M8 13h8|M8 17h5')
 // A grid — the spreadsheet editor.
+export const IcWrite = S('M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z|M8 7h8|M8 11h8|M8 15h5')
 export const IcSheet = S('M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z|M4 9h16|M4 15h16|M10 3v18')
 // A lightbulb, the way Keep marks notes.
 export const IcNote = S('M9 18h6|M10 22h4|M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1V17h6v-.2c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z')

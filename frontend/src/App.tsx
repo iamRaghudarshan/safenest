@@ -21,6 +21,7 @@ import { MODULES, TOOLS } from './modules'
 // Lazy: the spreadsheet engine is megabytes, and only this screen needs it.
 // Not prefetched (warm: false) — it stays a download only for whoever opens one.
 const SheetEditor = lazyScreen(() => import('./screens/SheetEditor'), { warm: false })
+const DocEditor = lazyScreen(() => import('./screens/DocEditor'), { warm: false })
 import { Dropdown } from './ui'
 import { ACCENTS, getAccent, applyAccent, getTopBar, getSideBar, applyBars, getTheme, applyTheme, getMenuLayout, getCollapsed, applyMenu, type Accent, type BarStyle, type Theme, type MenuLayout } from './theme'
 import { useBranding } from './branding'
@@ -54,6 +55,7 @@ const Tickets = lazyScreen(() => import('./screens/Tickets'))
 const Licences = lazyScreen(() => import('./screens/Licences'))
 const Search = lazyScreen(() => import('./screens/Search'))
 const Sheets = lazyScreen(() => import('./screens/Sheets'))
+const Docs = lazyScreen(() => import('./screens/Docs'))
 
 const SCREENS: Record<string, React.ComponentType> = {
   home: Dashboard, modules: Modules, reminders: Reminders, profile: Profile,
@@ -62,6 +64,7 @@ const SCREENS: Record<string, React.ComponentType> = {
   masters: Masters, admin: Admin, activity: Activity, notifications: Notifications,
   licences: Licences, search: Search, analytics: AdminDashboard, mail: MailSettings, tickets: Tickets,
   sheets: Sheets,
+  docs: Docs,
 }
 
 // Bottom nav. `mod` (when set) gates the tab behind that module's permission.
@@ -597,7 +600,20 @@ export default function App() {
     )
   }
 
-  const Screen = (route === 'sheets' && !can('documents')) ? Dashboard : (SCREENS[route] || Dashboard)
+  // `doc:<id>` is one open Word document, whole-window like a spreadsheet.
+  const docId = /^doc:(\d+)$/.exec(route)?.[1]
+  if (docId && can('documents')) {
+    return (
+      <ScreenBoundary name={`doc ${docId}`} onHome={() => go('dashboard')}>
+        <Suspense fallback={<div className="doc-editor"><div className="se-loading"><span className="spinner" /></div></div>}>
+          <ConnectionBanner />
+          <DocEditor key={docId} id={Number(docId)} />
+        </Suspense>
+      </ScreenBoundary>
+    )
+  }
+
+  const Screen = ((route === 'sheets' || route === 'docs') && !can('documents')) ? Dashboard : (SCREENS[route] || Dashboard)
   const tabs = TABS.filter((t) => !t.mod || can(t.mod))
   const activeTab = tabs.find((t) => t.key === route)?.key || ''
 

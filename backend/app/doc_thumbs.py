@@ -412,6 +412,23 @@ def sheet_card(path: str, ext: str) -> bytes | None:
         return None
 
 
+def doc_card(path: str) -> bytes | None:
+    """The first page of a .docx as plain text on white, for a Docs card."""
+    try:
+        from . import docfile
+        with open(path, "rb") as fh:
+            tree, _meta = docfile.read_docx(fh.read())
+        head, rest = docfile.plain_lines(tree, 60)
+        page = _text_page(head or " ", rest)
+        page = page.resize((376, 531), Image.LANCZOS)
+        out = io.BytesIO()
+        page.save(out, format="JPEG", quality=84)
+        return out.getvalue()
+    except Exception as e:
+        print(f"[doc-thumb] no doc card: {type(e).__name__}: {e}")
+        return None
+
+
 def render(path: str, ext: str, title: str = "") -> bytes | None:
     """A 480x360 JPEG for this document, or None to keep the icon."""
     ext = (ext or "").lower()

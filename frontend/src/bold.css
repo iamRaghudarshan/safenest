@@ -15,6 +15,7 @@
   --c-gallery: #2563EB;
   --c-documents: #16A34A;
   --c-sheets: #0D9488;
+  --c-docs: #2563EB;
   --c-expenses: #EA580C;
   --c-reminders: #7C3AED;
   --c-todo: #0891B2;
@@ -1234,6 +1235,8 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
 
 /* ================================================= Sheets banner */
 .screen .sheets-band { --fb1: #0f766e; --fb2: #0d9488; --fb3: #2dd4bf; --fbt: #0f766e; }
+.screen .docs-band { --fb1: #1d4ed8; --fb2: #2563eb; --fb3: #60a5fa; --fbt: #1d4ed8; }
+.docs-band .fb-new:hover { background: #eff6ff; }
 .sheets-band .fb-new:hover { background: #f0fdfa; }
 
 

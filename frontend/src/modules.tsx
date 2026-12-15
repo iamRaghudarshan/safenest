@@ -3,7 +3,7 @@
 import type { ModuleKey } from './types'
 import { money } from './format'
 import {
-  IcLoans, IcCards, IcShield, IcTrend, IcWallet, IcBell, IcCheck, IcHabits, IcImage, IcLock, IcDoc, IcNote, IcSheet,
+  IcLoans, IcCards, IcShield, IcTrend, IcWallet, IcBell, IcCheck, IcHabits, IcImage, IcLock, IcDoc, IcNote, IcSheet, IcWrite,
 } from './icons'
 
 interface ModuleDef {
@@ -102,5 +102,10 @@ export const TOOLS: Record<string, ToolDef> = {
     label: 'Sheets', color: 'var(--c-sheets)', Icon: IcSheet, gate: 'documents',
     metric: (n) => `${n} spreadsheets`,
     blurb: 'Open any Excel file from Documents and edit it here — formulas, formatting and all — with every change saved as you type.',
+  },
+  docs: {
+    label: 'Docs', color: 'var(--c-docs)', Icon: IcWrite, gate: 'documents',
+    metric: (n) => `${n} documents`,
+    blurb: 'Write and edit Word documents here — styles, lists, tables, pictures and comments — saved as you type, still opening in Word.',
   },
 }

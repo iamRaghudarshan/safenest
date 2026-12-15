@@ -33,6 +33,7 @@ export const DESTINATIONS: Destination[] = [
   M('Files', 'documents', 'documents drive folders pdf scans papers upload', '📄', 'var(--c-documents)'),
   M('Notes', 'notes', 'memo checklist list write jot', '📝', '#d97706'),
   { title: 'Sheets', where: 'Open Sheets', keywords: 'excel spreadsheet xlsx table workbook', route: 'sheets', mod: 'documents', emoji: '📊', color: 'var(--c-sheets)' },
+  { title: 'Docs', where: 'Open Docs', keywords: 'word document docx letter write resume', route: 'docs', mod: 'documents', emoji: '📝', color: 'var(--c-docs)' },
   M('Expenses', 'expenses', 'money spending income budget bills spend', '💸', 'var(--c-expenses)'),
   M('Credit Cards', 'cards', 'card credit debit due statement payment', '💳', 'var(--c-cards)'),
   M('Loans', 'loans', 'emi loan borrow mortgage outstanding interest', '🏦', 'var(--c-loans)'),

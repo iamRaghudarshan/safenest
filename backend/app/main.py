@@ -21,7 +21,7 @@ from .models import (Album, AlbumPhoto, AppHost, Branding, Broadcast, AutoImport
 from .routers import (activity, admin, auth, branding, autoimports, connect, dashboard, devices, documents, habits, hosting, household, masters, briefing, cards, releases,
                       expenses, gallery, licences, loans, mail, memories, notes, notifications, people, reminders,
                       track,
-                      resources, search, sheets, mobile, storage, storefront, support, sync, system, todos, vault)
+                      resources, search, sheets, docs, mobile, storage, storefront, support, sync, system, todos, vault)
 from . import autoimport, autostart, backup, errorlog, hosts, indexer, ist, licensing, mailer, scheduler, tunnelrun
 
 
@@ -1388,7 +1388,7 @@ app.add_middleware(
 from .https_guard import HttpsRedirectMiddleware  # noqa: E402
 app.add_middleware(HttpsRedirectMiddleware)
 
-for r in (auth, dashboard, briefing, loans, cards, resources, expenses, reminders, todos, habits, notes, memories, track, vault, gallery, people, documents, sheets, masters, notifications, system, activity, admin, licences, search, branding, hosting, household, releases, devices, autoimports, sync):
+for r in (auth, dashboard, briefing, loans, cards, resources, expenses, reminders, todos, habits, notes, memories, track, vault, gallery, people, documents, sheets, docs, masters, notifications, system, activity, admin, licences, search, branding, hosting, household, releases, devices, autoimports, sync):
     app.include_router(r.router)
 app.include_router(licences.public)   # /api/licence/... — customer-facing, separate prefix
 app.include_router(storage.router)   # /api/storage — recovery when the records folder is unreadable
