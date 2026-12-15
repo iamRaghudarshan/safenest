@@ -9,7 +9,7 @@
 //   - saveBlob: hand a downloaded file to the browser
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { api, errorMessage, tokenStore } from '../api'
+import { ApiError, api, errorMessage, onUnauthorized, tokenStore } from '../api'
 import type { DocFolder, DocumentItem } from '../types'
 
 // ------------------------------------------------------------------ menu
@@ -151,26 +151,44 @@ export function DetailsPanel({ d, location, catLabel, onClose, onOpen, onDownloa
 const PIECE = 8 * 1024 * 1024
 const MIN_PIECE = 1024 * 1024
 const PIECE_TIMEOUT_MS = 60_000
-const MAX_FAILURES = 20          // in a row, ~8 minutes of backing off
 const PARALLEL = 3
+// An upload never gives up on its own: a dropped line, a restarting computer,
+// a full disk or an expired sign-in all wait and carry on. Only Cancel (or a
+// file the computer refuses outright, such as a blocked type) stops it.
 
 type Reply = { status: number; body: Record<string, unknown> & { detail?: string } }
 
-async function call(url: string, init: RequestInit = {}, timeoutMs = 30_000): Promise<Reply> {
+/** Thrown when the person cancels; never counted as a failed file. */
+export class Cancelled extends Error { constructor() { super('Cancelled') } }
+
+async function call(url: string, init: RequestInit = {}, timeoutMs = 30_000, signal?: AbortSignal): Promise<Reply> {
+  if (signal?.aborted) throw new Cancelled()
   const ctl = new AbortController()
   const t = setTimeout(() => ctl.abort(), timeoutMs)
+  const stop = () => ctl.abort()
+  signal?.addEventListener('abort', stop)
   try {
     const r = await fetch(url, { ...init, signal: ctl.signal,
       headers: { Authorization: `Bearer ${tokenStore.get()}` } })
     return { status: r.status, body: await r.json().catch(() => ({})) }
   } catch {
+    if (signal?.aborted) throw new Cancelled()
     return { status: 0, body: {} }      // no answer: network down or timed out
   } finally {
     clearTimeout(t)
+    signal?.removeEventListener('abort', stop)
   }
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((ok, bad) => {
+  if (signal?.aborted) { bad(new Cancelled()); return }
+  const t = setTimeout(() => { signal?.removeEventListener('abort', stop); ok() }, ms)
+  const stop = () => { clearTimeout(t); bad(new Cancelled()) }
+  signal?.addEventListener('abort', stop, { once: true })
+})
+
+/** Back-off for the n-th failure in a row: 1 s doubling to a minute. */
+const backoff = (n: number) => Math.min(60_000, 1000 * 2 ** Math.min(n - 1, 6))
 /** Worth trying again: no answer, a proxy or tunnel failure, rate limiting. */
 const transient = (s: number) => s === 0 || s === 408 || s === 425 || s === 429 || (s >= 500 && s !== 507)
 
@@ -185,7 +203,7 @@ export function uploadIdOf(size: number, modified: number, path: string, folderI
 type OneHooks = { onBytes: (confirmed: number) => void; onNote: (note: string | null) => void }
 
 /** The whole file in one request, for a server without the piece routes. */
-async function legacyUpload(file: File, folderId: number, hooks: OneHooks): Promise<DocumentItem> {
+async function legacyUpload(file: File, folderId: number, hooks: OneHooks, signal?: AbortSignal): Promise<DocumentItem> {
   // Over the internet Cloudflare never answers a request this big: measured
   // 14 Dec 2026, a 110 MB file sat 13 minutes with no reply. Say so at once.
   if (file.size > 95 * 1024 * 1024 && !/^(localhost|127\.|192\.168\.|10\.)/.test(location.hostname)) {
@@ -199,88 +217,113 @@ async function legacyUpload(file: File, folderId: number, hooks: OneHooks): Prom
     // sends the whole path ("Trip/Day 1/IMG_1.jpg"), and that became the title.
     fd.append('file', file, file.name)
     if (folderId) fd.append('folder_id', String(folderId))
-    const r = await call('/api/documents', { method: 'POST', body: fd }, limit)
+    const r = await call('/api/documents', { method: 'POST', body: fd }, limit, signal)
     if (r.status === 200) { hooks.onNote(null); hooks.onBytes(file.size); return r.body.item as DocumentItem }
     if (r.status === 413) throw new Error('Too large to send in one go over the internet. Restart SafeNest on your computer to enable large uploads.')
-    if (!transient(r.status) || attempt >= 3) throw new Error(r.body.detail || `Could not upload ${file.name} (${r.status || 'no answer'})`)
+    if (!transient(r.status) || attempt >= 5) throw new Error(r.body.detail || `Could not upload ${file.name} (${r.status || 'no answer'})`)
     hooks.onNote(`Connection slow — retrying (${attempt})`)
-    await sleep(2000 * attempt)
+    await sleep(2000 * attempt, signal)
   }
 }
 
-async function uploadOne(file: File, path: string, folderId: number, hooks: OneHooks): Promise<DocumentItem> {
+/** Wait until somebody signs in again (the token changes), however long. */
+async function waitForSignIn(hooks: OneHooks, signal?: AbortSignal) {
+  const before = tokenStore.get()
+  hooks.onNote('Signed out. Sign in again and the upload carries on.')
+  while (tokenStore.get() === before || !tokenStore.get()) await sleep(3000, signal)
+  hooks.onNote(null)
+}
+
+async function uploadOne(file: File, path: string, folderId: number, hooks: OneHooks,
+  signal?: AbortSignal): Promise<DocumentItem> {
   const id = uploadIdOf(file.size, file.lastModified, path, folderId)
   const base = '/api/documents/upload'
   const statusUrl = `${base}/status?upload_id=${id}`
   const pieceUrl = (off: number) => `${base}/chunk?upload_id=${id}&offset=${off}&total=${file.size}`
     + `&filename=${encodeURIComponent(file.name)}${folderId ? `&folder_id=${folderId}` : ''}`
-  const done = (item: unknown) => {
-    // Forget the finished marker, so the same file can be uploaded again later.
-    call(`${base}/abandon?upload_id=${id}`, { method: 'POST' }).catch(() => undefined)
-    return item as DocumentItem
-  }
+  // Forget the server's marker: after success so the same file can be uploaded
+  // again later; after Cancel so the half-sent copy stops taking disk space.
+  const abandon = () => { call(`${base}/abandon?upload_id=${id}`, { method: 'POST' }).catch(() => undefined) }
+  const done = (item: unknown) => { abandon(); return item as DocumentItem }
+  // After Cancel the computer may still be writing the last piece, and Windows
+  // will not delete a file that is open: ask again once it has finished.
+  const abandonSoon = () => { abandon(); setTimeout(abandon, 3000); setTimeout(abandon, 15_000) }
 
-  /** What the computer holds now; waits while it is still filing the file. */
+  /** What the computer holds now. Waits while it is still filing the file, and
+   *  through any outage; null only for an answer that is not about this file. */
   async function resync(): Promise<{ item?: unknown; received: number } | null> {
-    for (let i = 0; i < 600; i++) {                 // up to 30 minutes of filing
-      const s = await call(statusUrl)
+    for (let n = 1; ; n++) {
+      const s = await call(statusUrl, {}, 30_000, signal)
+      if (s.status === 401) { onUnauthorized.handler?.(); await waitForSignIn(hooks, signal); continue }
+      if (transient(s.status)) { hooks.onNote('No answer from your computer — trying again'); await sleep(backoff(n), signal); continue }
       if (s.status !== 200) return null
       if (s.body.complete) return { item: s.body.item, received: file.size }
       if (!s.body.filing) return { received: Number(s.body.received) || 0 }
       hooks.onNote('Saving on your computer…')
-      await sleep(3000)
+      await sleep(3000, signal)
     }
-    return null
   }
 
-  // A computer still running a server from before pieces existed answers the
-  // status call without an upload_id (or 404). Send the file whole instead,
-  // with a time limit and retries, rather than failing every upload.
-  const probe = await call(statusUrl)
-  if (probe.status === 404 || probe.status === 405 || (probe.status === 200 && !('upload_id' in probe.body))) {
-    return legacyUpload(file, folderId, hooks)
-  }
+  try {
+    // A computer still running a server from before pieces existed answers the
+    // status call without an upload_id (or 404). Send the file whole instead,
+    // with a time limit and retries, rather than failing every upload.
+    const probe = await call(statusUrl, {}, 30_000, signal)
+    if (probe.status === 404 || probe.status === 405 || (probe.status === 200 && !('upload_id' in probe.body))) {
+      return await legacyUpload(file, folderId, hooks, signal)
+    }
 
-  let off = 0
-  const first = await resync()
-  if (first?.item) return done(first.item)
-  if (first) off = Math.min(first.received, file.size)
-  hooks.onBytes(off)
+    let off = 0
+    const first = await resync()
+    if (first?.item) return done(first.item)
+    if (first) off = Math.min(first.received, file.size)
+    hooks.onBytes(off)
 
-  let failures = 0
-  let piece = PIECE
-  for (;;) {
-    const t0 = Date.now()
-    const r = await call(pieceUrl(off), { method: 'POST', body: file.slice(off, Math.min(off + piece, file.size)) },
-      PIECE_TIMEOUT_MS)
-    // A piece that ran out of time may just be too big for this line: halve
-    // it (down to 1 MB) so a very slow upload still gets through.
-    if (r.status === 0 && Date.now() - t0 >= PIECE_TIMEOUT_MS - 1000) piece = Math.max(MIN_PIECE, piece / 2)
-    if (r.status === 200) {
-      failures = 0
-      hooks.onNote(null)
-      if (r.body.complete) return done(r.body.item)
-      off = Number(r.body.received) || off
-      hooks.onBytes(off)
-      continue
+    let failures = 0
+    let piece = PIECE
+    for (;;) {
+      const t0 = Date.now()
+      // A piece with no answer after 15 s says so, rather than a bar that
+      // simply stops moving for the rest of the minute.
+      const slow = setTimeout(() => hooks.onNote('Waiting for your computer to answer…'), 15_000)
+      const r = await call(pieceUrl(off), { method: 'POST', body: file.slice(off, Math.min(off + piece, file.size)) },
+        PIECE_TIMEOUT_MS, signal).finally(() => clearTimeout(slow))
+      // A piece that ran out of time may just be too big for this line: halve
+      // it (down to 1 MB) so a very slow upload still gets through.
+      if (r.status === 0 && Date.now() - t0 >= PIECE_TIMEOUT_MS - 1000) piece = Math.max(MIN_PIECE, piece / 2)
+      if (r.status === 200) {
+        failures = 0
+        hooks.onNote(null)
+        if (r.body.complete) return done(r.body.item)
+        off = Number(r.body.received) || off
+        hooks.onBytes(off)
+        continue
+      }
+      if (r.status === 401) {
+        onUnauthorized.handler?.()
+        await waitForSignIn(hooks, signal)
+      } else if (r.status === 507) {
+        // The computer's disk is full. Freeing space there lets it carry on.
+        hooks.onNote(r.body.detail || "Your computer's disk is full. Free some space there and it carries on.")
+        await sleep(30_000, signal)
+      } else if (r.status !== 409 && !transient(r.status)) {
+        throw new Error(r.body.detail || `The computer refused it (${r.status})`)
+      } else if (!navigator.onLine) {
+        hooks.onNote('Waiting for the internet…')
+        while (!navigator.onLine) await sleep(2000, signal)
+      } else if (r.status !== 409) {
+        failures++
+        const wait = backoff(failures)
+        hooks.onNote(`No answer from your computer — trying again in ${Math.round(wait / 1000)} s (attempt ${failures})`)
+        await sleep(wait, signal)
+      }
+      const s = await resync()
+      if (s?.item) return done(s.item)
+      if (s) { off = Math.min(s.received, file.size); hooks.onBytes(off) }
     }
-    if (r.status === 401) throw new Error('You were signed out. Sign in again and upload the rest.')
-    if (r.status !== 409 && !transient(r.status)) {
-      throw new Error(r.body.detail || `The computer refused it (${r.status})`)
-    }
-    // No answer or a hiccup. Waiting for the internet costs no attempts.
-    if (!navigator.onLine) {
-      hooks.onNote('Waiting for the internet…')
-      while (!navigator.onLine) await sleep(2000)
-    } else {
-      failures++
-      if (failures > MAX_FAILURES) throw new Error('The connection to your computer kept dropping')
-      hooks.onNote(`Connection slow — retrying (${failures})`)
-      await sleep(Math.min(30_000, 1000 * 2 ** Math.min(failures - 1, 5)))
-    }
-    const s = await resync()
-    if (s?.item) return done(s.item)
-    if (s) { off = Math.min(s.received, file.size); hooks.onBytes(off) }
+  } catch (e) {
+    if (e instanceof Cancelled) abandonSoon()
+    throw e
   }
 }
 
@@ -292,8 +335,15 @@ export type UploadProgress = {
   sent?: number
   /** A passing state worth showing: retrying, waiting for the internet. */
   note?: string | null
+  /** 0..1 across the whole upload, moving within large files too. */
+  fraction?: number
+  /** Bytes in every file of this upload, once they have all been measured. */
+  totalBytes?: number | null
+  /** Recent speed in bytes per second, and the file now going (largest first). */
+  speed?: number
+  current?: { name: string; sent: number; size: number } | null
 }
-export type UploadResult = { ok: number; failed: string[]; skipped: number }
+export type UploadResult = { ok: number; failed: string[]; skipped: number; cancelled?: boolean }
 
 /** One file waiting to go up. Its name and folder path are known at once; the
  *  File itself is fetched only when its turn comes.
@@ -349,35 +399,77 @@ export function takeUnfinishedUpload(): Mark | null {
   } catch { return null }
 }
 
-/** Upload files one after another into `folderId` (0 = top level). Returns the
- *  number that arrived; failures are counted, not thrown, so one bad file does
- *  not stop the other forty. */
+/** Upload files three at a time into `folderId` (0 = top level). Failures are
+ *  counted, not thrown, so one bad file does not stop the other forty; Cancel
+ *  (the signal) stops everything and is reported as `cancelled`. */
 export async function uploadFiles(items: Pending[], folderId: number, onProgress: (p: UploadProgress) => void,
-  folderOf?: (p: Pending) => Promise<number>, asFolder = false): Promise<UploadResult> {
+  folderOf?: (p: Pending) => Promise<number>, asFolder = false, signal?: AbortSignal): Promise<UploadResult> {
   const failed: string[] = []
   const real = items.filter((p) => !isJunkName(p.name))
   let skipped = items.length - real.length
   let empty = 0                                     // empty files among `real`
   let ok = 0
+  let cancelled = false
   const at = Date.now()
-  // Leaving mid-upload stops it; say so before the tab closes.
+  // Closing the tab stops it; say so before the tab closes.
   const guard = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
   window.addEventListener('beforeunload', guard)
-  // Three files at a time: small files are mostly waiting on the round trip,
-  // and a slow one no longer holds up the rest.
   let next = 0
   let finished = 0
   let sentDone = 0                                  // bytes of finished files
-  const inFlight = new Map<number, number>()        // file index -> confirmed bytes
+  const inFlight = new Map<number, { name: string; sent: number; size: number }>()
   let name = ''
-  let note: string | null = null
-  const report = () => {
+  const notes = new Map<number, string>()          // per file: retrying, waiting…
+  let totalBytes: number | null = null
+  // Speed over the last ~15 seconds, from (time, bytes) samples.
+  const samples: [number, number][] = []
+  let lastEmit = 0
+  let pending: ReturnType<typeof setTimeout> | null = null
+
+  const snapshot = (): UploadProgress => {
     let sent = sentDone
-    inFlight.forEach((b) => { sent += b })
-    onProgress({ done: finished, total: real.length, failed: failed.length, skipped: empty, name, sent, note })
+    let partial = 0
+    let current: UploadProgress['current'] = null
+    inFlight.forEach((f) => {
+      sent += f.sent
+      partial += f.size ? f.sent / f.size : 0
+      if (!current || f.size > current.size) current = f
+    })
+    const now = Date.now()
+    samples.push([now, sent])
+    while (samples.length > 2 && now - samples[0][0] > 15_000) samples.shift()
+    const [t0, b0] = samples[0]
+    const speed = now - t0 > 1000 ? ((sent - b0) * 1000) / (now - t0) : 0
+    const fraction = totalBytes
+      ? Math.min(1, sent / totalBytes)
+      : Math.min(1, (finished + partial) / Math.max(1, real.length))
+    return { done: finished, total: real.length, failed: failed.length, skipped: empty, name, sent, note: notes.values().next().value ?? null,
+      fraction, totalBytes, speed, current }
   }
+  // At most four updates a second: a folder of tiny files would otherwise
+  // redraw the screen hundreds of times a second.
+  const report = () => {
+    const now = Date.now()
+    if (now - lastEmit >= 250) { lastEmit = now; onProgress(snapshot()); return }
+    if (!pending) pending = setTimeout(() => { pending = null; lastEmit = Date.now(); onProgress(snapshot()) }, 250)
+  }
+
+  // Measure the whole upload in the background, so the bar and the time left
+  // can be in bytes. Each file is asked for its size without blocking the page
+  // (the folder picker's handles answer asynchronously), a batch at a time.
+  ;(async () => {
+    let sum = 0
+    for (let i = 0; i < real.length; i++) {
+      if (signal?.aborted) return
+      try { sum += (await real[i].file()).size } catch { /* counted as it fails */ }
+      if (i % 200 === 199) await breathe()
+    }
+    totalBytes = sum
+    report()
+  })()
+
   async function worker() {
-    while (next < real.length) {
+    while (next < real.length && !signal?.aborted) {
       const i = next++
       const p = real[i]
       name = p.name
@@ -388,17 +480,19 @@ export async function uploadFiles(items: Pending[], folderId: number, onProgress
         // An empty file is refused by the server; it is not a failure.
         if (!f.size) { skipped++; empty++; continue }
         const target = folderOf ? await folderOf(p) : folderId
-        inFlight.set(i, 0)
+        inFlight.set(i, { name: p.name, sent: 0, size: f.size })
         await uploadOne(f, p.path, target, {
-          onBytes: (b) => { inFlight.set(i, b); report() },
-          onNote: (n) => { if (n !== note) { note = n; report() } },
-        })
+          onBytes: (b) => { inFlight.set(i, { name: p.name, sent: b, size: f.size }); report() },
+          onNote: (n) => { if ((notes.get(i) ?? null) !== n) { if (n) notes.set(i, n); else notes.delete(i); report() } },
+        }, signal)
         sentDone += f.size
         ok++
       } catch (e) {
-        failed.push(`${p.name}: ${errorMessage(e)}`)
+        if (e instanceof Cancelled || signal?.aborted) cancelled = true
+        else failed.push(`${p.name}: ${errorMessage(e)}`)
       } finally {
         inFlight.delete(i)
+        notes.delete(i)
         finished++
         report()
       }
@@ -408,10 +502,13 @@ export async function uploadFiles(items: Pending[], folderId: number, onProgress
     await Promise.all(Array.from({ length: Math.min(PARALLEL, real.length) }, worker))
   } finally {
     window.removeEventListener('beforeunload', guard)
+    if (pending) clearTimeout(pending)
     mark(null)
   }
-  onProgress({ done: real.length, total: real.length, failed: failed.length, skipped: empty, name: '', sent: sentDone })
-  return { ok, failed, skipped }
+  cancelled = cancelled || !!signal?.aborted
+  onProgress({ ...snapshot(), done: cancelled ? finished : real.length, name: '', note: null, current: null,
+    fraction: cancelled ? snapshot().fraction : 1 })
+  return { ok, failed, skipped, cancelled }
 }
 
 // ---- reading a folder without freezing the page
@@ -501,8 +598,27 @@ export async function filesFromDrop(dt: DataTransfer): Promise<{ items: Pending[
 
 /** Upload a folder (picked or dropped): its sub-folders are made under
  *  `baseFolder` as they are reached, and each file goes straight into its own. */
-export async function uploadFolder(items: Pending[], baseFolder: number, onProgress: (p: UploadProgress) => void) {
-  const all = await api<{ items: DocFolder[] }>('/api/documents/folders').then((r) => r.items).catch(() => [] as DocFolder[])
+export async function uploadFolder(items: Pending[], baseFolder: number, onProgress: (p: UploadProgress) => void,
+  signal?: AbortSignal) {
+  /** Folder calls ride out outages like the pieces do: a folder list that
+   *  failed would make every folder again as a duplicate. */
+  async function persist<T>(fn: () => Promise<T>): Promise<T> {
+    for (let n = 1; ; n++) {
+      if (signal?.aborted) throw new Cancelled()
+      try { return await fn() } catch (e) {
+        const s = e instanceof ApiError ? e.status : 0
+        if (e instanceof ApiError && !e.offline && !transient(s)) throw e
+        await sleep(backoff(n), signal)
+      }
+    }
+  }
+  let all: DocFolder[]
+  try {
+    all = await persist(() => api<{ items: DocFolder[] }>('/api/documents/folders').then((r) => r.items))
+  } catch (e) {
+    if (e instanceof Cancelled) return { ok: 0, failed: [], skipped: 0, cancelled: true } as UploadResult
+    throw e
+  }
   const cache = new Map<string, number>()
   async function ensure(parts: string[]): Promise<number> {
     let parent = baseFolder
@@ -514,10 +630,18 @@ export async function uploadFolder(items: Pending[], baseFolder: number, onProgr
       const existing = all.find((f) => f.name === name && (f.parent_id || 0) === parent)
       let id = existing?.id
       if (!id) {
-        const r = await api<{ item: DocFolder }>('/api/documents/folders',
-          { method: 'POST', body: { name, parent_id: parent || null } })
-        id = r.item.id
-        all.push(r.item)
+        const under = parent
+        // Looked up again on every try: a create whose reply was lost in an
+        // outage may have worked, and must not be made a second time.
+        const item = await persist(async () => {
+          const fresh = await api<{ items: DocFolder[] }>('/api/documents/folders').then((r) => r.items)
+          const made = fresh.find((f) => f.name === name && (f.parent_id || 0) === under)
+          if (made) return made
+          return (await api<{ item: DocFolder }>('/api/documents/folders',
+            { method: 'POST', body: { name, parent_id: under || null } })).item
+        })
+        id = item.id
+        all.push(item)
       }
       cache.set(key, id)
       parent = id
@@ -533,7 +657,7 @@ export async function uploadFolder(items: Pending[], baseFolder: number, onProgr
     const r = lock.then(() => ensure(parts))
     lock = r.catch(() => undefined)
     return r
-  }, true)
+  }, true, signal)
 }
 
 // ------------------------------------------------------------------ misc

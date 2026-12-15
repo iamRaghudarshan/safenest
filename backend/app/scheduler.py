@@ -211,6 +211,7 @@ def run_sweeps() -> None:
     db = SessionLocal()
     try:
         documents.sweep_trash(db)
+        documents.sweep_partials(db)
     finally:
         db.close()
     # Outside the session on purpose — it only touches the filesystem, and a

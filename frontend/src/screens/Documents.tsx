@@ -17,7 +17,8 @@ import type { DocFolder, DocumentItem, DocumentsData, MasterItem } from '../type
 import { DateField } from '../DatePicker'
 import { BinView } from './BinView'
 import { isIOS } from '../notifications'
-import { ContextMenu, DetailsPanel, DropOverlay, canPickFolder, filesFromDrop, pendingOf, pickFolder, saveBlob, takeUnfinishedUpload, uploadFiles, uploadFolder, type MenuItem, type Pending, type UploadProgress } from './driveKit'
+import { ContextMenu, DetailsPanel, DropOverlay, canPickFolder, filesFromDrop, pendingOf, pickFolder, saveBlob, takeUnfinishedUpload, type MenuItem, type Pending } from './driveKit'
+import { onUploadFinished, startUpload, uploadsBusy, useUploads } from '../uploads'
 
 type Cat = { key: string; label: string; emoji: string }
 
@@ -217,13 +218,12 @@ export default function Documents() {
   const [starred, setStarred] = useState(false)
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
   const [details, setDetails] = useState<DocumentItem | null>(null)
-  const [upProg, setUpProg] = useState<UploadProgress | null>(null)
+  const [readingCount, setReadingCount] = useState<number | null>(null)   // "Reading folder… n files"
   const [dragFiles, setDragFiles] = useState(false)
   const [renamingDoc, setRenamingDoc] = useState<DocumentItem | null>(null)
   const [movingFolder, setMovingFolder] = useState<DocFolder | null>(null)
   const folderRef = useRef<HTMLInputElement>(null)
   const lastPick = useRef<number | null>(null)
-  const uploading = useRef(false)
 
   // Pull the (user-editable) category list from masters; keep built-ins as fallback.
   useEffect(() => {
@@ -290,26 +290,19 @@ export default function Documents() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  async function runUpload(items: Pending[], asFolder = false) {
+  // Uploads run in the app-wide queue (uploads.ts), so they carry on while you
+  // use other screens. This screen shows them and refreshes when one lands.
+  const jobs = useUploads()
+  const live = jobs.find((j) => j.state === 'running')
+  const waiting = jobs.filter((j) => j.state === 'waiting').length
+  // Its result is announced by UploadDock, on whatever screen is open.
+  useEffect(() => onUploadFinished(() => { load(true) }), [load])
+
+  function runUpload(items: Pending[], asFolder = false, label = '') {
     if (!items.length) return
-    // Two uploads at once fought over one progress bar and one crash marker.
-    if (uploading.current) { toast('An upload is still running. Wait for it to finish.'); return }
-    uploading.current = true
-    try {
-      const target = uploadTarget()
-      setUpProg({ done: 0, total: items.length, failed: 0, name: items[0].name })
-      const r = asFolder
-        ? await uploadFolder(items, target, setUpProg)
-        : await uploadFiles(items, target, setUpProg)
-      setTimeout(() => setUpProg(null), 1800)
-      const skipped = r.skipped ? ` · ${r.skipped} empty or system file${r.skipped === 1 ? '' : 's'} skipped` : ''
-      toast(r.failed.length
-        ? `${r.ok} uploaded · ${r.failed.length} could not be added (${r.failed[0]})${skipped}`
-        : `${r.ok} file${r.ok === 1 ? '' : 's'} uploaded to ${hereName()}${skipped}`)
-    } finally {
-      uploading.current = false
-      load(true)
-    }
+    if (uploadsBusy()) toast('Queued. It starts when the upload before it finishes.')
+    startUpload(items, uploadTarget(), { asFolder, where: hereName(),
+      label: label || (items.length === 1 ? items[0].name : `${items.length.toLocaleString()} files`) })
   }
 
   /** One file opens the details form, as before; several go straight in, the
@@ -324,15 +317,14 @@ export default function Documents() {
    *  a time, with a count on screen; other browsers use the folder input. */
   async function chooseFolder() {
     if (!canPickFolder) { folderRef.current?.click(); return }
-    if (uploading.current) { toast('An upload is still running. Wait for it to finish.'); return }
     try {
-      const picked = await pickFolder((n) =>
-        setUpProg({ done: 0, total: n, failed: 0, name: 'Reading the folder…', reading: true }))
-      if (!picked) { setUpProg(null); return }
-      if (!picked.items.length) { setUpProg(null); toast(`"${picked.name}" has no files to upload`); return }
-      await runUpload(picked.items, true)
+      const picked = await pickFolder((n) => setReadingCount(n))
+      setReadingCount(null)
+      if (!picked) return
+      if (!picked.items.length) { toast(`"${picked.name}" has no files to upload`); return }
+      runUpload(picked.items, true, picked.name)
     } catch (e) {
-      setUpProg(null)
+      setReadingCount(null)
       // Chrome refuses some folders outright (the drive root, Windows, your
       // whole user folder) and says so in its own dialog; this is the rest.
       toast(`That folder could not be read: ${errorMessage(e)}`)
@@ -864,18 +856,13 @@ export default function Documents() {
           onClose={() => setDetails(null)} onOpen={() => setView(details)} onDownload={() => downloadDoc(details)} />
       )}
       {dragFiles && <DropOverlay where={hereName()} />}
-      {upProg && (
-        <div className="drv-up" role="status">
-          <div className="drv-up-h">
-            <strong>{upProg.reading ? `Reading folder… ${upProg.total.toLocaleString()} files`
-              : upProg.done < upProg.total ? `Uploading ${(upProg.done + 1).toLocaleString()} of ${upProg.total.toLocaleString()}`
-              : `${(upProg.total - upProg.failed - (upProg.skipped || 0)).toLocaleString()} uploaded`}</strong>
-            {upProg.failed > 0 && <span className="bad">{upProg.failed} failed</span>}
-          </div>
-          <div className="drv-up-bar"><i style={{ width: `${Math.round((upProg.done / Math.max(1, upProg.total)) * 100)}%` }} /></div>
-          {upProg.name && <small>{upProg.name}</small>}
-          {!!upProg.sent && <small>{fileSize(upProg.sent)} sent</small>}
-          {upProg.note && <small className="bad">{upProg.note}</small>}
+      {/* The upload itself is shown by UploadDock on every screen. This is only
+          the folder being read before it joins the queue; it sits above the
+          dock when another upload is already running. */}
+      {readingCount !== null && (
+        <div className="drv-up" role="status" style={live ? { bottom: 230 } : undefined}>
+          <div className="drv-up-h"><strong>Reading folder… {readingCount.toLocaleString()} files</strong></div>
+          {waiting > 0 && <small>{waiting} upload{waiting === 1 ? '' : 's'} waiting</small>}
         </div>
       )}
       {renamingDoc && (

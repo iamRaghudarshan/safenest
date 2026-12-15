@@ -1,7 +1,7 @@
 from datetime import date as _date, datetime as _datetime
 
 from sqlalchemy import (
-    DECIMAL, TIMESTAMP, Column, Date, DateTime, Float, ForeignKey, Integer, LargeBinary,
+    DECIMAL, TIMESTAMP, BigInteger, Column, Date, DateTime, Float, ForeignKey, Integer, LargeBinary,
     Float, Index, String, Text, UniqueConstraint, text,
 )
 from sqlalchemy.orm import deferred
@@ -394,7 +394,7 @@ class GalleryPhoto(Base):
     edit = Column(Text)
     is_archived = Column(Integer, default=0)
     is_trashed = Column(Integer, default=0)
-    size_bytes = Column(Integer, default=0)
+    size_bytes = Column(BigInteger, default=0)
     content_hash = Column(String(64), index=True)  # sha256 of normalised JPEG — exact-dup key
     # sha256 of the bytes exactly as the DEVICE holds them.
     #
@@ -528,7 +528,7 @@ class DocumentVersion(Base):
     orig_name = Column(String(255))
     mime = Column(String(90))
     ext = Column(String(10))
-    size_bytes = Column(Integer, default=0)
+    size_bytes = Column(BigInteger, default=0)
     content_hash = Column(String(64), index=True)
     note = Column(String(200))
     created_at = Column(FlexDateTime)
@@ -592,7 +592,7 @@ class Document(Base):
     orig_name = Column(String(255))     # original upload name
     mime = Column(String(90))
     ext = Column(String(10))            # pdf / jpg / png / …
-    size_bytes = Column(Integer, default=0)
+    size_bytes = Column(BigInteger, default=0)
     # Text read out of the file by app/ocr.py. NULL means "not looked at yet";
     # empty string means "looked at, found nothing" — the two must stay distinct
     # or every blank page is re-read on every pass, forever.

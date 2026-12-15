@@ -11,6 +11,7 @@ import { NavProvider } from './nav'
 import { ToastProvider } from './toast'
 import { AttentionProvider } from './attention'
 import { UploadProvider } from './upload'
+import { UploadDock } from './UploadDock'
 import { applyTheme, getTheme, applyAccent, getAccent, applyBars, getTopBar, getSideBar, applyMenu, getMenuLayout, getCollapsed } from './theme'
 import { initLetterboxCompensation } from './letterbox'
 import { loadBranding } from './branding'
@@ -101,6 +102,7 @@ handoff.finally(() => {
             <AttentionProvider>
               <UploadProvider>
                 <App />
+                <UploadDock />
               </UploadProvider>
             </AttentionProvider>
           </ToastProvider>

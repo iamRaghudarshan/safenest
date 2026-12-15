@@ -1831,6 +1831,40 @@ def _delete_files(d: Document, db: Session | None = None) -> None:
 TRASH_RETENTION_DAYS = 30
 
 
+# How long a half-sent file may sit untouched before it is thrown away. Long,
+# because a multi-terabyte upload can be paused for days and still resume; each
+# piece that arrives resets the clock.
+PARTIAL_IDLE_DAYS = 14
+
+
+def sweep_partials(db: Session, idle_days: int = PARTIAL_IDLE_DAYS) -> int:
+    """Delete half-sent Files uploads nobody has touched for `idle_days`.
+
+    Cancel asks the computer to drop the half-sent copy, but a browser closed
+    mid-file never asks, and on Windows a delete that arrives while the last
+    piece is still being written fails (an open file cannot be removed). Either
+    way the copy would sit in the partial folder for ever, unseen in Storage."""
+    import time
+    cutoff = time.time() - idle_days * 86400
+    done_cutoff = time.time() - 86400
+    n = 0
+    for (uid,) in db.query(User.id).all():
+        base = os.path.dirname(storage.media_dir(storage.DOCUMENTS, uid, storage.ORIGINAL))
+        d = os.path.join(base, "partial")
+        if not os.path.isdir(d):
+            continue
+        for name in os.listdir(d):
+            f = os.path.join(d, name)
+            try:
+                age = os.path.getmtime(f)
+                if (name.endswith(".part") and age < cutoff) or (name.endswith(".done") and age < done_cutoff):
+                    os.remove(f)
+                    n += 1
+            except OSError:
+                pass
+    return n
+
+
 def sweep_trash(db: Session, days: int = TRASH_RETENTION_DAYS) -> int:
     """Permanently delete documents binned longer than `days`, and their files.
 

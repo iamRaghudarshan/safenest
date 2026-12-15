@@ -423,6 +423,18 @@ def _migrate() -> None:
             ), {"t": table, "c": column}).scalar()
             if not exists:
                 conn.execute(text(ddl))
+        # Sizes were INT, which tops out at 2,147,483,647 bytes: a file over
+        # 2 GB uploaded completely and then failed to be recorded. BIGINT holds
+        # any size a disk can. Only columns still INT are changed, so this runs
+        # once per install.
+        for table, column in (("documents", "size_bytes"), ("document_versions", "size_bytes"),
+                              ("gallery_photos", "size_bytes")):
+            kind = conn.execute(text(
+                "SELECT DATA_TYPE FROM information_schema.columns "
+                "WHERE table_schema = DATABASE() AND table_name = :t AND column_name = :c"
+            ), {"t": table, "c": column}).scalar()
+            if kind and kind.lower() == "int":
+                conn.execute(text(f"ALTER TABLE {table} MODIFY COLUMN {column} BIGINT NULL DEFAULT 0"))
     # Lookup indexes: see _ensure_indexes (it used to be a loop here that put
     # every index on gallery_photos, whatever table it was meant for).
     _ensure_indexes()
