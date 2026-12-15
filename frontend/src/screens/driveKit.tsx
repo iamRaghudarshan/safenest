@@ -122,15 +122,22 @@ export function DiskPath({ url }: { url: string }) {
   }, [url])
   if (path == null) return <span style={{ color: 'var(--ink-3, #64748b)' }}>{msg || '…'}</span>
   return (
-    <span style={{ display: 'grid', gap: 4 }}>
-      <code style={{ fontSize: 11.5, wordBreak: 'break-all', userSelect: 'all' }}>{path}</code>
-      <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-        <button className="btn ghost sm" onClick={async () => setMsg(await copyText(path) ? 'Copied' : 'Select the path and copy it')}>Copy path</button>
-        {msg && <small>{msg}</small>}
+    <span style={{ display: 'grid', gap: 2 }}>
+      <code style={PATH_STYLE}>{path}</code>
+      <span>
+        <button type="button" style={COPY_STYLE} onClick={async () => setMsg(await copyText(path) ? 'Copied' : 'Select the path and copy it')}>Copy path</button>
+        {msg && <small style={{ marginLeft: 6 }}>{msg}</small>}
       </span>
     </span>
   )
 }
+
+const PATH_STYLE = { fontSize: 11, lineHeight: 1.35, wordBreak: 'break-all', userSelect: 'all' } as const
+// A text-sized link, not a button block: it sits under a path, inside a menu.
+const COPY_STYLE = {
+  border: 0, background: 'none', padding: 0, cursor: 'pointer', font: 'inherit',
+  fontSize: 12, fontWeight: 600, color: 'var(--poso-600, #2563eb)',
+} as const
 
 /** The two folders that hold every file and every photo, with Copy, and the
  *  honest caveat: on disk the names are codes, so copying the folder gives
@@ -145,21 +152,23 @@ export function WhereOnComputer() {
   if (err) return <div style={{ padding: 12, fontSize: 13 }}>{err}</div>
   if (!p) return <div style={{ padding: 12, fontSize: 13 }}>…</div>
   const row = (label: string, path: string) => (
-    <div style={{ display: 'grid', gap: 4 }}>
-      <strong style={{ fontSize: 12.5 }}>{label}</strong>
-      <code style={{ fontSize: 11.5, wordBreak: 'break-all', userSelect: 'all' }}>{path}</code>
-      <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-        <button className="btn ghost sm" onClick={async () => setCopied(await copyText(path) ? label : '')}>Copy path</button>
-        {copied === label && <small>Copied</small>}
-      </span>
+    <div style={{ display: 'grid', gap: 2 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+        <strong style={{ fontSize: 12 }}>{label}</strong>
+        <button type="button" style={COPY_STYLE} onClick={async () => setCopied(await copyText(path) ? label : '')}>
+          {copied === label ? 'Copied' : 'Copy path'}
+        </button>
+      </div>
+      <code style={PATH_STYLE}>{path}</code>
     </div>
   )
   return (
-    <div style={{ padding: 12, display: 'grid', gap: 12, maxWidth: 360 }}>
+    <div style={{ padding: '8px 12px 10px', display: 'grid', gap: 9, maxWidth: 340 }}>
+      <strong style={{ fontSize: 11, letterSpacing: '.05em', textTransform: 'uppercase', color: 'var(--ink-3, #64748b)' }}>On this computer</strong>
       {row('Files', p.files)}
       {row('Photos and videos', p.photos)}
-      <small style={{ color: 'var(--ink-3, #64748b)', lineHeight: 1.45 }}>
-        Open these on the computer SafeNest runs on. The files there have coded names and no folders; to get them with their real names and folders, use Download all.
+      <small style={{ fontSize: 11.5, color: 'var(--ink-3, #64748b)', lineHeight: 1.4 }}>
+        Names there are codes, with no folders. For real names, use Download all.
       </small>
     </div>
   )
