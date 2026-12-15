@@ -347,9 +347,12 @@ def photos(id: int, offset: int = 0, limit: int = 150,
     total = sel.count()
     rows = (sel.order_by(GalleryPhoto.taken_at.desc(), GalleryPhoto.id.desc())
             .offset(offset).limit(limit).all())
-    return {"person": {"id": person.id, "name": person.name},
-            "items": [_present(r) for r in rows],
-            "total": total, "offset": offset, "limit": limit}
+    out = {"person": {"id": person.id, "name": person.name},
+           "items": [_present(r) for r in rows],
+           "total": total, "offset": offset, "limit": limit}
+    if offset == 0:   # for "12 photos · 3 videos" in the header
+        out["videos"] = sel.filter(GalleryPhoto.kind == "video").count()
+    return out
 
 
 def _own(db: Session, uid: int, pid: int) -> Person:

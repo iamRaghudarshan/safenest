@@ -876,10 +876,14 @@ def index(offset: int = 0, limit: int = 150, fav: int = 0, q: str = "", album: i
     # How many of `total` are videos, so a header can say "1,822 photos · 212
     # videos" instead of calling every item a photo. First page only: it is
     # one more COUNT, and the header reads it once.
-    if offset == 0 and not near_centre:
-        out["videos"] = (total if k in ("video", "videos")
-                         else 0 if k in ("photo", "photos")
-                         else sel.filter(GalleryPhoto.kind == "video").count())
+    if offset == 0:
+        if near_centre:
+            # The place's real members are `keep`, not the box `sel` drew.
+            out["videos"] = sum(1 for p in keep if p.kind == "video")
+        else:
+            out["videos"] = (total if k in ("video", "videos")
+                             else 0 if k in ("photo", "photos")
+                             else sel.filter(GalleryPhoto.kind == "video").count())
     return out
 
 

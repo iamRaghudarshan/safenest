@@ -750,6 +750,7 @@ export function mediaCount(total: number, videos: number | null): string {
 function usePagedPhotos(path: string) {
   const [items, setItems] = useState<Photo[] | null>(null)
   const [total, setTotal] = useState(0)
+  const [videos, setVideos] = useState<number | null>(null)
   const [more, setMore] = useState(false)
   const offsetRef = useRef(0)
   const doneRef = useRef(false)
@@ -768,10 +769,11 @@ function usePagedPhotos(path: string) {
       // These paths carry a query string as often as not (`?album=3`), so the
       // separator is worked out rather than assumed.
       const sep = path.includes('?') ? '&' : '?'
-      const d = await api<{ items: Photo[]; total?: number }>(
+      const d = await api<{ items: Photo[]; total?: number; videos?: number }>(
         `${path}${sep}offset=${off}&limit=${COLLECTION_PAGE}`)
       if (gen !== genRef.current) return
       setTotal(typeof d.total === 'number' ? d.total : (off + d.items.length))
+      if (off === 0) setVideos(typeof d.videos === 'number' ? d.videos : null)
       setItems((prev) => (reset || !prev ? d.items : [...prev, ...d.items]))
       offsetRef.current = off + d.items.length
       doneRef.current = d.items.length < COLLECTION_PAGE
@@ -790,13 +792,16 @@ function usePagedPhotos(path: string) {
   useEffect(() => { reload() }, [reload])
 
   return {
-    items, total, more, reload,
+    items, total, videos, more, reload,
     done: doneRef.current,
     loadMore: () => load(false),
     // Removing one from the album should not cost a round trip, but the total
     // has to come down with it or the footer keeps promising a photo that is
     // no longer there.
     drop: (id: number) => {
+      if (items?.some((x) => x.id === id && x.kind === 'video')) {
+        setVideos((v) => (v == null ? v : Math.max(0, v - 1)))
+      }
       setItems((xs) => xs?.filter((x) => x.id !== id) ?? null)
       setTotal((t) => Math.max(0, t - 1))
       offsetRef.current = Math.max(0, offsetRef.current - 1)
@@ -2036,13 +2041,13 @@ function PlaceView({ place, onBack, onOpen, view, setView, toggleFav, trash, can
   view: Photo | null; setView: (p: Photo | null) => void
   toggleFav: (p: Photo) => void; trash: (p: Photo) => void; canEdit: boolean
 }) {
-  const { items, total, more, done, loadMore, reload } =
+  const { items, total, videos, more, done, loadMore, reload } =
     usePagedPhotos(`/api/gallery?near=${encodeURIComponent(place.near)}`)
 
   return (
     <div className="screen">
       <TopBar title={place.label} onBack={onBack}
-        sub={`${total.toLocaleString()} photo${total === 1 ? '' : 's'}`} />
+        sub={mediaCount(total, videos)} />
       {!items ? <Spinner />
         : items.length === 0
           ? <Empty icon="\U0001F4CD" title="Nothing here now"
@@ -2178,7 +2183,7 @@ function PersonView({ person, onBack, onOpen, view, setView, toggleFav, trash, c
   const [merging, setMerging] = useState(false)
   const [fixing, setFixing] = useState(false)
   const [isMe, setIsMe] = useState(!!person.is_me)
-  const { items, total, more, done, loadMore, reload } =
+  const { items, total, videos, more, done, loadMore, reload } =
     usePagedPhotos(`/api/people/${person.id}/photos`)
   const load = reload
 
@@ -2218,7 +2223,7 @@ function PersonView({ person, onBack, onOpen, view, setView, toggleFav, trash, c
       {/* The server's total, not items.length — that was the length of the page
           that happened to be fetched, so a person with more photos than one
           page had their count quietly understated on their own screen. */}
-      <TopBar title={name} sub={`${(total || person.count).toLocaleString()} photos${isMe ? ' \u00b7 you' : ''}`}
+      <TopBar title={name} sub={`${total ? mediaCount(total, videos) : mediaCount(person.count, null)}${isMe ? ' \u00b7 you' : ''}`}
         onBack={onBack}
         right={canEdit ? <button className="btn ghost sm" onClick={() => setRenaming(true)}>Rename</button> : undefined} />
 
@@ -2701,7 +2706,7 @@ function AlbumView({ album, onBack, canEdit }: {
 
   // Was a single `limit=300`. An album past 300 photos showed 300 of them and
   // said nothing, which is the same silent truncation the person view had.
-  const { items, total, more, done, loadMore, reload, drop, patch } =
+  const { items, total, videos, more, done, loadMore, reload, drop, patch } =
     usePagedPhotos(`/api/gallery?album=${album.id}`)
   const load = reload
 
@@ -2787,8 +2792,8 @@ function AlbumView({ album, onBack, canEdit }: {
     <div className="screen">
       <TopBar title={name}
         sub={isRule && album.rule_text
-          ? `${album.rule_text} · ${count} photo${count === 1 ? '' : 's'}`
-          : `${count} photo${count === 1 ? '' : 's'}`}
+          ? `${album.rule_text} · ${mediaCount(count, total ? videos : null)}`
+          : mediaCount(count, total ? videos : null)}
         onBack={onBack}
         right={canEdit ? (
           <div style={{ display: 'flex', gap: 8 }}>
