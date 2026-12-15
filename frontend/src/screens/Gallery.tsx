@@ -79,6 +79,13 @@ export default function Gallery() {
   const PAGE = 150
   const [photos, setPhotos] = useState<Photo[]>([])
   const [total, setTotal] = useState(0)
+  // How many of `total` are videos (sent with the first page), so the header
+  // reads "1,822 photos · 212 videos" rather than calling everything a photo.
+  const [videos, setVideos] = useState<number | null>(null)
+  const dropVideos = (gone: Set<number>) => {
+    const n = photos.filter((x) => gone.has(x.id) && x.kind === 'video').length
+    if (n) setVideos((v) => (v == null ? v : Math.max(0, v - n)))
+  }
   const [loading, setLoading] = useState(true)
   const [more, setMore] = useState(false)
   const [tab, setTab] = useState<Tab>('all')
@@ -176,9 +183,10 @@ export default function Gallery() {
       if (cat) p.set('label', cat)
       if (query) p.set('q', query)
       if (query && smart) p.set('smart', '1')
-      const d = await api<{ items: Photo[]; total: number }>(`/api/gallery?${p}`)
+      const d = await api<{ items: Photo[]; total: number; videos?: number }>(`/api/gallery?${p}`)
       if (gen !== genRef.current) return
       setTotal(d.total)
+      if (off === 0) setVideos(typeof d.videos === 'number' ? d.videos : null)
       setPhotos((prev) => (reset ? d.items : [...prev, ...d.items]))
       offsetRef.current = off + d.items.length
       doneRef.current = d.items.length < PAGE
@@ -269,6 +277,7 @@ export default function Gallery() {
 
   async function trash(p: Photo) {
     await api(`/api/gallery/${p.id}`, { method: 'DELETE' })
+    dropVideos(new Set([p.id]))
     setPhotos((ps) => ps.filter((x) => x.id !== p.id)); setTotal((t) => Math.max(0, t - 1))
     offsetRef.current = Math.max(0, offsetRef.current - 1)
     setView(null); toast('Moved to trash')
@@ -336,6 +345,7 @@ export default function Gallery() {
       await api('/api/gallery/archive/bulk', { method: 'POST', body: { ids, archived: on } })
     } catch (e) { toast(errorMessage(e)); return }
     const gone = new Set(ids)
+    dropVideos(gone)
     setPhotos((ps) => ps.filter((x) => !gone.has(x.id)))
     setTotal((t) => Math.max(0, t - ids.length))
     offsetRef.current = Math.max(0, offsetRef.current - ids.length)
@@ -355,6 +365,7 @@ export default function Gallery() {
     }
     if (action === 'trash') {
       const gone = new Set(ids)
+      dropVideos(gone)
       setPhotos((ps) => ps.filter((x) => !gone.has(x.id)))
       setTotal((t) => Math.max(0, t - ids.length))
       offsetRef.current = Math.max(0, offsetRef.current - ids.length)
@@ -441,7 +452,7 @@ export default function Gallery() {
     ? `${total.toLocaleString()} match${total === 1 ? '' : 'es'}`
     : isFav
       ? `${total} favourite${total === 1 ? '' : 's'}`
-      : `${total.toLocaleString()} photo${total === 1 ? '' : 's'}`
+      : mediaCount(total, videos)
   const searchable = tab === 'all' || tab === 'fav' || tab === 'archive'
 
   return (
@@ -726,6 +737,16 @@ export default function Gallery() {
  */
 const COLLECTION_PAGE = 150
 
+/** "1,822 photos · 212 videos"; just the total when the split is unknown. */
+export function mediaCount(total: number, videos: number | null): string {
+  const n = (v: number, one: string) => `${v.toLocaleString()} ${one}${v === 1 ? '' : 's'}`
+  if (videos == null) return n(total, 'photo')
+  const photos = Math.max(0, total - videos)
+  if (!videos) return n(photos, 'photo')
+  if (!photos) return n(videos, 'video')
+  return `${n(photos, 'photo')} · ${n(videos, 'video')}`
+}
+
 function usePagedPhotos(path: string) {
   const [items, setItems] = useState<Photo[] | null>(null)
   const [total, setTotal] = useState(0)
@@ -799,7 +820,7 @@ function InfiniteSentinel({ onHit, done, loading, shown, total }: {
     io.observe(el)
     return () => io.disconnect()
   }, [done, shown])
-  if (done) return <div className="grid-foot">All {total.toLocaleString()} photos loaded</div>
+  if (done) return <div className="grid-foot">All {total.toLocaleString()} loaded</div>
   return (
     <div ref={ref} className="grid-foot">
       <span className="spinner sm" style={{ margin: '14px auto' }} />

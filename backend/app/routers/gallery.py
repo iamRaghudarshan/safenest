@@ -871,8 +871,16 @@ def index(offset: int = 0, limit: int = 150, fav: int = 0, q: str = "", album: i
             for other in run:
                 if other.id != top.id:
                     by_id[other.id]["burst_of"] = top.id
-    return {"items": items, "total": total, "offset": offset,
-            "limit": limit, "mode": "smart" if smart else "text"}
+    out = {"items": items, "total": total, "offset": offset,
+           "limit": limit, "mode": "smart" if smart else "text"}
+    # How many of `total` are videos, so a header can say "1,822 photos · 212
+    # videos" instead of calling every item a photo. First page only: it is
+    # one more COUNT, and the header reads it once.
+    if offset == 0 and not near_centre:
+        out["videos"] = (total if k in ("video", "videos")
+                         else 0 if k in ("photo", "photos")
+                         else sel.filter(GalleryPhoto.kind == "video").count())
+    return out
 
 
 @router.get("/labels")
