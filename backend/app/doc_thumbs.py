@@ -74,18 +74,31 @@ def _font(size: int, bold: bool = False):
 
 
 def _fit(text: str, font, width: int) -> str:
-    """`text` cut with an ellipsis to fit `width` pixels."""
+    """`text` cut with an ellipsis to fit `width` pixels.
+
+    A halving search over a capped string. The first version dropped one
+    character at a time and measured again, which is quadratic: a single
+    64 KB "word" (a pasted link, base64, or a binary file named .txt) kept a
+    CPU core and Python's lock busy for minutes and slowed the whole server
+    to a crawl, uploads included. Nothing wider than a page needs measuring."""
+    text = text[:300]
     if font.getlength(text) <= width:
         return text
-    while text and font.getlength(text + "…") > width:
-        text = text[:-1]
-    return text + "…"
+    lo, hi = 0, len(text)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if font.getlength(text[:mid] + "…") <= width:
+            lo = mid
+        else:
+            hi = mid - 1
+    return text[:lo] + "…"
 
 
 def _wrap(text: str, font, width: int, max_lines: int) -> list[str]:
     out: list[str] = []
     line = ""
-    for word in text.split():
+    # A page shows a few hundred characters at most; never wrap more than that.
+    for word in text[:max_lines * 200].split():
         trial = f"{line} {word}".strip()
         if font.getlength(trial) <= width:
             line = trial
@@ -302,13 +315,27 @@ def _office_page(path: str, ext: str, title: str) -> Image.Image | None:
 def _plain_page(path: str, ext: str, title: str) -> Image.Image | None:
     with open(path, "rb") as fh:
         raw = fh.read(64 * 1024)
-    for enc in ("utf-8-sig", "utf-16", "latin-1"):
+    # UTF-16 only with its BOM: without one, any even run of bytes "decodes"
+    # as UTF-16 into printable CJK, so a binary file passed as text. Otherwise
+    # a NUL byte means binary.
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        encs = ("utf-16",)
+    elif b"\x00" in raw[:4096]:
+        return None
+    else:
+        encs = ("utf-8-sig", "latin-1")
+    for enc in encs:
         try:
             text = raw.decode(enc)
             break
         except UnicodeDecodeError:
             continue
     else:
+        return None
+    # Not really text (a binary file with a .txt name): keep the icon rather
+    # than draw a page of noise.
+    sample = text[:4096]
+    if "\x00" in sample or sum(c.isprintable() or c in "\r\n\t" for c in sample) < 0.9 * max(1, len(sample)):
         return None
     if ext == "csv":
         rows = list(csv.reader(io.StringIO(text)))[:20]
