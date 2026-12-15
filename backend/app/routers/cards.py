@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from .. import ist, money
 from ..database import get_db
 from ..helpers import audit, changes, snapshot, to_dict
-from ..models import CardPayment, CreditCard, Reminder, User
+from ..models import CardPayment, CreditCard, User
 from ..security import guard
 
 router = APIRouter(prefix="/api/cards", tags=["cards"])
@@ -22,28 +22,69 @@ def _due_on(day: int, y: int, m: int) -> date:
     return date(y, m, min(day, last))
 
 
+def _as_date(v) -> date | None:
+    if v is None or isinstance(v, date) and not isinstance(v, datetime):
+        return v
+    if isinstance(v, datetime):
+        return v.date()
+    try:
+        return date.fromisoformat(str(v)[:10])
+    except ValueError:
+        return None
+
+
+def cycle_for(card: CreditCard, db: Session, today: date) -> dict:
+    """money.card_cycle for a stored card, with its payments read in.
+
+    A card with no bill date (older ones saved only the due day) is worked out
+    as if the bill comes GRACE_DAYS before the due date, and says so
+    (``estimated``). Shared by the cards screen, Home's bills, the digest and
+    the alert pass, so all four agree on whether a bill is paid."""
+    due_day, bill_day = money.card_days(card.billing_day, card.due_date)
+    estimated = bill_day is None
+    if estimated:
+        bill_day = money.statement_day_for(due_day)
+    pays = [(p.period, _as_date(p.paid_date)) for p in
+            db.query(CardPayment).filter(CardPayment.card_id == card.id)
+            .order_by(CardPayment.id.desc()).limit(24)]
+    cy = money.card_cycle(bill_day, due_day, today, pays)
+    cy.update(bill_day=bill_day, due_day=due_day, estimated=estimated)
+    return cy
+
+
+def _iso(d: date) -> str:
+    return d.isoformat()
+
+
+def _cycle_json(cy: dict) -> dict:
+    t = cy["today"]
+    return {
+        "bill_day": cy["bill_day"], "due_day": cy["due_day"], "estimated": cy["estimated"],
+        "last_bill": _iso(cy["last_bill"]), "pay_by": _iso(cy["pay_by"]),
+        "cycle_period": cy["period"], "paid": cy["paid"], "days_left": cy["days_left"],
+        "next_bill": _iso(cy["next_bill"]), "next_due_date": _iso(cy["next_due"]),
+        "today_bill": _iso(t["bill"]), "today_due": _iso(t["due"]),
+        "to_bill": t["to_bill"], "to_pay": t["to_pay"], "free_days": t["free_days"],
+    }
+
+
 def _payment_status(card: CreditCard, db: Session, today: date) -> dict:
-    """Paid/unpaid for the CURRENT calendar month; the due shown is this month's
-    bill if unpaid, else next month's. Also returns the most-recent paid date."""
-    day, bill_day = money.card_days(card.billing_day, card.due_date)
-    period = today.strftime("%Y-%m")
-    pay = (db.query(CardPayment)
-           .filter(CardPayment.card_id == card.id, CardPayment.period == period).first())
+    """The card's cycle, plus the older field names phones before 1.98 read
+    (paid_this_month, next_due, days_until), now taken from the same cycle."""
+    cy = cycle_for(card, db, today)
     last = (db.query(CardPayment)
             .filter(CardPayment.card_id == card.id)
             .order_by(CardPayment.paid_date.desc()).first())
-
-    if pay:  # this month is paid → next actionable bill is next month
-        ny, nm = (today.year + 1, 1) if today.month == 12 else (today.year, today.month + 1)
-        due = _due_on(day, ny, nm)
-    else:
-        due = _due_on(day, today.year, today.month)
-
+    pay = None
+    if cy["paid"]:
+        pay = next((p for p in db.query(CardPayment).filter(CardPayment.card_id == card.id)
+                    if (_as_date(p.paid_date) or date.min) >= cy["last_bill"]
+                    or (p.paid_date is None and p.period == cy["period"])), None)
+    due = cy["next_due"]
     return {
-        "due_day": day,
-        "bill_day": bill_day,
-        "period": period,
-        "paid_this_month": bool(pay),
+        **_cycle_json(cy),
+        "period": cy["period"],
+        "paid_this_month": cy["paid"],
         "paid_date": pay.paid_date.strftime("%d-%m-%Y") if pay and pay.paid_date else None,
         "last_paid": last.paid_date.strftime("%d-%m-%Y") if last and last.paid_date else None,
         "next_due": due.isoformat(),
@@ -88,10 +129,19 @@ def overview(user: User = Depends(guard("cards", "view")), db: Session = Depends
         cards.append({"id": c.id, "bank": c.bank, "last4": c.last4,
                       "limit": float(c.credit_limit) if c.credit_limit else None,
                       "amount": float(c.statement_amount) if c.statement_amount else None,
-                      "bill_day": st["bill_day"], "due_day": st["due_day"],
+                      "bill_day": None if st["estimated"] else st["bill_day"], "due_day": st["due_day"],
+                      "cycle_bill_day": st["bill_day"],
                       "paid": st["paid_this_month"], "days_until": st["days_until"],
                       "next_due": date.fromisoformat(st["next_due"])})
-    return money.card_overview(cards, today)
+    out = money.card_overview(cards, today)
+    # The Cards screen's "Use today": the card with the most free days for a
+    # purchase today, and from which date another card gives more.
+    b = money.best_today([{"id": c["id"], "bill_day": c["cycle_bill_day"], "due_day": c["due_day"]}
+                          for c in cards], today)
+    if b:
+        b["until"] = b["until"].isoformat() if b["until"] else None
+    out["use_today"] = b
+    return out
 
 
 @router.get("")
@@ -114,11 +164,12 @@ def create(body: dict = Body(...), user: User = Depends(guard("cards", "create")
         if body.get(f) not in ("", None):
             setattr(c, f, body[f])
     db.add(c); db.commit(); db.refresh(c)
-    if c.due_date:  # auto monthly reminder
-        title = f"{c.bank or 'Card'} bill" + (f" ••{c.last4}" if c.last4 else "")
-        db.add(Reminder(user_id=user.id, title=title, module_ref="cards", due_date=c.due_date,
-                        recurrence="monthly", notify_push=1, created_at=now, updated_at=now))
-        db.commit()
+    # No Reminder row any more. That was one monthly reminder fixed to the due
+    # date it was created with, so editing the card's dates left it ringing on
+    # the old day and marking the bill paid did not stop it. The scheduler's
+    # card pass (scheduler.run_card_alerts) works the alerts out from the card
+    # itself every day instead: bill date, 3 and 1 days before due, due day,
+    # and daily when late, until it is marked paid.
     audit(db, user.id, "create", "card", c.id, {"label": f"{c.bank} ••{c.last4}"})
     return {"item": to_dict(c)}
 
@@ -172,7 +223,9 @@ def mark_paid(id: int, body: dict = Body(default={}), user: User = Depends(guard
     """Mark a month's bill paid. Defaults to the current month, paid today."""
     c = _owned_card(id, user, db)
     today = ist.today()
-    period = body.get("period") or today.strftime("%Y-%m")
+    # Filed under the BILL's month, not today's: a bill made on 12 Dec and
+    # paid on 1 Jan belongs to December's cycle.
+    period = body.get("period") or cycle_for(c, db, today)["period"]
     paid_date = body.get("paid_date") or today.isoformat()
     row = db.query(CardPayment).filter(CardPayment.card_id == id, CardPayment.period == period).first()
     if row:
@@ -191,9 +244,19 @@ def mark_paid(id: int, body: dict = Body(default={}), user: User = Depends(guard
 @router.post("/{id}/unpay")
 def mark_unpaid(id: int, body: dict = Body(default={}), user: User = Depends(guard("cards", "edit")), db: Session = Depends(get_db)):
     """Undo a payment for a month (defaults to current month)."""
-    _owned_card(id, user, db)
-    period = body.get("period") or ist.today().strftime("%Y-%m")
-    db.query(CardPayment).filter(CardPayment.card_id == id, CardPayment.period == period).delete()
+    c = _owned_card(id, user, db)
+    if body.get("period"):
+        period = body["period"]
+        db.query(CardPayment).filter(CardPayment.card_id == id, CardPayment.period == period).delete()
+    else:
+        # The current bill: whatever row made it count as paid, including one
+        # filed under the month it was paid in by an older version.
+        cy = cycle_for(c, db, ist.today())
+        period = cy["period"]
+        for p in db.query(CardPayment).filter(CardPayment.card_id == id).all():
+            pd = _as_date(p.paid_date)
+            if p.period == period or (pd is not None and pd >= cy["last_bill"]):
+                db.delete(p)
     db.commit()
     return {"id": id, "period": period, "paid": False}
 

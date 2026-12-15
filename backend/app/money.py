@@ -114,6 +114,112 @@ def free_days(billing_day: int, due_day: int, on: date) -> dict:
             "days": (due - on).days, "best_day": best.isoformat()}
 
 
+def _due_after(bill: date, due_day: int) -> date:
+    """The pay-by date of the bill made on ``bill``: this month when the due
+    day comes after it, otherwise next month. Both clamp to the month's last
+    day, so a due day of 31 is 30 April and 28 or 29 February."""
+    due = _on_day(bill.year, bill.month, due_day)
+    return due if due > bill else _add_month(due, due_day)
+
+
+def _prev_month(d: date, day: int) -> date:
+    y, m = (d.year - 1, 12) if d.month == 1 else (d.year, d.month - 1)
+    return _on_day(y, m, day)
+
+
+def card_cycle(bill_day: int, due_day: int, today: date,
+               payments: list[tuple[str | None, date | None]] = ()) -> dict:
+    """Where one card stands on ``today``, on the real calendar.
+
+    - ``last_bill``: the newest statement on or before today, and ``pay_by``
+      its due date. ``paid`` is whether that bill has been marked paid: a
+      payment dated on or after the bill date, or (for a row with no date)
+      one filed under the bill's month. Older rows were filed under the month
+      they were PAID in, which for a bill due next month is the wrong month,
+      so the date wins.
+    - ``next_bill``: the first statement after today; ``next_due`` is what is
+      due next — this bill's pay-by while unpaid, the next bill's once paid.
+    - ``today``: a purchase made today lands on ``bill`` (today itself counts
+      when today is the bill date) and is due ``due``. ``to_bill`` + ``to_pay``
+      = ``free_days``, each counted in real days, so a February or 30-day
+      month really does give fewer.
+    """
+    bill_day, due_day = int(bill_day), int(due_day)
+    last = _on_day(today.year, today.month, bill_day)
+    if last > today:
+        last = _prev_month(today, bill_day)
+    pay_by = _due_after(last, due_day)
+    period = f"{last.year:04d}-{last.month:02d}"
+    paid = any((pd is not None and pd >= last) or (pd is None and per == period)
+               for per, pd in payments)
+    nxt = _on_day(today.year, today.month, bill_day)
+    if nxt <= today:
+        nxt = _add_month(nxt, bill_day)
+    t_bill = _on_day(today.year, today.month, bill_day)
+    if t_bill < today:
+        t_bill = _add_month(t_bill, bill_day)
+    t_due = _due_after(t_bill, due_day)
+    return {
+        "last_bill": last, "pay_by": pay_by, "period": period, "paid": paid,
+        "days_left": (pay_by - today).days,
+        "next_bill": nxt, "next_due": _due_after(nxt, due_day) if paid else pay_by,
+        "today": {"bill": t_bill, "due": t_due, "to_bill": (t_bill - today).days,
+                  "to_pay": (t_due - t_bill).days, "free_days": (t_due - today).days},
+    }
+
+
+def best_today(cards: list[dict], today: date, horizon: int = 40) -> dict | None:
+    """The card to spend on today, and from when another card is better.
+
+    ``cards``: dicts with id, bank, bill_day, due_day. Returns the winner's id
+    and its free days, plus ``until``/``then_id``/``then_days`` when a different
+    card takes over within ``horizon`` days. Ties keep the earlier card.
+    """
+    def top(day):
+        best = None
+        for c in cards:
+            f = card_cycle(c["bill_day"], c["due_day"], day)["today"]["free_days"]
+            if best is None or f > best[1]:
+                best = (c["id"], f)
+        return best
+    if not cards:
+        return None
+    win = top(today)
+    out = {"id": win[0], "free_days": win[1], "until": None, "then_id": None, "then_days": None}
+    for i in range(1, horizon + 1):
+        day = today + timedelta(days=i)
+        t = top(day)
+        if t[0] != win[0]:
+            out.update(until=day, then_id=t[0], then_days=t[1])
+            break
+    return out
+
+
+def card_alert_slots(cycle: dict, today: date) -> list[tuple[str, int, str]]:
+    """The card alerts due today as (slot, hour, message).
+
+    The bill date itself; then, while the bill is unpaid, 3 days and 1 day
+    before the due date, the due date at 9 and again at 7 pm, and every
+    morning once it is late. Marking it paid ends them for that bill.
+    """
+    out = []
+    if cycle["last_bill"] == today:
+        out.append(("bill", 9, f"Bill generated today. Pay by {_fmt(cycle['pay_by'])}."))
+    if cycle["paid"]:
+        return out
+    left = cycle["days_left"]
+    if left == 3:
+        out.append(("d3", 9, f"Bill due in 3 days, on {_fmt(cycle['pay_by'])}."))
+    elif left == 1:
+        out.append(("d1", 9, "Bill due tomorrow."))
+    elif left == 0:
+        out.append(("d0", 9, "Bill due today."))
+        out.append(("d0pm", 19, "Bill due today and not marked paid yet."))
+    elif left < 0:
+        out.append(("late", 9, f"Bill is {-left} day{'s' if left != -1 else ''} late. Pay it today."))
+    return out
+
+
 #: Days from statement to payment due on a typical Indian card (18–22 is usual).
 GRACE_DAYS = 20
 

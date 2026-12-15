@@ -222,6 +222,10 @@ export interface Card {
   billing_day: number; due_date: string | null; statement_amount?: number | null
   due_day: number; bill_day?: number | null; next_due: string; next_due_fmt: string; days_until: number
   period?: string; paid_this_month?: boolean; paid_date?: string | null; last_paid?: string | null
+  // The bill cycle, from the server's calendar-aware money.card_cycle.
+  estimated?: boolean; last_bill?: string; pay_by?: string; paid?: boolean; days_left?: number
+  next_bill?: string; next_due_date?: string; today_bill?: string; today_due?: string
+  to_bill?: number; to_pay?: number; free_days?: number
 }
 
 export interface CardPayment {

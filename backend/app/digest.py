@@ -62,13 +62,13 @@ def build(db: Session, user_id: int, pref: NotificationPref | None = None) -> di
     count = 0
 
     if want_bills:
-        paid_cards = {r.card_id for r in db.query(CardPayment.card_id)
-                      .filter(CardPayment.user_id == user_id, CardPayment.period == ym)}
+        from .routers.cards import cycle_for  # the screen's own reading of the bill
         for c in db.query(CreditCard).filter(CreditCard.user_id == user_id):
-            if c.id in paid_cards:
+            cy = cycle_for(c, db, today)
+            # Only a bill that exists: its statement is made and it is unpaid.
+            if cy["paid"]:
                 continue
-            day = money.card_days(c.billing_day, c.due_date)[0]
-            days = (_due_on(day, today.year, today.month) - today).days
+            days = cy["days_left"]
             label = f"{c.bank or 'Card'} bill"
             if c.statement_amount:
                 label += f" {_money(c.statement_amount)}"
@@ -91,6 +91,11 @@ def build(db: Session, user_id: int, pref: NotificationPref | None = None) -> di
     if want_reminders:
         for r in db.query(Reminder).filter(Reminder.user_id == user_id, Reminder.is_done == 0,
                                            Reminder.due_date.isnot(None)):
+            # Card bills come from the cards themselves above. Older cards also
+            # got an auto "… bill" reminder fixed to one date; listing it too
+            # named every bill twice, once on a stale day.
+            if r.module_ref == "cards" and want_bills:
+                continue
             days = (r.due_date - today).days
             if days > SOON_DAYS:
                 continue

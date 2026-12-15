@@ -76,16 +76,15 @@ def briefing(user: User = Depends(get_current_user), db: Session = Depends(get_d
     }
 
     # ---- bills due now (unpaid this month): cards + loan EMIs, one-tap payable ----
-    paid_card_ids = {r.card_id for r in db.query(CardPayment.card_id)
-                     .filter(CardPayment.user_id == uid, CardPayment.period == ym)}
     paid_loan_ids = {r.loan_id for r in db.query(LoanPayment.loan_id)
                      .filter(LoanPayment.user_id == uid, LoanPayment.period == ym)}
     bills = []
+    from .cards import cycle_for  # same paid/unpaid reading as the Cards screen
     for c in db.query(CreditCard).filter(CreditCard.user_id == uid):
-        if c.id in paid_card_ids:
+        cy = cycle_for(c, db, today)
+        if cy["paid"]:
             continue
-        day = money.card_days(c.billing_day, c.due_date)[0]
-        due = _due_on(day, today.year, today.month)
+        due = cy["pay_by"]
         bills.append({"type": "card", "id": c.id, "name": f"{c.bank or 'Card'} bill",
                       "sub": (c.last4 or ""), "amount": float(c.statement_amount) if c.statement_amount else None,
                       "due_fmt": due.strftime("%d-%m-%Y"), "days": (due - today).days})

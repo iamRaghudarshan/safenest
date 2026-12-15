@@ -182,6 +182,46 @@ def run_reminders(now: datetime | None = None) -> dict:
     return summary
 
 
+def run_card_alerts(now: datetime | None = None) -> dict:
+    """Credit-card bill alerts, worked out from each card every day.
+
+    money.card_alert_slots says what is due today (bill date, 3 and 1 days
+    before due, due day at 9 and 7 pm, daily when late, nothing once paid).
+    Each alert is sent once: the bell row it writes (kind ``card:<id>:<slot>``)
+    is what marks it sent, so no new column and a restart never repeats one.
+    Like reminders, an hour missed while the PC slept rings once, late, the
+    same day.
+    """
+    from .models import CreditCard, Notification
+    from .routers.cards import cycle_for
+    from . import money
+    now = now or ist.now()
+    today = now.date()
+    start = datetime(today.year, today.month, today.day)
+    summary = {"sent": 0}
+    db = SessionLocal()
+    try:
+        for c in db.query(CreditCard).all():
+            cy = cycle_for(c, db, today)
+            for slot, hour, text in money.card_alert_slots(cy, today):
+                if now.hour < hour:
+                    continue
+                kind = f"card:{c.id}:{slot}"[:30]
+                if db.query(Notification).filter(
+                        Notification.user_id == c.user_id, Notification.kind == kind,
+                        Notification.created_at >= start).first():
+                    continue
+                user = db.query(User).get(c.user_id)
+                if not user or user.status != "active":
+                    continue
+                name = (c.bank or "Card") + (f" ••{c.last4}" if c.last4 else "")
+                push.notify(db, c.user_id, name, text, "/cards", kind=kind, tag=f"card-{c.id}")
+                summary["sent"] += 1
+    finally:
+        db.close()
+    return summary
+
+
 #: Date of the last completed sweep, so the tick below costs one comparison
 #: for the other 1439 minutes of the day.
 _swept_on: date | None = None
@@ -236,6 +276,10 @@ def _loop() -> None:
             run_reminders()
         except Exception as e:
             print(f"[reminders] pass failed: {e}")
+        try:
+            run_card_alerts()
+        except Exception as e:
+            print(f"[card-alerts] pass failed: {e}")
         # A daily backup to the internal disk. maybe_backup() is a cheap stat on
         # every tick and a real copy only once the newest snapshot is ~a day old,
         # so this costs nothing 1439 minutes out of 1440.
