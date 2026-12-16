@@ -1,8 +1,14 @@
 # SafeNest security tracker
 
-## Result (phase 6 retest, 16 Dec 2026)
+## Result (phase 7, 16 Dec 2026)
 
-**48 items: 43 PASS, 3 BLOCKED (owner action), 2 N/A (accepted, with reasons). 0 FAIL.**
+**53 items: 48 PASS, 3 BLOCKED (owner action), 2 N/A (accepted, with reasons). 0 FAIL.**
+
+Phase 7 added 5 hardening items (below), found and fixed 3 more defects on the
+way (H-04b, H-05b, H-05c), and ran the first dynamic probe. Backend suite 390
+passed.
+
+### Phase 6 retest (before phase 7)
 
 Retest evidence: backend suite 378 passed; phone suite 1444 passed (8 skipped);
 `flutter analyze` and `tsc` clean; pip-audit, npm audit: 0 vulnerabilities;
@@ -12,9 +18,11 @@ Not proven yet, and not claimed:
 - The live server runs the old code until it is restarted; the phone fixes
   (delete account, location disclosure, iOS privacy manifest) reach phones
   only in the next build. Nothing was tested on a device (owner: no emulator).
-- No dynamic scan (ZAP, MobSF) could be run here. This is a code-level audit
-  with unit tests, not a penetration test, and it does not make the app
-  "100% secure" or guarantee store approval.
+- ZAP and MobSF could not be run here (downloading scanner binaries is
+  refused on this PC). Phase 7's in-process probe covers the API side; the
+  APK has had static review only. This is our own audit with tests, not an
+  outside penetration test, and it does not make the app "100% secure" or
+  guarantee store approval.
 
 Open, owner-side: S-01 (restrict Firebase keys in Google Cloud), M-01b (Play
 Console location declarations), M-03 (Play build without self-update, or
@@ -108,16 +116,32 @@ Tests: 377 passed.
 | M-09 | iOS permission explanations | `Info.plist` | — | App Store 5.1.1 | — | Photos, add photos, camera, microphone, speech, Face ID, local network, location (in use + always) all present and specific | PASS |
 | M-10 | Web session token is in localStorage (readable by any script that runs on the page) | web | Info | CWE-922 | Accepted: CSP `script-src 'self'` blocks injected scripts; no third-party scripts | — | N/A (accepted) |
 
+## Phase 7 — hardening for growth (16 Dec 2026)
+
+| ID | Item | Component | Severity | Standard | Fix | Evidence | Status |
+|---|---|---|---|---|---|---|---|
+| H-01 | Rate limits, unknown-email lockouts, 2FA challenge tries, handoff codes and emailed codes lived in process memory: a restart reset every lockout, a second worker doubled every limit | backend | Medium | A07 / CWE-307 | `security_state` table + `app/shared_state.py`: atomic row-locked updates, per-key expiry, swept every 5 min; in-memory fallback keeps limits on if the DB is unreachable | `test_limits_survive_a_restart`, `test_unknown_email_lock_survives_a_restart`, `test_expired_state_is_swept`; all 2FA and email-code tests pass on the new store (commit 98a1ff2) | PASS |
+| H-02 | No dependency or secret check in CI | both repos | Medium | A06 / A08 | `.github/workflows/security.yml` in each: pip-audit, npm audit (high+), OSV over pubspec.lock, gitleaks over full history; on every push, PR and weekly. Reviewed exceptions in `.gitleaks.toml` | Same checks run locally today: pip-audit on requirements AND the live venv 0; npm audit 0; OSV 174 packages 0 (detection proven with http 0.13.2 → GHSA-4rgh-jx4f-qfcq); history scan: only S-01. Workflows committed (90ae664, c8f0514), not yet pushed, so not yet run on GitHub | PASS (first GitHub run on next push) |
+| H-03 | No dynamic test | backend | — | WSTG-ATHZ, WSTG-INPV | `backend/tools/probe_api.py`: drives the real app in-process on a throwaway DB, no port/tunnel/startup jobs, outbound network and subprocesses refused. 366 method+path pairs: no token; as member B against member A's rows in 37 tables (read, write, delete); headers, CORS, 11 traversal paths, TRACE, malformed and 5000-deep JSON, tampered and alg=none tokens | 0 cross-account reads, 0 writes, 0 server errors, 0 surface findings. Control: member A sees own marker on 34 routes, so "0" is real. 16 unauthenticated 2xx and the member 2xx list reviewed: all public or self-scoped by design | PASS |
+| H-04 | No way to rotate JWT_SECRET or MEDIA_SECRET without signing everyone out / breaking every photo link | backend | Low | A02 / CWE-321 | `JWT_SECRET_LEGACY`, `MEDIA_SECRET_LEGACY` (verify-only, same strength rules); runbook `docs/KEY_ROTATION.md` | `tests/test_key_rotation.py` (e8a82e0) | PASS |
+| H-04b | Vault-key rotation re-encrypted only vault rows; deleting `VAULT_KEY_LEGACY_HEX` afterwards (as the startup log advised) would have made every TOTP secret and the mail password unreadable — every 2FA user locked out | backend `crypto.py` | High (on rotation) | CWE-320 | Rotation now moves `users.totp_secret_enc` and `mail_settings.password_enc` too | `test_vault_rotation_moves_2fa_secrets_and_mail_password` | PASS |
+| H-05 | Do backups hold readable secrets? | backend `backup.py` | — | CWE-312, CWE-530 | Test snapshots a real DB holding one of every secret kind and searches the file's bytes | `tests/test_snapshot_contents.py` (b340a4f) | PASS |
+| H-05b | Cloudflare tunnel tokens (`hosting`, `licenses`) stored in plain text, so in every daily snapshot: whoever had one could run the tunnel and answer on the customer's address | backend | Medium | CWE-312 | `EncryptedText` column type (AES-GCM, vault key, `enc1:` prefix); existing plain rows encrypted at next start | `test_a_backup_holds_no_secret_in_readable_form`, `test_tokens_saved_before_the_change_are_encrypted_at_startup` | PASS |
+| H-05c | Personal export ("own copy") gave the copy a new vault key but carried the owner's TOTP secret under the old one: a 2FA member was locked out of their own copy | backend `userexport.py` | Medium | — | TOTP secret re-encrypted under the copy's key | `test_a_personal_copy_keeps_its_owners_2fa_readable` | PASS |
+
 ## Residual risks
 
 | ID | Risk | Why accepted for now | Closes when |
 |---|---|---|---|
 | R-01 | Copies installed before this release bind a licence with the id only | Refusing them would stop paying customers activating | Every customer copy is on a build that sends the licence; then make `licence` required in `bind` |
+| R-02 | A customer copy's `data/hosting.json` (written by the bundler) keeps the tunnel token in plain text | Same folder trust as `backend/.env`, which holds every key; setup reads it before the database exists | Setup moves the token into the encrypted column and deletes the file |
+| R-03 | `LEGACY_TOKEN_CUTOFF` (6 Jan 2027) still accepts sessions minted before `iat` existed | Signing those users out at once was the alternative | The date passes; then remove the branch |
 
 ## Found during discovery, to be worked in later phases
 
 | ID | Finding | Severity | Phase |
 |---|---|---|---|
 
-Tools not available on this PC: Semgrep, Trivy, OWASP ZAP, MobSF. Device
+Tools not available on this PC: Semgrep, Trivy, OWASP ZAP, MobSF, and (phase 7)
+gitleaks/osv-scanner binaries — downloading them is refused here; CI runs them. Device
 testing is BLOCKED (owner: no emulator); iOS builds only in CI.
