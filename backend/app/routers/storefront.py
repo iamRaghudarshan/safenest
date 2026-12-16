@@ -293,6 +293,30 @@ def storefront_page(db: Session = Depends(get_db)):
     raise HTTPException(404, "The storefront page is not available.")
 
 
+# The two public pages both app stores ask for by URL: the privacy policy, and
+# (Google Play) how to delete an account. Plain files beside the storefront,
+# read per request like it, so an edit needs no restart.
+_LEGAL = {"privacy": _PAGE.parent / "privacy.html",
+          "delete-account": _PAGE.parent / "delete-account.html"}
+
+
+@pages.get("/privacy", include_in_schema=False)
+def privacy_page():
+    return _legal("privacy")
+
+
+@pages.get("/delete-account", include_in_schema=False)
+def delete_account_page():
+    return _legal("delete-account")
+
+
+def _legal(name: str):
+    path = _LEGAL[name]
+    if path.is_file():
+        return HTMLResponse(path.read_text(encoding="utf-8"))
+    raise HTTPException(404, "This page is not available.")
+
+
 # Served as a separate file, not inline in the page, because the app's CSP is
 # script-src 'self' — inline <script> is blocked, a same-origin file is allowed.
 _SCRIPT = _PAGE.parent / "storefront.js"

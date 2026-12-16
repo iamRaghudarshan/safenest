@@ -61,6 +61,14 @@ Tests: backend suite 372 passed. Live server keeps running the old code until th
 
 Tests: 377 passed.
 
+## Phase 4 — account deletion and privacy pages (16 Dec 2026)
+
+| ID | Finding | Component | Severity | Standard | Fix | Evidence | Status |
+|---|---|---|---|---|---|---|---|
+| A-02 | No self-service account deletion | API, web, phone | Store blocker | Play account-deletion policy; App Store 5.1.1(v); GDPR Art. 17 | `GET/POST /api/auth/delete-account`: password + typed DELETE, rate-limited, reuses `accounts.purge` (every owned row, every file, the audit rows naming their records); owner and last admin refused with a reason shown before any password is asked; the deletion is logged with no name or email. Web: Profile › Account & security › Delete account. Phone: same place | `test_member_can_delete_own_account_and_data` (data gone, session dead), `test_owner_cannot_delete_the_copy_out_from_under_everyone`; `tsc` clean; `flutter analyze` clean | PASS (code). Live after restart; phone after a build |
+| A-10 | No public privacy policy URL | website | Store blocker | Play User Data policy; App Store 5.1.1(i) | `backend/storefront/privacy.html` at `/privacy`, written from the code: what stays on the user's computer, phone permissions and why, everything that leaves the computer (licence check-in fields from `licensing.about_this_copy`, FCM, OpenStreetMap tiles fetched by the server, own mail server, Cloudflare), site forms, retention, deletion | `test_store_required_pages_are_served` | PASS (owner to review the wording; it is a legal text) |
+| A-11 | No public account-deletion URL | website | Store blocker (Play) | Play account-deletion policy | `backend/storefront/delete-account.html` at `/delete-account`: steps for phone and web, what is deleted, the owner exception, publisher-held data | Same test | PASS (owner to confirm the "within 30 days" commitment) |
+
 ## Residual risks
 
 | ID | Risk | Why accepted for now | Closes when |
@@ -71,7 +79,6 @@ Tests: 377 passed.
 
 | ID | Finding | Severity | Phase |
 |---|---|---|---|
-| A-02 | No self-service account deletion | Store blocker | 4 |
 | M-01 | Android: REQUEST_INSTALL_PACKAGES, ACCESS_BACKGROUND_LOCATION, FOREGROUND_SERVICE_LOCATION need Play declarations or removal | Store blocker | 5 |
 | M-02 | iOS: no `PrivacyInfo.xcprivacy` | Store blocker | 5 |
 | M-03 | In-app APK self-update is against Play policy | Store blocker (Play build) | 5, owner decision |

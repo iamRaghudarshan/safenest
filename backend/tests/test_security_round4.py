@@ -70,3 +70,67 @@ def test_password_guess_limited_per_account_across_addresses(db):
         codes.append(r.status_code)
     assert codes[:10] == [403] * 10
     assert codes[10:] == [429, 429]
+
+
+# --------------------------------------------------- deleting your account ---
+
+def _person(db, email, role="user"):
+    now = ist.now()
+    u = User(name=email, email=email, password_hash=hash_password(PW), role=role,
+             status="active", token_version=0, failed_logins=0, created_at=now, updated_at=now)
+    db.add(u)
+    db.commit()
+    return u
+
+
+def _authed(u):
+    app = FastAPI()
+    app.include_router(auth_router.router)
+    return TestClient(app), {"Authorization": f"Bearer {create_token(u)}"}
+
+
+def test_member_can_delete_own_account_and_data(db):
+    from app.models import Note
+    ratelimit._buckets.clear()
+    _person(db, "owner@example.com", role="admin")
+    member = _person(db, "member@example.com")
+    mid = member.id
+    db.add(Note(user_id=mid, title="private", created_at=ist.now(), updated_at=ist.now()))
+    db.commit()
+    c, h = _authed(member)
+    info = c.get("/api/auth/delete-account", headers=h).json()
+    assert info["allowed"] is True and info["summary"]["counts"].get("notes") == 1
+    # Needs the word AND the password.
+    assert c.post("/api/auth/delete-account", json={"password": PW}, headers=h).status_code == 422
+    assert c.post("/api/auth/delete-account", json={"password": "nope", "confirm": "DELETE"},
+                  headers=h).status_code == 403
+    r = c.post("/api/auth/delete-account", json={"password": PW, "confirm": "delete"}, headers=h)
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    assert db.query(User).get(mid) is None
+    assert db.query(Note).filter(Note.user_id == mid).count() == 0
+    # The old session is dead with the account.
+    assert c.get("/api/auth/me", headers=h).status_code == 401
+
+
+def test_owner_cannot_delete_the_copy_out_from_under_everyone(db):
+    ratelimit._buckets.clear()
+    owner = _person(db, "owner@example.com", role="admin")
+    _person(db, "member@example.com")
+    c, h = _authed(owner)
+    info = c.get("/api/auth/delete-account", headers=h).json()
+    assert info["allowed"] is False and info["reason"]
+    r = c.post("/api/auth/delete-account", json={"password": PW, "confirm": "DELETE"}, headers=h)
+    assert r.status_code == 409
+    db.expire_all()
+    assert db.query(User).get(owner.id) is not None
+
+
+def test_store_required_pages_are_served():
+    from app.routers import storefront
+    app = FastAPI()
+    app.include_router(storefront.pages)
+    c = TestClient(app)
+    for path, words in (("/privacy", "Privacy Policy"), ("/delete-account", "Delete your SafeNest account")):
+        r = c.get(path)
+        assert r.status_code == 200 and words in r.text

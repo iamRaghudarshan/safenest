@@ -26,6 +26,7 @@ export default function Profile() {
   const { go } = useNav()
   const [theme, setTheme] = useState<Theme>(getTheme())
   const [pwOpen, setPwOpen] = useState(false)
+  const [delOpen, setDelOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   // The background choice lives in localStorage, so nothing in React state
   // changes when it is set. This forces the row to redraw.
@@ -108,6 +109,8 @@ export default function Profile() {
             <HouseholdRow />
             <SettingsRow icon="📋" tint="var(--c-insurance)" label="Activity log"
               sub="Everything added, edited or deleted" onClick={() => go('activity')} />
+            <SettingsRow icon="🗑️" tint="#dc2626" label="Delete account"
+              sub="Remove your sign-in and everything you stored" onClick={() => setDelOpen(true)} />
           </SettingsGroup>
         )}
 
@@ -239,6 +242,7 @@ export default function Profile() {
       </div>
 
       {pwOpen && <ChangePassword onClose={() => setPwOpen(false)} />}
+      {delOpen && <DeleteAccount onClose={() => setDelOpen(false)} />}
       {editOpen && <EditProfile onClose={() => setEditOpen(false)} />}
       {exportScope && <ExportBundle scope={exportScope} onClose={() => setExportScope(null)} />}
       {brandOpen && <BrandingSheet onClose={() => setBrandOpen(false)} />}
@@ -1173,6 +1177,77 @@ function ChangePassword({ onClose }: { onClose: () => void }) {
       {mismatch && <p className="pill danger" style={{ width: '100%', justifyContent: 'center', padding: 9, marginBottom: 10 }}>Passwords don’t match</p>}
       {err && <p className="pill danger" style={{ width: '100%', justifyContent: 'center', padding: 10, marginBottom: 10 }}>{err}</p>}
       <button className="btn block" disabled={!valid || busy} onClick={submit}>{busy ? 'Saving…' : 'Update password'}</button>
+    </Sheet>
+  )
+}
+
+/** Deleting your own account — required by both app stores. The server says
+ *  first whether this account may go (the owner and the last administrator
+ *  may not), and what goes with it, so nobody types a password to be refused. */
+function DeleteAccount({ onClose }: { onClose: () => void }) {
+  const { logout } = useAuth()
+  const [info, setInfo] = useState<{ allowed: boolean; reason: string | null
+    summary: { totalRows: number; files: number; bytes: number } } | null>(null)
+  const [loadErr, setLoadErr] = useState('')
+  const [password, setPassword] = useState('')
+  const [word, setWord] = useState('')
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    api<typeof info>('/api/auth/delete-account').then(setInfo)
+      .catch((e) => setLoadErr(errorMessage(e, 'Could not check this account')))
+  }, [])
+
+  const ready = !!info?.allowed && !!password && word.trim().toUpperCase() === 'DELETE'
+
+  async function submit() {
+    if (!ready || busy) return
+    setErr(''); setBusy(true)
+    try {
+      await api('/api/auth/delete-account', { method: 'POST', body: { password, confirm: word } })
+      logout()
+    } catch (e) {
+      setErr(errorMessage(e, 'Could not delete the account')); setBusy(false)
+    }
+  }
+
+  return (
+    <Sheet title="Delete account" onClose={onClose} size="sm">
+      {!info && !loadErr && <p className="muted">Checking…</p>}
+      {loadErr && <p className="form-hint warn">{loadErr}</p>}
+      {info && !info.allowed && (
+        <p className="nf-where flush" style={{ whiteSpace: 'normal' }}>
+          {info.reason} To remove everything, uninstall the app from the computer it runs on, or contact support.
+        </p>
+      )}
+      {info?.allowed && (
+        <form className="nf-form" onSubmit={(e) => { e.preventDefault(); submit() }}>
+          <p className="nf-where flush" style={{ whiteSpace: 'normal' }}>
+            This permanently deletes your sign-in and everything you stored
+            {info.summary.totalRows || info.summary.files
+              ? ` — ${info.summary.totalRows} records and ${info.summary.files} files (${formatBytes(info.summary.bytes)})`
+              : ''}. It cannot be undone. Download a copy first from Storage › My records if you want one.
+          </p>
+          <label className="nf-field">
+            <span>Your password</span>
+            <input id="del-pw" className="input" type="password" autoComplete="current-password"
+              value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
+          </label>
+          <label className="nf-field">
+            <span>Type DELETE to confirm</span>
+            <input id="del-word" className="input" autoCapitalize="characters" value={word}
+              onChange={(e) => setWord(e.target.value)} placeholder="DELETE" />
+          </label>
+          {err && <p className="form-hint warn" style={{ margin: 0 }}>{err}</p>}
+          <div className="nf-acts">
+            <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+            <button type="submit" className="btn danger" disabled={!ready || busy}>
+              {busy ? 'Deleting…' : 'Delete my account'}
+            </button>
+          </div>
+        </form>
+      )}
     </Sheet>
   )
 }

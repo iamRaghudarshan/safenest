@@ -637,6 +637,61 @@ def change_password(body: ChangePwIn, request: Request,
     return {"ok": True, "token": create_token(user)}
 
 
+# ------------------------------------------------------ deleting yourself ---
+#
+# Both stores require it (Google Play's account-deletion policy, App Store
+# guideline 5.1.1(v)): somebody with an account must be able to delete it from
+# inside the app, not only by asking an administrator. Same purge as the
+# household screen and the admin list (accounts.purge) — every row, every file,
+# the audit entries that name their records — so "deleted" means gone.
+#
+# The owner of a copy and the last administrator are refused, by the same rule
+# every other deletion path uses: removing them leaves a copy nobody can open.
+# The screen says so before anyone types a password (GET below).
+
+
+@router.get("/delete-account")
+def delete_account_info(user: User = Depends(get_current_user),
+                        db: Session = Depends(get_db)):
+    """Can this account delete itself, and what would go with it."""
+    from .. import accounts
+    reason = accounts.protected_reason(db, user)
+    if reason is None and db.query(User).count() <= 1:
+        reason = "This is the only sign-in on this copy."
+    return {"allowed": reason is None, "reason": reason,
+            "summary": accounts.summarise(db, user.id)}
+
+
+@router.post("/delete-account")
+def delete_account(body: dict = Body(...), request: Request = None,
+                   user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    """Delete the signed-in account and everything it stored. Needs the
+    password and the word DELETE, so a session alone — an unlocked phone on a
+    table — cannot do it, and neither can a stray tap."""
+    from .. import accounts
+    rate_limit(request, f"delete-account:{user.id}", limit=6, window=600)
+    if str(body.get("confirm") or "").strip().upper() != "DELETE":
+        raise HTTPException(422, "Type DELETE to confirm.")
+    _require_password(db, user, body, request, "account_delete")
+    reason = accounts.protected_reason(db, user)
+    if reason is None and db.query(User).count() <= 1:
+        reason = "This is the only sign-in on this copy."
+    if reason:
+        raise HTTPException(409, reason)
+
+    uid = user.id
+    removed = accounts.purge(db, uid)
+    db.delete(user)
+    db.commit()
+    # Logged with no user and no name or email: the record that a deletion
+    # happened survives, the person it was about does not.
+    audit(db, None, "account_self_delete", "user", uid,
+          {"rows": removed.get("totalRows", 0), "files": removed.get("files", 0)},
+          request=request)
+    return {"deleted": True}
+
+
 
 # ------------------------------------------------------------ two-factor ---
 #
