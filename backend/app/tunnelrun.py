@@ -20,7 +20,8 @@ import shutil
 import subprocess
 import threading
 import time
-from pathlib import Path
+from pathlib import Path
+from .sysexe import sysexe
 
 _proc: subprocess.Popen | None = None
 _stop = threading.Event()
@@ -204,11 +205,11 @@ def _foreign_connector() -> bool:
     try:
         if os.name == "nt":
             out = subprocess.run(
-                ["tasklist", "/fi", "imagename eq cloudflared.exe", "/nh"],
+                [sysexe("tasklist"), "/fi", "imagename eq cloudflared.exe", "/nh"],
                 capture_output=True, text=True, timeout=10,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
             return "cloudflared" in out.lower()
-        out = subprocess.run(["pgrep", "-x", "cloudflared"],
+        out = subprocess.run([sysexe("pgrep"), "-x", "cloudflared"],
                              capture_output=True, text=True, timeout=10).stdout
         return bool(out.strip())
     except Exception:

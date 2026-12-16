@@ -33,6 +33,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 
 from . import ist
+from .sysexe import sysexe
 
 PREFIX = "FINMATE-1"
 GRACE_DAYS = 3          # after expiry, still opens read-only so data can be exported
@@ -338,7 +339,7 @@ def machine_id() -> str:
                 raw = winreg.QueryValueEx(k, "MachineGuid")[0]
         elif sysname == "darwin":
             out = subprocess.check_output(
-                ["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"], timeout=5).decode()
+                [sysexe("ioreg"), "-rd1", "-c", "IOPlatformExpertDevice"], timeout=5).decode()
             for line in out.splitlines():
                 if "IOPlatformUUID" in line:
                     raw = line.split('"')[-2]

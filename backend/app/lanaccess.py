@@ -31,7 +31,8 @@ allows incoming connections for signed binaries when on.
 import os
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path
+from .sysexe import sysexe
 
 _WINDOWS = os.name == "nt"
 RULE_PREFIX = "SafeNest LAN"      # a literal, not the brand: see _rule_name()
@@ -67,7 +68,7 @@ def exists() -> bool:
         return True
     try:
         r = subprocess.run(
-            ["netsh", "advfirewall", "firewall", "show", "rule",
+            [sysexe("netsh"), "advfirewall", "firewall", "show", "rule",
              f"name={_rule_name()}"],
             capture_output=True, text=True, timeout=15, **_no_window())
         return r.returncode == 0 and "No rules match" not in (r.stdout or "")
@@ -76,7 +77,7 @@ def exists() -> bool:
 
 
 def _add_command() -> list:
-    return ["netsh", "advfirewall", "firewall", "add", "rule",
+    return [sysexe("netsh"), "advfirewall", "firewall", "add", "rule",
             f"name={_rule_name()}", "dir=in", "action=allow",
             f"program={_exe()}", "enable=yes",
             # Private only. See the module docstring: a records machine has no
@@ -109,7 +110,7 @@ def ensure(elevate: bool = False) -> tuple[bool, str]:
         # ShellExecuteW with "runas" is the only way to raise a UAC prompt from a
         # process that is not already elevated.
         rc = ctypes.windll.shell32.ShellExecuteW(
-            None, "runas", "netsh", args, None, 0)
+            None, "runas", sysexe("netsh"), args, None, 0)
         if int(rc) > 32:
             return exists(), "added with permission"
         return False, "permission refused"
@@ -122,7 +123,7 @@ def remove() -> bool:
         return True
     try:
         r = subprocess.run(
-            ["netsh", "advfirewall", "firewall", "delete", "rule",
+            [sysexe("netsh"), "advfirewall", "firewall", "delete", "rule",
              f"name={_rule_name()}"],
             capture_output=True, text=True, timeout=20, **_no_window())
         return r.returncode == 0
@@ -133,7 +134,7 @@ def remove() -> bool:
 def _powershell(script: str) -> tuple[int, str]:
     try:
         r = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            [sysexe("powershell"), "-NoProfile", "-NonInteractive", "-Command", script],
             capture_output=True, text=True, timeout=25, **_no_window())
         return r.returncode, (r.stdout or "").strip()
     except Exception:
@@ -195,7 +196,7 @@ def make_private(elevate: bool = True) -> tuple[bool, str]:
     try:
         import ctypes
         rc = ctypes.windll.shell32.ShellExecuteW(
-            None, "runas", "powershell",
+            None, "runas", sysexe("powershell"),
             f'-NoProfile -NonInteractive -Command "{script}"', None, 0)
         if int(rc) > 32:
             import time
@@ -269,7 +270,7 @@ def wifi_name() -> str:
     if time.time() - at < 300:
         return name
     try:
-        r = subprocess.run(["netsh", "wlan", "show", "interfaces"],
+        r = subprocess.run([sysexe("netsh"), "wlan", "show", "interfaces"],
                            capture_output=True, text=True, timeout=8, **_no_window())
         name = parse_wifi_name(r.stdout or "")
     except Exception:

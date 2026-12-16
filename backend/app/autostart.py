@@ -23,7 +23,8 @@ import os
 import platform
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path
+from .sysexe import sysexe
 
 APP_ID = "com.safenest.app"          # LaunchAgent label; also the plist filename
 _WINDOWS = os.name == "nt"
@@ -110,7 +111,7 @@ def _win_scheduled_task() -> str:
     """
     for name in ("AppAPI", "SafeNestAPI", "FinMateAPI"):
         try:
-            r = subprocess.run(["schtasks", "/query", "/tn", name],
+            r = subprocess.run([sysexe("schtasks"), "/query", "/tn", name],
                                capture_output=True, text=True, timeout=10,
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             if r.returncode == 0:
@@ -154,8 +155,8 @@ def _mac_enable() -> None:
     # bootstrap is the modern form; load -w still works on older systems, so try
     # the new one and fall back rather than requiring a particular macOS.
     uid = os.getuid()  # type: ignore[attr-defined]
-    for cmd in (["launchctl", "bootstrap", f"gui/{uid}", str(path)],
-                ["launchctl", "load", "-w", str(path)]):
+    for cmd in ([sysexe("launchctl"), "bootstrap", f"gui/{uid}", str(path)],
+                [sysexe("launchctl"), "load", "-w", str(path)]):
         try:
             r = subprocess.run(cmd, capture_output=True, timeout=15)
             if r.returncode == 0:
@@ -167,8 +168,8 @@ def _mac_enable() -> None:
 def _mac_disable() -> None:
     path = _plist_path()
     uid = os.getuid()  # type: ignore[attr-defined]
-    for cmd in (["launchctl", "bootout", f"gui/{uid}/{APP_ID}"],
-                ["launchctl", "unload", "-w", str(path)]):
+    for cmd in ([sysexe("launchctl"), "bootout", f"gui/{uid}/{APP_ID}"],
+                [sysexe("launchctl"), "unload", "-w", str(path)]):
         try:
             subprocess.run(cmd, capture_output=True, timeout=15)
         except Exception:

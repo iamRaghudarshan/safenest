@@ -38,7 +38,8 @@ import zipfile
 from pathlib import Path
 
 from . import ist
-from .licensing import _b64, _canonical, _private_key, _public_key, _unb64
+from .licensing import _b64, _canonical, _private_key, _public_key, _unb64
+from .sysexe import sysexe
 
 PREFIX = "FMUPD"
 CHUNK = 1024 * 256
@@ -348,7 +349,7 @@ def unpack(archive: Path, into: Path) -> Path:
         # Python.framework symlinks the bundle's signature depends on. The curl
         # installer already uses native tar, which is why it never hung.
         if os.name != "nt" and shutil.which("tar"):
-            subprocess.run(["tar", "-xzf", str(archive), "-C", str(into)],
+            subprocess.run([sysexe("tar"), "-xzf", str(archive), "-C", str(into)],
                            check=True, timeout=1200)
         else:
             # `data` is the strict filter: it drops device nodes, setuid bits and
@@ -563,7 +564,7 @@ def apply_staged(new_root: Path) -> Path:
     if os.name == "nt":
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | \
             getattr(subprocess, "DETACHED_PROCESS", 0)
-        subprocess.Popen(["cmd", "/c", str(script)], creationflags=flags,
+        subprocess.Popen([sysexe("cmd"), "/c", str(script)], creationflags=flags,
                          close_fds=True)
     else:
         subprocess.Popen(["/bin/sh", str(script)], start_new_session=True,
