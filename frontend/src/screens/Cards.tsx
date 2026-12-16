@@ -11,23 +11,17 @@ import { useOpenTarget } from '../openTarget'
 
 const BANKS = ['HDFC', 'ICICI', 'SBI', 'Axis', 'Amex', 'Kotak', 'IDFC', 'Yes Bank']
 
-/** Card colours: [gradient, ink]. The ink is the deep end, used for text on
- *  the white chips so each card's dates read in its own colour. Deep enough
- *  everywhere for white text, which is why there is no yellow. */
+/** Card colours by position: [gradient, ink]. Two cards never share one
+ *  while there are six or fewer. Deep enough everywhere for white text. */
 const SKINS: [string, string][] = [
-  ['linear-gradient(135deg,#5b21b6,#a21caf)', '#6d28d9'],
-  ['linear-gradient(135deg,#1e3a8a,#0369a1)', '#1e40af'],
-  ['linear-gradient(135deg,#9f1239,#ea580c)', '#be123c'],
-  ['linear-gradient(135deg,#115e59,#15803d)', '#0f766e'],
-  ['linear-gradient(135deg,#78350f,#b45309)', '#92400e'],
-  ['linear-gradient(135deg,#334155,#0f172a)', '#334155'],
-  ['linear-gradient(135deg,#4338ca,#7c3aed)', '#4338ca'],
+  ['linear-gradient(135deg,#6d28d9,#c026d3)', '#7c3aed'],
+  ['linear-gradient(135deg,#1e3a8a,#0284c7)', '#2563eb'],
+  ['linear-gradient(135deg,#9f1239,#ea580c)', '#e11d48'],
+  ['linear-gradient(135deg,#115e59,#15803d)', '#0d9488'],
+  ['linear-gradient(135deg,#78350f,#d97706)', '#c2410c'],
+  ['linear-gradient(135deg,#334155,#0f172a)', '#475569'],
 ]
-function skinFor(bank: string): [string, string] {
-  let h = 0
-  for (const ch of bank || 'card') h = (h * 31 + ch.charCodeAt(0)) >>> 0
-  return SKINS[h % SKINS.length]
-}
+const skinAt = (i: number): [string, string] => SKINS[((i % SKINS.length) + SKINS.length) % SKINS.length]
 
 const ordinal = (n: number) => {
   const s = ['th', 'st', 'nd', 'rd'], v = n % 100
@@ -54,115 +48,157 @@ function nextDueISO(day: number): string {
 
 type UseToday = { id: number; free_days: number; until: string | null; then_id: number | null; then_days: number | null }
 
-/** Days till bill + days to pay = free days, for a purchase today. */
-function Split({ c, big }: { c: Card; big?: boolean }) {
-  return (
-    <div className={`cd-eq${big ? ' big' : ''}`}>
-      <div><b>{c.to_bill}</b><small>{big ? 'Days till bill' : 'Till bill'}</small>{big && <mark>Bill {dm(c.today_bill)}</mark>}</div>
-      <span>+</span>
-      <div><b>{c.to_pay}</b><small>{big ? 'Days to pay' : 'To pay'}</small>{big && <mark>Due {dm(c.today_due)}</mark>}</div>
-      <span>=</span>
-      <div className="s"><b>{c.free_days}</b><small>Free days</small>{big && <em>Interest-free</em>}</div>
-    </div>
-  )
-}
+/** 'IndusInd easy dinner' → 'IN', 'HDFC Bank' → 'HD'. */
+const initials = (bank: string) => (bank.replace(/[^A-Za-z0-9]/g, '').slice(0, 2) || 'CC').toUpperCase()
 
-/** One card, everything about it on its face (design approved 15 Dec 2026). */
-function CardTile({ c, onEdit, onPay }: { c: Card; onEdit: () => void; onPay: () => void }) {
-  const [bg, ink] = skinFor(c.bank || '')
-  const paid = !!c.paid
-  return (
-    <div className="cd-card" style={{ background: bg, ['--kc' as string]: ink }} onClick={onEdit}>
-      <div className="a">
-        <span className="n">{c.bank || 'Card'}{c.last4 ? <i>•• {c.last4}</i> : null}</span>
-        {c.credit_limit ? <span className="l"><small>Limit</small><b>{money(c.credit_limit)}</b></span> : null}
-        <span className="m" aria-hidden>⋯</span>
-      </div>
-      <div className="b">
-        <span>Bill <b>{c.bill_day ? ordinal(c.bill_day) : '—'}</b><mark>{dm(c.next_bill)}</mark></span>
-        <span>Due <b>{ordinal(c.due_day)}</b><mark>{dm(c.next_due_date)}</mark></span>
-      </div>
-      <Split c={c} />
-      <div className="f">
-        <span className={`pill ${paid ? 'ok' : tone(c.days_left ?? 0)}`}>
-          {paid ? `✓ Paid · Next bill ${dm(c.next_bill)}` : `Pay by ${dm(c.pay_by)} · ${inDays(c.days_left ?? 0)}`}
-        </span>
-        {!paid && <button className="mk" onClick={(e) => { e.stopPropagation(); onPay() }}>Mark paid</button>}
-      </div>
-      {c.estimated && <div className="est">Bill date not added, worked out as 20 days before due.</div>}
-    </div>
-  )
-}
-
-function Leaf({ iso, t }: { iso: string; t: string }) {
-  const [, m, d] = iso.split('-').map(Number)
-  return <div className={`cd-leaf ${t}`}><small>{MON[m - 1]}</small><b>{d}</b></div>
-}
-
-/** Use today + Pay next: what to spend on, and what to pay. */
-function Top({ items, onPay, onOpen }: { items: Card[]; onPay: (id: number) => void; onOpen: (c: Card) => void }) {
-  const [best, setBest] = useState<UseToday | null>(null)
-  useEffect(() => {
-    let live = true
-    api<{ use_today?: UseToday | null }>('/api/cards/overview')
-      .then((r) => { if (live) setBest(r.use_today || null) }).catch(() => { /* the cards still show */ })
-    return () => { live = false }
-  }, [items])
-  if (!items.length) return null
+/** Three tiles: which card to spend on, which bill to pay next, and the month so far. */
+function Summary({ items, best, onOpen }: { items: Card[]; best: UseToday | null; onOpen: (c: Card) => void }) {
   const win = items.find((c) => c.id === best?.id)
   const then = items.find((c) => c.id === best?.then_id)
   const due = items.filter((c) => !c.paid).sort((a, b) => (a.days_left ?? 0) - (b.days_left ?? 0))
+  const next = due[0]
   const paid = items.length - due.length
-  const [bg] = skinFor(win?.bank || '')
   return (
-    <>
-      <div className="cd-top">
-        {win && (
-          <div>
-            <div className="cd-h">Use today</div>
-            <div className="card cd-use" onClick={() => onOpen(win)}>
-              <span className="cd-mini" style={{ background: bg }} />
-              <div className="who"><b>{win.bank}</b><span>Spend today, bill on <mark>{dm(win.today_bill)}</mark>, pay by <mark>{dm(win.today_due)}</mark></span></div>
-              <Split c={win} big />
-            </div>
-            {then && best?.until && (
-              <p className="cd-hint">↻ From <mark>{dm(best.until)}</mark>, {then.bank} gives more ({best.then_days} days).</p>
-            )}
-          </div>
-        )}
-        <div>
-          <div className="cd-h">Pay next</div>
-          <div className="card cd-pay">
-            {due.map((c) => {
-              const t = tone(c.days_left ?? 0)
-              return (
-                <div key={c.id} className="row" onClick={() => onOpen(c)}>
-                  <Leaf iso={c.pay_by!} t={t} />
-                  <div className="who"><b>{c.bank}</b><span>Bill <mark>{dm(c.last_bill)}</mark> · Due <mark>{dm(c.pay_by)}</mark></span></div>
-                  <div className="acts">
-                    <span className={`pill ${t}`}>{inDays(c.days_left ?? 0)}</span>
-                    <button className="btn ghost sm" onClick={(e) => { e.stopPropagation(); onPay(c.id) }}>Mark paid</button>
-                  </div>
-                </div>
-              )
-            })}
-            {due.length === 0 && <div className="done">✓ Every bill is paid</div>}
-            {due.length > 0 && paid > 0 && <div className="done">✓ {paid} other card{paid === 1 ? '' : 's'} already paid</div>}
-          </div>
+    <div className="cd-sum">
+      {win ? (
+        <div onClick={() => onOpen(win)}>
+          <small>Use today</small>
+          <b>{win.bank}</b>
+          <span><strong>{win.free_days} free days</strong> · bill {dm(win.today_bill)}, pay by {dm(win.today_due)}
+            {then && best?.until ? ` · from ${dm(best.until)} ${then.bank} gives ${best.then_days}` : ''}</span>
         </div>
+      ) : <div><small>Use today</small><b>—</b><span>Add a bill date to see free days</span></div>}
+      {next ? (
+        <div className="o" onClick={() => onOpen(next)}>
+          <small>Pay next</small>
+          <b>{next.bank} by {dm(next.pay_by)}</b>
+          <span><strong>{inDays(next.days_left ?? 0)}</strong>{next.last_bill ? ` · for the ${dm(next.last_bill)} bill` : ''}</span>
+        </div>
+      ) : <div className="o"><small>Pay next</small><b>Nothing due</b><span>Every bill is paid</span></div>}
+      <div className="g">
+        <small>This month</small>
+        <b>{paid} of {items.length} bill{items.length === 1 ? '' : 's'} paid</b>
+        <span>{due[1] ? `Then ${due[1].bank} by ${dm(due[1].pay_by)}, ${inDays(due[1].days_left ?? 0).toLowerCase()}` : due.length ? 'Last one left' : 'All done'}</span>
       </div>
-      <div className="cd-h cd-h-cards">Your cards</div>
-    </>
+    </div>
   )
 }
 
+/** One row per card, every value in its own column (design approved 16 Dec 2026). */
+function CardTable({ items, bestId, onOpen, onPay }: { items: Card[]; bestId?: number; onOpen: (c: Card) => void; onPay: (id: number) => void }) {
+  return (
+    <div className="cd-tbl">
+      <table>
+        <thead>
+          <tr>
+            <th rowSpan={2} className="sep">S.No</th>
+            <th rowSpan={2} className="c sep">Card</th>
+            <th colSpan={2} className="g sep">Every month</th>
+            <th colSpan={2} className="g sep">Current bill</th>
+            <th colSpan={3} className="g sep">If you spend today</th>
+            <th rowSpan={2}>Action</th>
+          </tr>
+          <tr>
+            <th>Bill day</th><th className="sep">Due day</th>
+            <th>Pay by</th><th className="sep">Days left</th>
+            <th>Till bill</th><th>To pay</th><th className="sep">Free days</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((c, i) => {
+            const [, ink] = skinAt(i)
+            const paid = !!c.paid
+            const left = c.days_left ?? 0
+            return (
+              <tr key={c.id} style={{ ['--kc' as string]: ink }} onClick={() => onOpen(c)}>
+                <td className="sep cd-no">{i + 1}</td>
+                <td className="c sep">
+                  <div className="cd-who">
+                    <span className="cd-av">{initials(c.bank || '')}</span>
+                    <div>
+                      <b>{c.bank || 'Card'}{c.id === bestId && <span className="cd-best">BEST TODAY</span>}</b>
+                      <small>{c.last4 ? `•• ${c.last4}` : 'No number'}{c.credit_limit ? ` · limit ${money(c.credit_limit)}` : ''}{c.estimated ? ' · bill day estimated' : ''}</small>
+                    </div>
+                  </div>
+                </td>
+                <td>{c.bill_day ? ordinal(c.bill_day) : '—'}</td>
+                <td className="sep">{ordinal(c.due_day)}</td>
+                <td><b>{paid ? '—' : dm(c.pay_by)}</b></td>
+                <td className="sep">{paid ? <span className="cd-paid">✓ Paid</span> : <span className={`cd-dl ${tone(left)}`}>{left < 0 ? `${-left} late` : left}</span>}</td>
+                <td>{c.to_bill}</td>
+                <td>{c.to_pay}</td>
+                <td className="sep"><span className="cd-free">{c.free_days}</span></td>
+                <td>{paid
+                  ? <span className="cd-note" style={{ margin: 0 }}>Next bill {dm(c.next_bill)}</span>
+                  : <button className="cd-mk" onClick={(e) => { e.stopPropagation(); onPay(c.id) }}>Mark paid</button>}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+/** The same facts as the table, each card drawn as a card. */
+function CardGrid({ items, bestId, onOpen, onPay }: { items: Card[]; bestId?: number; onOpen: (c: Card) => void; onPay: (id: number) => void }) {
+  return (
+    <div className="cd-grid">
+      {items.map((c, i) => {
+        const [bg, ink] = skinAt(i)
+        const paid = !!c.paid
+        const left = c.days_left ?? 0
+        return (
+          <div key={c.id} className="cd-tile" style={{ ['--kc' as string]: ink }} onClick={() => onOpen(c)}>
+            <div className="cd-face" style={{ background: bg }}>
+              <div className="r1">
+                <span className="no">{i + 1}</span>
+                <b>{c.bank || 'Card'}</b>
+                {c.id === bestId && <span className="bt">BEST TODAY</span>}
+                <span className={`due ${paid ? 'ok' : tone(left)}`}>{paid ? '✓ Paid' : left < 0 ? `${-left} days late` : `Due in ${left} day${left === 1 ? '' : 's'}`}</span>
+              </div>
+              <span className="chip" />
+              <div className="r3">
+                <span className="num">•••• {c.last4 || '····'}</span>
+                <span className="dd">Bill {c.bill_day ? ordinal(c.bill_day) : '—'}<br />Due {ordinal(c.due_day)}</span>
+              </div>
+            </div>
+            <div className="cd-eq3">
+              <span><b>{c.to_bill}</b> till bill</span><i>+</i>
+              <span><b>{c.to_pay}</b> to pay</span><i>=</i>
+              <span className="s"><b>{c.free_days}</b> free days</span>
+            </div>
+            <div className="cd-payrow">
+              <span>{paid ? <>Next bill <b>{dm(c.next_bill)}</b></> : <>Pay by <b>{dm(c.pay_by)}</b>{c.last_bill ? ` · ${dm(c.last_bill)} bill` : ''}</>}</span>
+              {!paid && <button className="cd-mk solid" onClick={(e) => { e.stopPropagation(); onPay(c.id) }}>Mark paid</button>}
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+type CardView = 'table' | 'cards'
+const VIEW_KEY = 'cards.view'
+
 export default function Cards() {
+  const [view, setViewState] = useState<CardView>(() => (localStorage.getItem(VIEW_KEY) === 'cards' ? 'cards' : 'table'))
+  const setView = (v: CardView) => { setViewState(v); localStorage.setItem(VIEW_KEY, v) }
   const { items, loading, refresh, create, update, remove, error } = useResource<Card>('/api/cards')
   const toast = useToast()
   const { refresh: refreshAttn } = useAttention()
   const [edit, setEdit] = useState<Card | null | 'new'>(null)
+  const [best, setBest] = useState<UseToday | null>(null)
   useOpenTarget('cards', items, loading, setEdit)
   const reload = () => { refresh(); refreshAttn() }
+
+  useEffect(() => {
+    let live = true
+    api<{ use_today?: UseToday | null }>('/api/cards/overview')
+      .then((r) => { if (live) setBest(r.use_today || null) }).catch(() => { /* the table still shows */ })
+    return () => { live = false }
+  }, [items])
 
   async function save(body: Partial<Card>) {
     if (edit === 'new') { await create(body); toast('Card added · bill reminders on') }
@@ -179,12 +215,22 @@ export default function Cards() {
     : 'Bill dates, due dates and free days'
 
   return (
-    <ModuleScreen mod="cards" sub={sub} grid
-      before={<Top items={items} onPay={pay} onOpen={setEdit} />}
+    <ModuleScreen mod="cards" sub={sub}
+      before={items.length ? <Summary items={items} best={best} onOpen={setEdit} /> : null}
       loading={loading} empty={items.length === 0} onAdd={() => setEdit('new')} error={error} onRetry={reload} onRefresh={refresh}>
-      {items.map((c) => (
-        <CardTile key={c.id} c={c} onEdit={() => setEdit(c)} onPay={() => pay(c.id)} />
-      ))}
+      {items.length > 0 && (
+        <div className="cd-bar">
+          <span className="cd-h">Your cards</span>
+          <div className="cd-seg" role="group" aria-label="View">
+            <button type="button" className={view === 'table' ? 'on' : ''} aria-pressed={view === 'table'} onClick={() => setView('table')}>Table</button>
+            <button type="button" className={view === 'cards' ? 'on' : ''} aria-pressed={view === 'cards'} onClick={() => setView('cards')}>Cards</button>
+          </div>
+        </div>
+      )}
+      {items.length > 0 && (view === 'table'
+        ? <CardTable items={items} bestId={best?.id} onOpen={setEdit} onPay={pay} />
+        : <CardGrid items={items} bestId={best?.id} onOpen={setEdit} onPay={pay} />)}
+      {items.length > 0 && <p className="cd-note">Click a {view === 'table' ? 'row' : 'card'} to edit it or see its payment history.</p>}
       {edit && <CardForm initial={edit === 'new' ? null : edit} onSave={save} onDelete={del} onChanged={reload} onClose={() => setEdit(null)} />}
     </ModuleScreen>
   )

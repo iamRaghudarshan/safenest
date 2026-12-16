@@ -3484,79 +3484,78 @@ html.on-auth .auth-bg { opacity: 0.3; }
 .cov-tk-am{font-size:18px;font-weight:800;font-variant-numeric:tabular-nums}
 .cov-tk-pay{border:0;border-radius:9px;padding:6px 12px;font-weight:800;font-size:12px;color:#fff;cursor:pointer}
 
-/* ---------- Credit Cards (design approved 15 Dec 2026) ----------
-   Use today + Pay next on top, then each card carrying everything on its face.
-   Every real date is a highlighted chip. */
-.cd-top{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px;align-items:start;margin-bottom:14px}
-@media (max-width:900px){.cd-top{grid-template-columns:1fr}}
-.cd-top mark,.cd-pay mark{background:color-mix(in srgb,var(--c-cards) 14%,transparent);color:var(--c-cards);font-weight:800;padding:0 6px;border-radius:6px;white-space:nowrap}
-.cd-use{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px 16px;cursor:pointer}
-.cd-mini{width:60px;height:40px;border-radius:8px;flex:none;box-shadow:0 4px 10px rgba(30,10,60,.18)}
-.cd-use .who{flex:1 1 170px;min-width:0}
-.cd-use .who b{display:block;font-size:17px;font-weight:800}
-.cd-use .who span{font-size:13px;color:var(--ink-soft);line-height:1.8}
-.cd-hint{font-size:12.5px;color:var(--ink-soft);margin:7px 2px 0;line-height:1.8}
-.cd-eq{display:grid;grid-template-columns:1fr auto 1fr auto 1.1fr;align-items:center;gap:4px;flex:1 1 320px}
-.cd-eq > div{text-align:center;line-height:1.15;padding:5px 3px;border-radius:10px;background:color-mix(in srgb,var(--line) 60%,transparent)}
-.cd-eq > div b{display:block;font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}
-.cd-eq > div small{display:block;font-size:11px;font-weight:600;color:var(--ink-soft)}
-.cd-eq > div mark{display:inline-block;margin-top:3px;font-size:11px}
-.cd-eq > div em{display:block;font-style:normal;font-size:10.5px;color:var(--ink-faint);margin-top:3px}
-.cd-eq > div.s{background:color-mix(in srgb,var(--c-cards) 13%,transparent)}
-.cd-eq > div.s b{color:var(--c-cards)}
-.cd-eq > span{font-weight:800;color:var(--ink-faint)}
-.cd-pay{padding:0;overflow:hidden}
-.cd-pay .row{display:flex;align-items:center;gap:10px;padding:10px 13px;border-top:1px solid var(--line);cursor:pointer;flex-wrap:wrap}
-.cd-pay .row:first-child{border-top:0}
-.cd-pay .who{flex:1 1 140px;min-width:0}
-.cd-pay .who b{display:block;font-size:14.5px}
-.cd-pay .who span{font-size:12.5px;color:var(--ink-soft);line-height:1.8}
-.cd-pay .done{padding:10px 13px;border-top:1px solid var(--line);color:var(--ok);font-weight:700;font-size:13px}
-.cd-pay .row:first-child + .done, .cd-pay .done:first-child{border-top:0}
-.cd-leaf{width:44px;flex:none;border-radius:10px;overflow:hidden;text-align:center;border:1px solid var(--line);background:var(--card)}
-.cd-leaf small{display:block;font-size:9.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#fff;padding:3px 0}
-.cd-leaf b{display:block;font-size:18px;line-height:1.3}
-.cd-leaf.late small{background:var(--danger)} .cd-leaf.warn small{background:#d97706} .cd-leaf.ok small{background:var(--ok)}
+/* ---------- Credit Cards (option A, approved 16 Dec 2026) ----------
+   Three summary tiles, then one table: a row per card, tinted in that
+   card's colour (--kc), every value in its own column. */
 .pill.late{background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger)}
-
-.cd-card{position:relative;overflow:hidden;border-radius:16px;color:#fff;padding:12px 13px;display:flex;flex-direction:column;gap:9px;isolation:isolate;cursor:pointer;box-shadow:0 12px 24px -16px rgba(20,10,40,.6)}
-.cd-card::before{content:"";position:absolute;right:-50px;top:-60px;width:160px;height:160px;border-radius:50%;background:rgba(255,255,255,.12);z-index:-1}
-.cd-card .a{display:flex;align-items:center;gap:8px}
-.cd-card .n{flex:1;min-width:0;font-weight:800;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cd-card .n i{font-style:normal;font-weight:600;font-size:12px;opacity:.8;letter-spacing:.1em;margin-left:6px}
-.cd-card .l{text-align:right;line-height:1.1}
-.cd-card .l b{font-size:16px;font-weight:800;font-variant-numeric:tabular-nums}
-.cd-card .l small{display:block;font-size:10px;opacity:.8;font-weight:600}
-.cd-card .m{width:26px;height:26px;border-radius:8px;background:rgba(255,255,255,.18);display:grid;place-items:center;font-weight:800;flex:none}
-.cd-card .b{display:flex;gap:6px;flex-wrap:wrap;font-size:12px;font-weight:600}
-.cd-card .b > span{background:rgba(255,255,255,.15);border-radius:8px;padding:3px 4px 3px 8px;display:flex;align-items:center;gap:6px}
-.cd-card .b b{font-weight:800}
-.cd-card mark{background:#fff;color:var(--kc);font-weight:800;font-size:11.5px;padding:0 7px;border-radius:6px;white-space:nowrap}
-.cd-card .cd-eq{background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.2);border-radius:11px;padding:5px;flex:none}
-.cd-card .cd-eq > div{background:transparent;padding:3px 2px;border-radius:8px}
-.cd-card .cd-eq > div b{font-size:17px}
-.cd-card .cd-eq > div small{font-size:10px;color:#fff;opacity:.9}
-.cd-card .cd-eq > div.s{background:#fff}
-.cd-card .cd-eq > div.s b,.cd-card .cd-eq > div.s small{color:var(--kc);opacity:1}
-.cd-card .cd-eq > span{color:#fff;opacity:.75;font-size:13px}
-.cd-card .f{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.cd-card .pill{background:#fff;font-size:12px;font-weight:800;padding:4px 10px;border-radius:999px;white-space:nowrap}
-.cd-card .pill.late{color:#c81e1e} .cd-card .pill.warn{color:#b45309} .cd-card .pill.ok{color:#15803d}
-.cd-card .mk{border:1px solid rgba(255,255,255,.5);background:rgba(255,255,255,.16);color:#fff;border-radius:8px;padding:4px 10px;font-weight:700;font-size:12px;white-space:nowrap;cursor:pointer}
-.cd-card .est{font-size:11px;opacity:.85}
-/* Section headings: their own spacing, clear of the box below and the one above. */
-.cd-h{font-size:11.5px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-soft);margin:0 2px 8px;line-height:1.2}
-.cd-h-cards{margin:6px 2px 10px}
+.cd-sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:14px}
+@media (max-width:800px){.cd-sum{grid-template-columns:1fr}}
+.cd-sum > div{--t:#2563eb;border-radius:12px;padding:12px 15px;display:flex;flex-direction:column;gap:3px;background:color-mix(in srgb,var(--t) 9%,var(--card));border:1px solid color-mix(in srgb,var(--t) 28%,transparent);cursor:pointer;min-width:0}
+.cd-sum > div.o{--t:#ea580c} .cd-sum > div.g{--t:#16a34a}
+.cd-sum small{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--t)}
+.cd-sum b{font-size:16px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cd-sum span{font-size:12.5px;color:color-mix(in srgb,var(--t) 70%,var(--ink))}
+.cd-tbl{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow-x:auto}
+.cd-tbl table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:13.5px}
+.cd-tbl thead tr{background:linear-gradient(90deg,#be185d,#db2777,#7c3aed);color:#fff}
+.cd-tbl th{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;text-align:center;padding:4px 12px 8px;white-space:nowrap}
+.cd-tbl th.g{font-weight:800;padding:8px 12px 4px;border-bottom:1px solid rgba(255,255,255,.25)}
+.cd-tbl th.c{text-align:left;padding:10px 16px}
+.cd-tbl .sep{border-right:1px solid rgba(255,255,255,.25)}
+.cd-tbl tbody tr{background:color-mix(in srgb,var(--kc) 7%,var(--card));border-top:1px solid color-mix(in srgb,var(--kc) 22%,transparent);cursor:pointer}
+.cd-tbl tbody tr:hover{background:color-mix(in srgb,var(--kc) 12%,var(--card))}
+.cd-tbl td{padding:11px 12px;text-align:center;white-space:nowrap}
+.cd-tbl td.sep{border-right:1px solid color-mix(in srgb,var(--kc) 16%,transparent)}
+.cd-tbl td.c{text-align:left;padding:11px 16px}
+.cd-who{display:flex;align-items:center;gap:10px}
+.cd-av{width:32px;height:32px;border-radius:999px;flex:none;display:grid;place-items:center;font-size:11px;font-weight:800;background:color-mix(in srgb,var(--kc) 16%,var(--card));color:color-mix(in srgb,var(--kc) 75%,var(--ink))}
+.cd-who b{display:block;font-weight:700}
+.cd-who small{display:block;color:var(--ink-soft);font-size:12px}
+.cd-best{margin-left:6px;padding:1px 7px;border-radius:999px;background:var(--kc);color:#fff;font-size:10px;font-weight:800;vertical-align:1px}
+.cd-dl{display:inline-block;min-width:26px;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700}
+.cd-dl.ok{background:color-mix(in srgb,#16a34a 15%,transparent);color:#15803d}
+.cd-dl.warn{background:color-mix(in srgb,#ea580c 15%,transparent);color:#c2410c}
+.cd-dl.late{background:color-mix(in srgb,var(--danger) 15%,transparent);color:var(--danger)}
+.cd-free{display:inline-block;padding:3px 12px;border-radius:999px;background:var(--kc);color:#fff;font-weight:800}
+.cd-mk{height:30px;padding:0 12px;border-radius:7px;border:1px solid color-mix(in srgb,var(--kc) 35%,transparent);background:var(--card);color:color-mix(in srgb,var(--kc) 75%,var(--ink));font-weight:700;font-size:12px;cursor:pointer;white-space:nowrap}
+.cd-mk:hover{background:color-mix(in srgb,var(--kc) 10%,var(--card))}
+.cd-paid{color:var(--ok);font-weight:700;font-size:12.5px}
+.cd-note{font-size:12px;color:var(--ink-faint);margin:8px 2px 0}
+.cd-no{color:var(--ink-soft);font-weight:700;width:44px}
+.cd-h{font-size:11.5px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-soft)}
+.cd-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 2px 8px}
+.cd-seg{display:inline-flex;padding:3px;border-radius:9px;background:color-mix(in srgb,var(--line) 70%,transparent)}
+.cd-seg button{border:0;background:transparent;padding:5px 14px;border-radius:7px;font-weight:700;font-size:12.5px;color:var(--ink-soft);cursor:pointer}
+.cd-seg button.on{background:linear-gradient(90deg,#db2777,#7c3aed);color:#fff}
+.cd-seg button:focus-visible{outline:2px solid #db2777;outline-offset:2px}
+.cd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:14px}
+.cd-tile{background:var(--card);border:1px solid color-mix(in srgb,var(--kc) 30%,transparent);border-radius:18px;padding:10px;display:flex;flex-direction:column;gap:10px;cursor:pointer}
+.cd-face{height:160px;box-sizing:border-box;border-radius:14px;color:#fff;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 12px 24px -16px rgba(20,10,40,.6)}
+.cd-face .r1{display:flex;align-items:center;gap:7px;min-width:0}
+.cd-face .r1 b{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.cd-face .no{width:22px;height:22px;border-radius:999px;background:rgba(255,255,255,.22);display:grid;place-items:center;font-size:11px;font-weight:800;flex:none}
+.cd-face .bt{padding:2px 6px;border-radius:999px;background:rgba(255,255,255,.22);font-size:10px;font-weight:800;flex:none}
+.cd-face .due{margin-left:auto;padding:2px 8px;border-radius:999px;background:#fff;font-size:11px;font-weight:800;white-space:nowrap;flex:none}
+.cd-face .due.ok{color:#15803d} .cd-face .due.warn{color:#c2410c} .cd-face .due.late{color:#c81e1e}
+.cd-face .chip{width:36px;height:26px;border-radius:5px;background:linear-gradient(135deg,#fde68a,#d4a017)}
+.cd-face .r3{display:flex;justify-content:space-between;align-items:flex-end}
+.cd-face .num{font-size:16px;letter-spacing:.18em;font-variant-numeric:tabular-nums}
+.cd-face .dd{font-size:11.5px;opacity:.92;text-align:right;line-height:1.35}
+.cd-eq3{display:flex;align-items:center;gap:5px}
+.cd-eq3 span{flex:1;text-align:center;padding:5px 0;border-radius:8px;font-size:12px;color:var(--ink-soft);background:color-mix(in srgb,var(--kc) 8%,var(--card));white-space:nowrap}
+.cd-eq3 span b{color:var(--ink);font-size:13px}
+.cd-eq3 span.s{background:var(--kc);color:#fff}
+.cd-eq3 span.s b{color:#fff}
+.cd-eq3 i{font-style:normal;color:var(--ink-faint);font-weight:700}
+.cd-payrow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px;font-size:12.5px}
+.cd-mk.solid{background:var(--kc);border-color:var(--kc);color:#fff;height:32px}
+.cd-mk.solid:hover{background:var(--kc);filter:brightness(1.08)}
 /* Day picker: a 7-wide grid of 1–31, all visible. */
 .cd-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;max-width:360px;padding:2px 0 4px}
 .cd-days button{height:36px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:700;font-size:13.5px;cursor:pointer;font-variant-numeric:tabular-nums}
 .cd-days button:hover{border-color:var(--c-cards);color:var(--c-cards)}
 .cd-days button.on{background:var(--c-cards);border-color:var(--c-cards);color:#fff;box-shadow:0 4px 10px color-mix(in srgb,var(--c-cards) 35%,transparent)}
 .cd-days button:focus-visible{outline:2px solid var(--c-cards);outline-offset:2px}
-/* A card needs ~300px; one per row on a phone, as many as fit on a computer. */
-.list.mod-grid:has(> .cd-card){display:grid !important;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr)) !important;gap:12px !important;align-items:start}
-.cd-pay .acts{display:flex;align-items:center;gap:8px;margin-left:auto}
-@media (max-width:600px){.cd-pay .acts{flex-direction:column;align-items:flex-end;gap:6px}.cd-pay .row{flex-wrap:nowrap}}
 
 /* ---------- Profile: coloured menu + one group at a time ---------- */
 .pf { display: grid; gap: 14px; }
