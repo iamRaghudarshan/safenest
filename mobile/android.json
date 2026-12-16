@@ -1,1 +1,6 @@
-{"version": "2.0.3", "build": 263, "notes": "Credit Cards redesigned: Use today and Pay next at the top, and every card drawn as a real card in its own colour with a serial number, its free days and Mark paid.", "filename": "app-release.apk"}
+{
+  "version": "2.0.4",
+  "build": 265,
+  "notes": "Sheets and Docs in colour; Credit Cards can be sorted by Due soonest or Most free days.",
+  "filename": "app-release.apk"
+}
