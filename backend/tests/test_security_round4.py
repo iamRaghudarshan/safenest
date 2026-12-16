@@ -134,3 +134,16 @@ def test_store_required_pages_are_served():
     for path, words in (("/privacy", "Privacy Policy"), ("/delete-account", "Delete your SafeNest account")):
         r = c.get(path)
         assert r.status_code == 200 and words in r.text
+
+
+def test_security_status_adds_up_and_reports_the_account(db):
+    from app import security_audit as sa
+    a = sa.AUDIT
+    assert sum(c["passed"] for c in a["categories"]) == a["passed"]
+    assert sum(c["total"] for c in a["categories"]) == sa.total() == 48
+    ratelimit._buckets.clear()
+    u = _person(db, "someone@example.com")
+    c, h = _authed(u)
+    r = c.get("/api/auth/security", headers=h).json()
+    assert r["account"] == {"two_factor": False, "recovery_left": None}
+    assert r["audit"]["failing"] == 0 and r["audit"]["total"] == 48

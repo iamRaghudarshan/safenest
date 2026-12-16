@@ -114,6 +114,8 @@ export default function Profile() {
           </SettingsGroup>
         )}
 
+        {open.id === 'security' && <SecurityStatus onTwoStep={() => pick('account')} />}
+
         {open.id === 'look' && (
           <div className="pf-looks">
             <div className="pf-opt">
@@ -251,10 +253,11 @@ export default function Profile() {
   )
 }
 
-type GroupId = 'account' | 'look' | 'notify' | 'devices' | 'storage' | 'licence' | 'admin'
+type GroupId = 'account' | 'security' | 'look' | 'notify' | 'devices' | 'storage' | 'licence' | 'admin'
 
 const PROFILE_GROUPS: { id: GroupId; label: string; sub: string; icon: string; colour: string }[] = [
   { id: 'account', label: 'Account & security', sub: 'Password, two-step, who can sign in', icon: '🔐', colour: '#2457e6' },
+  { id: 'security', label: 'Security', sub: 'Your protections, and how SafeNest was checked', icon: '🛡️', colour: '#14a04a' },
   { id: 'look', label: 'Look & feel', sub: 'Theme, colour and bars', icon: '🎨', colour: '#7c4ddb' },
   { id: 'notify', label: 'Notifications', sub: 'Daily reminder and history', icon: '🔔', colour: '#e08a1e' },
   { id: 'devices', label: 'Connect devices', sub: 'Web address, Wi-Fi, keep it running', icon: '📶', colour: '#1d8fc4' },
@@ -1179,6 +1182,77 @@ function ChangePassword({ onClose }: { onClose: () => void }) {
       <button className="btn block" disabled={!valid || busy} onClick={submit}>{busy ? 'Saving…' : 'Update password'}</button>
     </Sheet>
   )
+}
+
+type SecurityReport = {
+  account: { two_factor: boolean; recovery_left: number | null }
+  audit: {
+    checked: string; passed: number; waiting: number; accepted: number; failing: number; total: number
+    categories: { key: string; label: string; passed: number; total: number; note: string }[]
+    disclaimer: string
+  }
+}
+
+/** Profile › Security: this account's protections first (the part the person
+ *  can act on), then the result of the last audit of SafeNest itself. */
+function SecurityStatus({ onTwoStep }: { onTwoStep: () => void }) {
+  const [r, setR] = useState<SecurityReport | null>(null)
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    api<SecurityReport>('/api/auth/security').then(setR)
+      .catch((e) => setErr(errorMessage(e, 'Could not load the security status')))
+  }, [])
+  if (err) return <p className="form-hint warn">{err}</p>
+  if (!r) return <p className="muted">Loading…</p>
+
+  const host = location.hostname
+  const local = host === 'localhost' || host === '127.0.0.1' || /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(host)
+  const https = location.protocol === 'https:'
+  const two = r.account.two_factor
+  const on = [true, two, https || local].filter(Boolean).length
+  const a = r.audit
+  const pct = (n: number) => `${(100 * n / a.total).toFixed(1)}%`
+  const checked = new Date(a.checked + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })
+
+  return <>
+    <SettingsGroup title={`Your account · ${on} of 3 protections on`}>
+      <SettingsRow icon={<IcLock className="ic" />} tint="var(--c-vault)" label="Password"
+        sub="At least 12 characters. Changing it signs out every other device."
+        right={<span className="pill ok">On</span>} />
+      <SettingsRow icon="📱" tint="#2457e6" label="Two-step sign-in"
+        sub={two ? `A code as well as your password${r.account.recovery_left != null ? ` · ${r.account.recovery_left} recovery codes left` : ''}`
+          : 'Off. Anyone with your password can sign in.'}
+        onClick={two ? undefined : onTwoStep}
+        right={two ? <span className="pill ok">On</span> : <span className="pill warn">Turn on</span>} />
+      <SettingsRow icon="🔒" tint="#0e9f9a" label="Secure connection"
+        sub={https ? 'This page is using HTTPS' : local ? 'On your home network' : 'Not encrypted. Use your https:// address.'}
+        right={https || local ? <span className="pill ok">On</span> : <span className="pill danger">Off</span>} />
+    </SettingsGroup>
+
+    <SettingsGroup title="SafeNest itself" footer={`Last checked ${checked}. ${a.disclaimer}`}>
+      <SettingsBlock>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+            <b style={{ fontSize: 34, lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>{a.passed}</b>
+            <span className="muted">of {a.total} checks passed · {a.failing} failing</span>
+          </div>
+          <div aria-hidden="true" style={{ display: 'flex', height: 10, borderRadius: 5, overflow: 'hidden', background: 'var(--line)' }}>
+            <i style={{ width: pct(a.passed), background: 'var(--ok)' }} />
+            <i style={{ width: pct(a.waiting), background: 'var(--warn)' }} />
+            <i style={{ width: pct(a.accepted), background: 'var(--ink-soft)', opacity: .5 }} />
+          </div>
+          <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+            {a.waiting} waiting on a store or account setting · {a.accepted} accepted with a reason
+          </p>
+        </div>
+      </SettingsBlock>
+      {a.categories.map((c) => (
+        <SettingsRow key={c.key} icon="✓" tint={c.passed === c.total ? 'var(--ok)' : 'var(--warn)'}
+          label={c.label} sub={c.note}
+          right={<span className={`pill ${c.passed === c.total ? 'ok' : 'warn'}`}>{c.passed} of {c.total}</span>} />
+      ))}
+    </SettingsGroup>
+  </>
 }
 
 /** Deleting your own account — required by both app stores. The server says

@@ -637,6 +637,22 @@ def change_password(body: ChangePwIn, request: Request,
     return {"ok": True, "token": create_token(user)}
 
 
+# ------------------------------------------------------- security status ---
+
+@router.get("/security")
+def security_status(user: User = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    """Profile > Security: this account's own protections, and the result of
+    the last audit of SafeNest itself (security_audit.py)."""
+    from .. import security_audit
+    left = len(json.loads(user.recovery_codes or "[]"))
+    two = _needs_second_factor(db, user)
+    return {
+        "account": {"two_factor": two, "recovery_left": left if two else None},
+        "audit": {**security_audit.AUDIT, "total": security_audit.total()},
+    }
+
+
 # ------------------------------------------------------ deleting yourself ---
 #
 # Both stores require it (Google Play's account-deletion policy, App Store
