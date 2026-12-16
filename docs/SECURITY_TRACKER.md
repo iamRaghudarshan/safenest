@@ -1,5 +1,27 @@
 # SafeNest security tracker
 
+## Result (phase 6 retest, 16 Dec 2026)
+
+**48 items: 43 PASS, 3 BLOCKED (owner action), 2 N/A (accepted, with reasons). 0 FAIL.**
+
+Retest evidence: backend suite 378 passed; phone suite 1444 passed (8 skipped);
+`flutter analyze` and `tsc` clean; pip-audit, npm audit: 0 vulnerabilities;
+gitleaks over both repos: only the 4 known historical hits (S-01, S-02), nothing new.
+
+Not proven yet, and not claimed:
+- The live server runs the old code until it is restarted; the phone fixes
+  (delete account, location disclosure, iOS privacy manifest) reach phones
+  only in the next build. Nothing was tested on a device (owner: no emulator).
+- No dynamic scan (ZAP, MobSF) could be run here. This is a code-level audit
+  with unit tests, not a penetration test, and it does not make the app
+  "100% secure" or guarantee store approval.
+
+Open, owner-side: S-01 (restrict Firebase keys in Google Cloud), M-01b (Play
+Console location declarations), M-03 (Play build without self-update, or
+stay sideload-only). Review the wording of `/privacy` and `/delete-account`.
+
+---
+
 Audit started 16 Dec 2026. Scope: backend (FastAPI), web frontend (React),
 phone app (Flutter, Android + iOS), hosting on this PC behind a Cloudflare
 tunnel. Status values: PASS (verified), FAIL (open), BLOCKED (needs access or
@@ -69,6 +91,23 @@ Tests: 377 passed.
 | A-10 | No public privacy policy URL | website | Store blocker | Play User Data policy; App Store 5.1.1(i) | `backend/storefront/privacy.html` at `/privacy`, written from the code: what stays on the user's computer, phone permissions and why, everything that leaves the computer (licence check-in fields from `licensing.about_this_copy`, FCM, OpenStreetMap tiles fetched by the server, own mail server, Cloudflare), site forms, retention, deletion | `test_store_required_pages_are_served` | PASS (owner to review the wording; it is a legal text) |
 | A-11 | No public account-deletion URL | website | Store blocker (Play) | Play account-deletion policy | `backend/storefront/delete-account.html` at `/delete-account`: steps for phone and web, what is deleted, the owner exception, publisher-held data | Same test | PASS (owner to confirm the "within 30 days" commitment) |
 
+## Phase 5 — phone apps and store compliance (16 Dec 2026)
+
+| ID | Finding | Component | Severity | Standard | Fix | Evidence | Status |
+|---|---|---|---|---|---|---|---|
+| M-01a | Background location requested with no in-app explanation first | safenest-mobile `track_screen.dart` | Store blocker (Play) | Play prominent-disclosure policy; MASVS-PRIVACY | A disclosure dialog before the system prompt names the data, says "even when the app is closed or not in use", says where it goes; nothing is asked unless the person taps Continue; skipped once "all the time" is already granted | `flutter analyze` clean | PASS (code; on a phone after a build) |
+| M-01b | Play Console declarations for ACCESS_BACKGROUND_LOCATION and FOREGROUND_SERVICE_LOCATION (form + short video) | Play Console | Store blocker (Play) | Play permissions policy | Owner fills the forms when a Play listing exists | — | BLOCKED (owner, Play Console) |
+| M-01c | Manifest comment claimed location is not requested | `AndroidManifest.xml` | Info | — | Comment corrected | — | PASS |
+| M-02 | No iOS privacy manifest | `ios/Runner/PrivacyInfo.xcprivacy` | Store blocker (iOS) | Apple privacy-manifest requirement (May 2024) | Added and wired into the Runner target's resources: no tracking, no tracking domains, FileTimestamp C617.1 (the app's own cache/temp files), UserDefaults CA92.1 | plistlib parses it; 4 project.pbxproj entries match the existing alarm.wav pattern. Proved only by the next iOS CI build | PASS (pending CI build) |
+| M-03 | In-app APK self-update + REQUEST_INSTALL_PACKAGES | safenest-mobile | Store blocker (Play only) | Play Device and Network Abuse policy | Not allowed on Play; fine for the sideloaded app as distributed today | — | BLOCKED (owner decision: separate Play build or stay sideload-only) |
+| M-04 | Cleartext traffic | `network_security_config.xml`, `Session.normaliseAddress` | — | MASVS-NETWORK | — | Cleartext only to loopback, emulator alias and `.local`; Dart client allows http only to private addresses; ATS `NSAllowsLocalNetworking` only | PASS |
+| M-05 | Token storage and backups | safenest-mobile | — | MASVS-STORAGE | — | Token in Keychain/Keystore (`flutter_secure_storage`); backup and device-transfer rules exclude secure storage, databases and files | PASS |
+| M-06 | WebView | `sheet_editor_screen.dart` | — | MASVS-PLATFORM | — | No JavaScript bridge; navigation limited to the user's own server (`sheetEditorMayNavigate`); session passed as a 90 s single-use code, never the token in a URL | PASS |
+| M-07 | Secrets in logs | phone, web | — | MASVS-STORAGE / CWE-532 | — | grep: no token, password or secret value printed (only messages about them) | PASS |
+| M-08 | Exported Android components | manifest | — | MASVS-PLATFORM | — | Only the launcher activity is exported; both notification receivers `exported=false` | PASS |
+| M-09 | iOS permission explanations | `Info.plist` | — | App Store 5.1.1 | — | Photos, add photos, camera, microphone, speech, Face ID, local network, location (in use + always) all present and specific | PASS |
+| M-10 | Web session token is in localStorage (readable by any script that runs on the page) | web | Info | CWE-922 | Accepted: CSP `script-src 'self'` blocks injected scripts; no third-party scripts | — | N/A (accepted) |
+
 ## Residual risks
 
 | ID | Risk | Why accepted for now | Closes when |
@@ -79,9 +118,6 @@ Tests: 377 passed.
 
 | ID | Finding | Severity | Phase |
 |---|---|---|---|
-| M-01 | Android: REQUEST_INSTALL_PACKAGES, ACCESS_BACKGROUND_LOCATION, FOREGROUND_SERVICE_LOCATION need Play declarations or removal | Store blocker | 5 |
-| M-02 | iOS: no `PrivacyInfo.xcprivacy` | Store blocker | 5 |
-| M-03 | In-app APK self-update is against Play policy | Store blocker (Play build) | 5, owner decision |
 
 Tools not available on this PC: Semgrep, Trivy, OWASP ZAP, MobSF. Device
 testing is BLOCKED (owner: no emulator); iOS builds only in CI.
