@@ -11,8 +11,6 @@ set MEDIA_ROOT=%TEMP%\safenest-demo\media
 set SAFENEST_NO_TUNNEL=1
 set LICENSE_SIGNING_KEY_HEX=
 set PUBLIC_BASE_URL=
-set JWT_SECRET=demo-only-not-a-real-secret-0000000000
-set VAULT_KEY_HEX=00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff
-set MEDIA_SECRET=demo-only-media-secret-000000000000
+call "%~dp0demo_keys.bat"
 cd /d "D:\AI PRO\finmate-react\backend"
 venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8099 --no-access-log
