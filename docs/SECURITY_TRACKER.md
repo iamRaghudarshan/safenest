@@ -1,0 +1,34 @@
+# SafeNest security tracker
+
+Audit started 16 Dec 2026. Scope: backend (FastAPI), web frontend (React),
+phone app (Flutter, Android + iOS), hosting on this PC behind a Cloudflare
+tunnel. Status values: PASS (verified), FAIL (open), BLOCKED (needs access or
+the owner), N/A (with reason). Nothing is PASS without the evidence column.
+
+## Phase 1 — secrets and dependencies (16 Dec 2026)
+
+| ID | Finding | Component | Severity | OWASP / CWE | Fix | Evidence | Status |
+|---|---|---|---|---|---|---|---|
+| S-01 | `firebase.env` committed (2 gitleaks `gcp-api-key` hits) | safenest-mobile | Info | MASVS-STORAGE / CWE-798 | None needed: Firebase client identifiers ship inside every app by design. Hardening: restrict the API keys to the app's package + signing SHA-256 and bundle id in Google Cloud | Key names only: FCM_API_KEY_*, FCM_APP_ID_*, FCM_PROJECT_ID, FCM_SENDER_ID; no server key or service account | BLOCKED (Cloud console, owner) |
+| S-02 | Demo secrets committed in `backend/tools/screenshots/mkdemo.bat`, `demo_env.bat` | backend tools | Low | A02 / CWE-798 | Replace with generated-at-run values | SHA-256 compare: JWT_SECRET, VAULT_KEY_HEX, MEDIA_SECRET all DIFFERENT from live `.env` | FAIL (low) |
+| S-03 | Live `.env` / `.env.bak-*` in git | backend | — | CWE-312 | — | `git ls-files` shows neither tracked | PASS |
+| D-01 | Python packages with known CVEs | backend | — | A06 / CWE-1395 | — | pip-audit 2.10.1: 108 packages, 0 vulnerable | PASS |
+| D-02 | npm packages with known CVEs | frontend | — | A06 / CWE-1395 | — | `npm audit`: 0 at every severity | PASS |
+| D-03 | Dart/Flutter packages with known advisories | safenest-mobile | — | A06 / CWE-1395 | — | OSV querybatch over pubspec.lock: 174 packages, 0 advisories | PASS |
+| C-01 | bandit B202 `tarfile/zip extractall` | backend `app/updates.py:360,364` | — | CWE-22 | False positive | Members validated before extract (`_check_tar_members`/`_check_zip_members`) and the disk re-checked after (`_check_extracted`); Python 3.13 takes the `filter="data"` path | PASS |
+| C-02 | bandit B314 XML parse of untrusted input | backend `app/officedoc.py:81` | — | A05 / CWE-611 | False positive | DTD, entity and external-entity declarations refused by an expat pre-pass before `fromstring` | PASS |
+| C-03 | bandit LOW: 46× try/except/pass, 20× subprocess, 7× B105/B107 "hardcoded password" strings | backend | Info | CWE-703 / CWE-78 | Reviewed in phase 2 alongside each route | — | open |
+
+## Found during discovery, to be worked in later phases
+
+| ID | Finding | Severity | Phase |
+|---|---|---|---|
+| A-01 | Login tokens live 1 year (`jwt_expire_minutes`) | High | 3 |
+| A-02 | No self-service account deletion | Store blocker | 4 |
+| H-01 | No CSP / HSTS / X-Frame-Options / nosniff on API and SPA | Medium | 3 |
+| M-01 | Android: REQUEST_INSTALL_PACKAGES, ACCESS_BACKGROUND_LOCATION, FOREGROUND_SERVICE_LOCATION need Play declarations or removal | Store blocker | 5 |
+| M-02 | iOS: no `PrivacyInfo.xcprivacy` | Store blocker | 5 |
+| M-03 | In-app APK self-update is against Play policy | Store blocker (Play build) | 5, owner decision |
+
+Tools not available on this PC: Semgrep, Trivy, OWASP ZAP, MobSF. Device
+testing is BLOCKED (owner: no emulator); iOS builds only in CI.
