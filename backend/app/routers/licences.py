@@ -18,7 +18,7 @@ from ..config import settings
 from ..database import get_db
 from ..helpers import audit
 from ..models import Broadcast, BroadcastReceipt, License, User, UserModule
-from ..ratelimit import rate_limit
+from ..ratelimit import client_ip, rate_limit
 from ..security import check_password_strength, hash_password, get_current_user, require_admin
 from .auth import ALL_MODULES
 
@@ -811,7 +811,7 @@ def bind(request: Request, body: dict = Body(...), db: Session = Depends(get_db)
             raise HTTPException(403, "This licence could not be activated.")
     else:
         print(f"[licence] legacy bind without proof for {kid} from "
-              f"{request.client.host if request.client else '?'}")
+              f"{client_ip(request)}")
     lic = db.query(License).filter(License.key_id == kid).first()
     if not lic:
         # Same answer as a failed proof: an unknown id must not be told apart
@@ -840,7 +840,7 @@ def _record_checkin(request: Request, lic: License, db: Session) -> None:
     """
     q = request.query_params
     lic.last_seen_at = ist.now()
-    lic.last_ip = (request.client.host if request.client else "")[:45]
+    lic.last_ip = client_ip(request)[:45]
     plat = (q.get("platform") or "")[:20].lower()
     if plat in ("windows", "mac", "linux"):
         lic.last_platform = plat

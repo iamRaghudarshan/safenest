@@ -14,6 +14,7 @@ from ..database import get_db
 from ..helpers import audit
 from ..models import Ticket, TicketMessage, User
 from ..ratelimit import rate_limit
+from ..helpers import one_line
 from ..security import require_admin
 from .branding import app_name
 from .licences import _require_publisher
@@ -51,9 +52,9 @@ def web_support(request: Request, body: dict = Body(...), db: Session = Depends(
     """A support request from the website. Open to anyone; the email identifies them
     and a licence key (if given) ties it to a customer."""
     rate_limit(request, "web-support", limit=5, window=3600)
-    name = (body.get("name") or "").strip()[:120]
+    name = one_line(body.get("name"))[:120]
     email = (body.get("email") or "").strip().lower()[:160]
-    subject = (body.get("subject") or "").strip()[:200]
+    subject = one_line(body.get("subject"))[:200]
     text = (body.get("body") or "").strip()[:5000]
     if not name or not licensing.looks_like_email(email) or len(subject) < 3 or len(text) < 5:
         raise HTTPException(422, "Name, a valid email, a subject and a message are required.")

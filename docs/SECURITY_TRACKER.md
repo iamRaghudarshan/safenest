@@ -22,13 +22,42 @@ the owner), N/A (with reason). Nothing is PASS without the evidence column.
 | C-05 | `shell=True` / `os.system` / `os.popen` (command injection) | backend | — | A03 / CWE-78 | — | grep: none in `app/`; every subprocess call passes an argument list; both PowerShell scripts are constants | PASS |
 | C-06 | 60 swallowed exceptions (B110/B112) | backend | Info | CWE-703 | Reviewed for fail-open in security paths | Only two sit in security files: `routers/vault.py:42` skips an undecryptable row in the owner's own health check; `licensing.py:414` falls back to the last revocation answer when the issuer is unreachable (documented fail-open). The rest are thumbnails, documents, OCR, sheets — best-effort work, not auth or permission checks | PASS |
 
+## Phase 2 — every API route (16 Dec 2026)
+
+Method: the app's real route table, enumerated from the running FastAPI
+object (361 routes); every route without a sign-in dependency read by hand;
+every query fetching a row by id without an owner condition read by hand.
+
+| ID | Finding | Component | Severity | OWASP / CWE | Fix | Evidence | Status |
+|---|---|---|---|---|---|---|---|
+| P-01 | 37 of 361 routes take no sign-in | API | — | API2 / CWE-306 | Each read: sign-in, 2FA, handoff (rate-limited, single-use, 256-bit codes); file links (HMAC-SHA256 owner+name+expiry, constant-time compare, `is_safe_name`); licence/update (key-gated, no enumeration); storage recovery (loopback); openapi.json (loopback, 404 otherwise); storefront/support forms (rate-limited, length-capped) | Route table in `scratchpad/sec/routes.json`; all justified | PASS |
+| P-02 | Sign-in reveals which emails have accounts: 5 bad passwords lock a real account (423) but not an unknown one (401) | `routers/auth.py` login | Medium | A07 / CWE-204 | Unknown addresses lock after the same MAX_ATTEMPTS, bounded in-memory table | `test_unknown_and_real_accounts_lock_identically`: identical status sequences; `test_phantom_table_stays_bounded` | PASS |
+| P-03 | Storage recovery (`retry`, `use-local`) callable by any web page open on the server PC (loopback + no CSRF check) | `routers/storage.py` | Low | A01 / CWE-352 | Refuse when Origin is not loopback, `null`, or Sec-Fetch-Site is cross-site | `test_storage_buttons_refuse_another_sites_page`: 9 cases incl. `127.0.0.1.evil.example` | PASS |
+| P-04 | Video-poster lookup used an unescaped LIKE with the requested name | `routers/gallery.py` media | Low | CWE-155 | `%` `_` `\` escaped, `escape="\\"` | Test + token still required (no leak possible before either) | PASS |
+| P-05 | Client error log: newlines kept, so a report could forge log lines; callers keyed by raw peer (all tunnel traffic = 127.0.0.1); per-address table unbounded | `app/errorlog.py` | Medium | A09 / CWE-117, CWE-770 | Control characters stripped (stack keeps indented lines), real visitor IP, hard cap 2000 | `test_client_error_cannot_forge_log_lines`, `test_client_error_table_stays_bounded` | PASS |
+| P-06 | Licence bind needed only a guessable 32-bit key id to lock an unused licence to another machine; unknown id answered 404 (enumeration) | `routers/licences.py` bind, `licensing.bind_machine` | Low | API2 / CWE-639, CWE-204 | New copies send the signed licence, verified and matched to the id; unknown id answers like a refused proof. Old copies (id only) still bind, logged `[licence] legacy bind` | `test_bind_needs_the_signed_licence_when_one_is_sent`: wrong-id, forged, garbage → 403; real → 200; other machine → 409 | PASS (legacy path: residual, see R-01) |
+| P-07 | Public forms: a line break in a name reached the email alert subject | `storefront.py`, `support.py` | Low | CWE-93 | `helpers.one_line` strips control characters (EmailMessage already refused injection; the alert just failed) | Code review | PASS |
+| P-08 | Licence check-ins and licence requests stored 127.0.0.1 as the visitor IP | `licences.py`, `storefront.py` | Info | A09 | `ratelimit.client_ip` (Cloudflare `cf-connecting-ip`) | Code review | PASS |
+| P-09 | Records folder path and size shown to every household member | `routers/system.py` records_location | Low | CWE-200 | Only to whoever may move the records | Code review | PASS |
+| P-10 | Fetch-by-id without owner condition (IDOR/BOLA) | all routers | — | API1 / CWE-639 | — | 39 such queries, each read: admin/publisher-only routes (dependency verified from the route table), the caller's own row, or ids taken from rows already owner-filtered (`_own_photo_ids`, `_own_album`, `_owned`, tag checks photo AND person) | PASS |
+| P-11 | Uploaded HTML/SVG served inline (stored XSS) | documents, gallery | — | A03 / CWE-79 | — | Documents: only images + PDF inline, type from stored extension; gallery: image/video only, SVG/XML excluded; everything else `attachment` + `application/octet-stream` | PASS |
+| P-12 | Cookies / CSRF on the API | all | — | CWE-352 | — | Auth is a bearer header only; no `set_cookie` / `request.cookies` anywhere | PASS |
+| H-01 | Security headers (was listed as missing — wrong) | API + SPA | — | A05 | — | Live `curl -I https://app.safenesthub.in/api/health`: CSP (script-src 'self', frame-ancestors 'none', object-src 'none'), HSTS 1y incl. subdomains, nosniff, X-Frame-Options DENY, Referrer-Policy no-referrer, Permissions-Policy, COOP/CORP same-origin. Only `style-src 'unsafe-inline'` (React inline styles; not a script vector) | PASS |
+
+Tests: backend suite 372 passed. Live server keeps running the old code until the owner says "restart".
+
+## Residual risks
+
+| ID | Risk | Why accepted for now | Closes when |
+|---|---|---|---|
+| R-01 | Copies installed before this release bind a licence with the id only | Refusing them would stop paying customers activating | Every customer copy is on a build that sends the licence; then make `licence` required in `bind` |
+
 ## Found during discovery, to be worked in later phases
 
 | ID | Finding | Severity | Phase |
 |---|---|---|---|
 | A-01 | Login tokens live 1 year (`jwt_expire_minutes`) | High | 3 |
 | A-02 | No self-service account deletion | Store blocker | 4 |
-| H-01 | No CSP / HSTS / X-Frame-Options / nosniff on API and SPA | Medium | 3 |
 | M-01 | Android: REQUEST_INSTALL_PACKAGES, ACCESS_BACKGROUND_LOCATION, FOREGROUND_SERVICE_LOCATION need Play declarations or removal | Store blocker | 5 |
 | M-02 | iOS: no `PrivacyInfo.xcprivacy` | Store blocker | 5 |
 | M-03 | In-app APK self-update is against Play policy | Store blocker (Play build) | 5, owner decision |

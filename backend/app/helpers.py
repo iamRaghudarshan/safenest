@@ -87,3 +87,12 @@ def audit(db: Session, user_id, action, entity=None, entity_id=None, meta=None,
         meta=json.dumps(meta) if meta else None, created_at=ist.now(),
     ))
     db.commit()
+
+
+def one_line(v) -> str:
+    """A user-typed single-line field (a name, a subject): trimmed, with every
+    control character turned into a space. A line break in a name would
+    otherwise reach an email header, where it either fails the send or, with a
+    looser mail library, injects headers (CWE-93)."""
+    s = str(v if v is not None else "")
+    return " ".join("".join(c if c.isprintable() else " " for c in s).split())

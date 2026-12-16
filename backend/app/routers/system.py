@@ -482,7 +482,11 @@ def records_location(user: User = Depends(get_current_user),
         out["reason"] = "This installation is run from its own folder."
         return out
     if not allowed:
+        # Where the records live and how big they are is the owner's business,
+        # not every household member's (CWE-200).
+        out["path"] = ""
         out["reason"] = "Only the person this copy belongs to can move the records."
+        return out
     try:
         out["size_bytes"] = _dir_size(data)
         out["free_bytes"] = shutil.disk_usage(data).free

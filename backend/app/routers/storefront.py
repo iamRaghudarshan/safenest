@@ -23,7 +23,8 @@ from ..config import settings
 from ..database import get_db, release
 from ..helpers import audit
 from ..models import LicenceRequest, SiteStat, User
-from ..ratelimit import rate_limit
+from ..ratelimit import client_ip, rate_limit
+from ..helpers import one_line
 from ..security import require_admin
 from .branding import app_name
 from .licences import _days, _require_publisher, _row, _seats, issue_and_store
@@ -127,7 +128,7 @@ def request_licence(request: Request, body: dict = Body(...),
     enumerate the customer list. The answer is the same either way.
     """
     rate_limit(request, "licence-request", limit=5, window=3600)
-    name = (body.get("name") or "").strip()[:120]
+    name = one_line(body.get("name"))[:120]
     email = (body.get("email") or "").strip().lower()[:160]
     if not name:
         raise HTTPException(422, "Please enter your name.")
@@ -145,7 +146,7 @@ def request_licence(request: Request, body: dict = Body(...),
         db.add(LicenceRequest(
             name=name, email=email, message=message, platform=platform,
             status="pending",
-            source_ip=(request.client.host if request.client else "")[:45],
+            source_ip=client_ip(request)[:45],
             created_at=ist.now()))
         db.commit()
         # Tell the publisher a new request came in, to the configured 'from' inbox.
