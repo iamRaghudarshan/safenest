@@ -56,6 +56,31 @@ def _problem() -> dict | None:
         return {"reason": "unreadable"}
 
 
+def _same_machine_origin(request: Request) -> bool:
+    """True unless a browser says the request came from another site.
+
+    No Origin and no Sec-Fetch-Site is a non-browser client (curl, the
+    launcher) already confined to loopback by the caller. When a browser sent
+    it, Origin must name a loopback host and Sec-Fetch-Site must not be
+    cross-site.
+    """
+    from urllib.parse import urlsplit
+    if (request.headers.get("sec-fetch-site") or "").lower() == "cross-site":
+        return False
+    origin = (request.headers.get("origin") or "").strip()
+    if not origin:
+        return True
+    if origin == "null":            # sandboxed frame or file:// page
+        return False
+    host = (urlsplit(origin).hostname or "").strip("[]").lower()
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def _at_the_machine(request: Request) -> None:
     """Refuse anything but a request from this computer itself.
 
@@ -73,6 +98,12 @@ def _at_the_machine(request: Request) -> None:
     # machine never does, so the presence of one means "came from elsewhere".
     if any(request.headers.get(h) for h in
            ("cf-connecting-ip", "x-forwarded-for", "x-real-ip", "forwarded")):
+        raise HTTPException(403, "This can only be done on the computer itself.")
+    # A web page open in a browser ON this computer also arrives from loopback,
+    # and a plain form POST needs no CORS preflight -- so any site the owner
+    # visits could press these buttons (CSRF, CWE-352). Browsers always say who
+    # sent the request; only this app's own page, on a loopback address, may.
+    if not _same_machine_origin(request):
         raise HTTPException(403, "This can only be done on the computer itself.")
     try:
         if host and ipaddress.ip_address(host).is_loopback:

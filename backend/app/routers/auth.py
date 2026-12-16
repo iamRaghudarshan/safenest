@@ -41,6 +41,32 @@ ALL_MODULES = ["loans", "cards", "insurance", "investments", "expenses", "remind
 _DUMMY_HASH = hash_password("timing-equalisation-placeholder")
 
 
+#: Failed sign-ins for addresses that have no account: email -> (count, locked
+#: until, monotonic). In memory and bounded; it only has to make a miss look
+#: like a hit, the same MAX_ATTEMPTS / LOCK_MINUTES as a real account.
+_PHANTOM: dict[str, tuple[int, float]] = {}
+_PHANTOM_MAX = 5000
+
+
+def _phantom_failure(email: str) -> int:
+    """Count a failure for a non-existent address; minutes left if now locked."""
+    now = time.monotonic()
+    count, until = _PHANTOM.get(email, (0, 0.0))
+    if until > now:
+        return int((until - now) // 60) + 1
+    count += 1
+    if count >= MAX_ATTEMPTS:
+        _PHANTOM[email] = (0, now + LOCK_MINUTES * 60)
+    else:
+        _PHANTOM[email] = (count, 0.0)
+    if len(_PHANTOM) > _PHANTOM_MAX:
+        for k in [k for k, (_, u) in _PHANTOM.items() if u <= now][: _PHANTOM_MAX // 2]:
+            _PHANTOM.pop(k, None)
+    # A real account answers 401 on the attempt that locks it and 423 after, so
+    # this does too: the lock applies from the NEXT attempt.
+    return 0
+
+
 class LoginIn(BaseModel):
     email: str
     password: str
@@ -86,6 +112,12 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     if not user:
         verify_password(body.password, _DUMMY_HASH)  # constant-ish work on a miss
         audit(db, None, "login_failed", "user", None, {"email": email[:190]}, request=request)
+        # An address with no account locks exactly like a real one, or five
+        # wrong guesses answered "locked" for real accounts only and told an
+        # attacker which emails exist (CWE-204).
+        mins = _phantom_failure(email)
+        if mins:
+            raise HTTPException(status.HTTP_423_LOCKED, f"Account locked. Try again in {mins} min.")
         raise invalid
 
     # A LOCKED ACCOUNT IS REFUSED BEFORE THE PASSWORD IS LOOKED AT.

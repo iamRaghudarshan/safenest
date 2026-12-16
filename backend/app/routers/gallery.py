@@ -312,9 +312,12 @@ def media(variant: str, name: str, t: str = "", db: Session = Depends(get_db)):
         # the original still has to be asked for by its real name.
         stem = os.path.splitext(name)[0]
         if os.path.splitext(name)[1].lower() == ".jpg" and stem:
+            # Escaped: a "%" or "_" in the requested name must match itself,
+            # not stand for any character (CWE-155).
+            esc = stem.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             photo = (db.query(GalleryPhoto)
                      .filter(GalleryPhoto.kind == "video",
-                             GalleryPhoto.filename.like(f"{stem}.%"))
+                             GalleryPhoto.filename.like(f"{esc}.%", escape="\\"))
                      .first())
     if not photo or not verify(photo.user_id, f"{variant}/{name}", t):
         raise HTTPException(404, "Not found")
