@@ -364,7 +364,8 @@ def machine_id() -> str:
 BIND_UNREACHABLE = "__bind_unreachable__"
 
 
-def bind_machine(kid: str, issuer: str, mid: str, timeout: float = 8.0) -> tuple[bool, str]:
+def bind_machine(kid: str, issuer: str, mid: str, timeout: float = 8.0,
+                 licence: str = "") -> tuple[bool, str]:
     """Ask the publisher to bind this licence to this machine, at activation time.
 
     Returns (allowed, reason). FAILS CLOSED: if the publisher is unreachable we do
@@ -377,8 +378,13 @@ def bind_machine(kid: str, issuer: str, mid: str, timeout: float = 8.0) -> tuple
         return False, BIND_UNREACHABLE
     import requests
     try:
+        # The signed licence goes with the id: it proves this copy HOLDS the
+        # licence, so knowing (or guessing) an id is not enough to bind it.
+        body = {"key_id": kid, "machine_id": mid}
+        if licence:
+            body["licence"] = licence
         r = requests.post(f"{issuer.rstrip('/')}/api/licence/bind",
-                          json={"key_id": kid, "machine_id": mid}, timeout=timeout)
+                          json=body, timeout=timeout)
         if r.status_code == 200:
             return True, ""
         try:

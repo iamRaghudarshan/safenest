@@ -793,9 +793,30 @@ def bind(request: Request, body: dict = Body(...), db: Session = Depends(get_db)
     mid = (body.get("machine_id") or "").strip()[:64]
     if not kid or not mid:
         raise HTTPException(422, "Missing licence or machine id")
+    # PROOF OF POSSESSION. A copy from this release on sends the signed licence
+    # itself; it must verify and name this key id. Knowing an id is then not
+    # enough to bind somebody else's unused licence to your own computer.
+    # Copies installed before it send only the id and are still accepted -- a
+    # licence must not stop activating because of an audit -- but logged, so
+    # the legacy path can be closed once no customer needs it.
+    proof = body.get("licence")
+    if proof:
+        pub = settings.license_public_key_hex
+        if not pub and settings.license_signing_key_hex:
+            from cryptography.hazmat.primitives import serialization
+            pub = licensing._private_key(settings.license_signing_key_hex).public_key() \
+                .public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
+        seen = licensing.parse(str(proof)[:8192], pub) if pub else {"state": licensing.INVALID}
+        if seen.get("state") != licensing.OK or seen.get("kid") != kid:
+            raise HTTPException(403, "This licence could not be activated.")
+    else:
+        print(f"[licence] legacy bind without proof for {kid} from "
+              f"{request.client.host if request.client else '?'}")
     lic = db.query(License).filter(License.key_id == kid).first()
     if not lic:
-        raise HTTPException(404, "Unknown licence")
+        # Same answer as a failed proof: an unknown id must not be told apart
+        # from a refused one (CWE-204).
+        raise HTTPException(403, "This licence could not be activated.")
     if lic.revoked_at:
         raise HTTPException(403, "This licence has been withdrawn.")
     if not lic.machine_id:
@@ -925,7 +946,7 @@ def activate(request: Request, body: dict = Body(...),
     # publisher is unreachable.
     issuer = settings.license_check_url or payload.get("issuer") or ""
     allowed, reason = licensing.bind_machine(payload.get("kid", ""), issuer,
-                                             licensing.machine_id())
+                                             licensing.machine_id(), licence=token.strip())
     if not allowed:
         if reason == licensing.BIND_UNREACHABLE:
             raise HTTPException(503, "Couldn't reach the activation server. Connect this "

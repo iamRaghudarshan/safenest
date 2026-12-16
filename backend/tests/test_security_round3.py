@@ -96,3 +96,79 @@ def test_poster_lookup_escapes_like_wildcards():
     from app.routers import gallery
     src = inspect.getsource(gallery.media)
     assert 'escape="\\\\"' in src and 'replace("%", "\\\\%")' in src
+
+
+# ---------------------------------------------------------------- 4. licence bind
+
+
+def _keys():
+    import secrets as _s
+    from cryptography.hazmat.primitives import serialization
+    from app import licensing
+    priv = _s.token_hex(32)
+    pub = licensing._private_key(priv).public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
+    return priv, pub
+
+
+def test_bind_needs_the_signed_licence_when_one_is_sent(db, monkeypatch):
+    from app import licensing
+    from app.config import settings
+    from app.models import License
+    from app.routers import licences
+    priv, pub = _keys()
+    monkeypatch.setattr(settings, "license_signing_key_hex", priv)
+    monkeypatch.setattr(settings, "license_public_key_hex", pub)
+    now = ist.now()
+    for kid in ("L-AAAA0001", "L-AAAA0002"):
+        db.add(License(key_id=kid, name="C", email=f"{kid}@example.com", role="user",
+                       issued_on=ist.today(), token="x", created_at=now, updated_at=now))
+    db.commit()
+    good, _ = licensing.issue(priv, key_id="L-AAAA0001", name="C", email="c@example.com",
+                              days=30, role="user", issuer="https://x", note="", seats=1)
+    other, _ = licensing.issue(priv, key_id="L-AAAA0002", name="C", email="c@example.com",
+                               days=30, role="user", issuer="https://x", note="", seats=1)
+    c = _client(licences.public)
+
+    def bind(**body):
+        from app import ratelimit
+        ratelimit._buckets.clear()
+        return c.post("/api/licence/bind", json=body).status_code
+
+    # A licence for a DIFFERENT id, a forged one and garbage are all refused.
+    assert bind(key_id="L-AAAA0001", machine_id="m1", licence=other) == 403
+    assert bind(key_id="L-AAAA0001", machine_id="m1", licence=good[:-4] + "AAAA") == 403
+    assert bind(key_id="L-AAAA0001", machine_id="m1", licence="nonsense") == 403
+    # The real one binds; the same machine again is fine; another is refused.
+    assert bind(key_id="L-AAAA0001", machine_id="m1", licence=good) == 200
+    assert bind(key_id="L-AAAA0001", machine_id="m1", licence=good) == 200
+    assert bind(key_id="L-AAAA0001", machine_id="m2", licence=good) == 409
+    # An unknown id answers exactly like a refused proof.
+    assert bind(key_id="L-FFFFFFFF", machine_id="m1") == 403
+
+
+# ---------------------------------------------------------------- 5. error log
+
+
+def test_client_error_cannot_forge_log_lines(tmp_path, monkeypatch):
+    from app import errorlog
+    log = tmp_path / "errors.log"
+    monkeypatch.setattr(errorlog, "LOG", str(log))
+    errorlog._recent.clear()
+    c = _client(errorlog.router)
+    c.post("/api/system/client-error", json=[{
+        "where": "x\n2026-12-16 10:00:00  SERVER ref=deadbeef GET /api/admin",
+        "message": "boom\r\nFAKE LINE", "stack": "a\nb\x1b[31m"}])
+    lines = log.read_text(encoding="utf-8").splitlines()
+    assert not any(l.startswith("2026-12-16 10:00:00  SERVER") for l in lines)
+    assert not any(l.startswith("FAKE LINE") for l in lines)
+    assert "\x1b" not in log.read_text(encoding="utf-8")
+    assert lines[1].startswith("    a") and lines[2].startswith("    b")
+
+
+def test_client_error_table_stays_bounded():
+    from app import errorlog
+    errorlog._recent.clear()
+    for i in range(2500):
+        errorlog._allowed(f"10.0.{i // 250}.{i % 250}")
+    assert len(errorlog._recent) <= 2001

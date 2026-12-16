@@ -48,7 +48,22 @@ def _write(lines: list[str]) -> None:
 
 
 def _clip(v, n: int) -> str:
-    return str(v if v is not None else "")[:n].replace("\r", " ")
+    """One log line's worth of a client-supplied value.
+
+    Every control character goes, newlines included: a report is written by
+    whoever calls the endpoint, and a "message" carrying a line break could
+    otherwise forge whole entries -- a fake SERVER line, say (CWE-117).
+    """
+    s = str(v if v is not None else "")[:n]
+    return "".join(c if c.isprintable() else " " for c in s)
+
+
+def _clip_block(v, n: int) -> str:
+    """A stack trace: line breaks kept (each becomes an indented line), every
+    other control character removed."""
+    s = str(v if v is not None else "")[:n]
+    return "\n".join("".join(c if c.isprintable() else " " for c in line)
+                     for line in s.splitlines())
 
 
 def new_ref() -> str:
@@ -72,6 +87,12 @@ PER_MINUTE = 20
 
 def _allowed(key: str) -> bool:
     now = time.monotonic()
+    if len(_recent) >= 2000:         # bounded: a stream of new addresses must not grow it
+        for k in [k for k, q in _recent.items() if not q or now - q[-1] > 60]:
+            _recent.pop(k, None)
+        if len(_recent) >= 2000:     # a burst inside one minute: drop the quietest half
+            for k in sorted(_recent, key=lambda k: _recent[k][-1] if _recent[k] else 0)[:1000]:
+                _recent.pop(k, None)
     q = _recent[key]
     while q and now - q[0] > 60:
         q.popleft()
@@ -90,7 +111,10 @@ def client_error(request: Request, entries: list[dict] = Body(default=[])):
     (20 a minute per address, 10 entries a request, every field clipped) and
     why it only ever appends to a log - it reads nothing and changes nothing.
     """
-    ip = request.client.host if request.client else "?"
+    # The real visitor, not the tunnel's 127.0.0.1 -- or every internet caller
+    # would share (and could use up) one allowance.
+    from .ratelimit import client_ip
+    ip = _clip(client_ip(request), 64)
     if not isinstance(entries, list) or not _allowed(ip):
         return {"ok": False}
     stamp = ist.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -102,7 +126,7 @@ def client_error(request: Request, entries: list[dict] = Body(default=[])):
         lines.append(f"{stamp}  {src} {_clip(e.get('where'), 80)} | {_clip(e.get('message'), 400)}"
                      f" | app {_clip(e.get('version'), 20)} | {_clip(e.get('agent'), 160)} | from {ip}")
         if e.get("stack"):
-            lines.append("    " + _clip(e.get("stack"), 3000).replace("\n", "\n    "))
+            lines.append("    " + _clip_block(e.get("stack"), 3000).replace("\n", "\n    "))
     if lines:
         _write(lines)
     return {"ok": True}
