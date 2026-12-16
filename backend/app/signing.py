@@ -11,12 +11,12 @@ import time
 
 from .config import settings
 
-_KEY = settings.media_secret.encode()
 
 
-def _mac(owner_id: int, name: str, exp: int) -> str:
+def _mac(owner_id: int, name: str, exp: int, key: str | None = None) -> str:
     msg = f"{owner_id}:{name}:{exp}".encode()
-    return hmac.new(_KEY, msg, hashlib.sha256).hexdigest()[:32]
+    k = (key if key is not None else settings.media_secret).encode()
+    return hmac.new(k, msg, hashlib.sha256).hexdigest()[:32]
 
 
 def sign(owner_id: int, name: str, ttl: int | None = None) -> str:
@@ -49,4 +49,10 @@ def verify(owner_id: int, name: str, token: str) -> bool:
         return False
     if exp < time.time():
         return False
-    return hmac.compare_digest(mac, _mac(owner_id, name, exp))
+    # During a rotation (docs/KEY_ROTATION.md) a URL handed out under the
+    # previous secret stays valid until it expires; new ones use the new one.
+    # Both are compared, so timing does not say which secret matched.
+    ok = hmac.compare_digest(mac, _mac(owner_id, name, exp))
+    if settings.media_secret_legacy:
+        ok = hmac.compare_digest(mac, _mac(owner_id, name, exp, settings.media_secret_legacy)) or ok
+    return ok

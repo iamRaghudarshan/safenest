@@ -112,6 +112,27 @@ def needs_rotation(token: str, aad: bytes | None = None) -> bool:
             return False  # unreadable by either key — leave it alone
 
 
+def _reencrypt_v1_column(db, model_name: str, field: str) -> int:
+    """Move one v1-encrypted column from the legacy key to the current one."""
+    from sqlalchemy.exc import SQLAlchemyError
+    from . import models
+    model = getattr(models, model_name)
+    col = getattr(model, field)
+    moved = 0
+    try:
+        rows = db.query(model.id, col).filter(col.isnot(None), col != "").all()
+        for rid, token in rows:
+            if needs_rotation(token):
+                plain = _decrypt_with(_LEGACY, token)
+                db.query(model).filter(model.id == rid).update(
+                    {col: encrypt(plain)}, synchronize_session=False)
+                moved += 1
+    except SQLAlchemyError:
+        db.rollback()          # column not migrated yet on this database: nothing to move
+        return 0
+    return moved
+
+
 def reencrypt_legacy_items(db) -> int:
     """Re-encrypt every vault secret still under the legacy key. Idempotent;
     returns how many rows were moved. Rows readable by neither key are skipped.
@@ -129,6 +150,13 @@ def reencrypt_legacy_items(db) -> int:
                 plain = _decrypt_with(_LEGACY, token, aad)
                 setattr(row, field, encrypt_vault(plain, row.user_id, row.id, name))
                 moved += 1
+    # The vault key also protects two things that are not vault rows: every
+    # authenticator-app secret and the mail server's password. Left behind,
+    # they became unreadable the moment VAULT_KEY_LEGACY_HEX was deleted -- the
+    # startup message said it was safe to -- which locked every 2FA user out
+    # and stopped all mail. They are v1 (no row binding) and stay v1.
+    moved += _reencrypt_v1_column(db, "User", "totp_secret_enc")
+    moved += _reencrypt_v1_column(db, "MailSettings", "password_enc")
     if moved:
         db.commit()
     return moved

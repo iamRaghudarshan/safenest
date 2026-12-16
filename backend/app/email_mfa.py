@@ -104,9 +104,10 @@ def mask(email: str) -> str:
 
 # -------------------------------------------------------------- the codes ---
 
-def _digest(uid: int, purpose: str, code: str) -> str:
+def _digest(uid: int, purpose: str, code: str, secret: str | None = None) -> str:
     msg = f"{uid}:{purpose}:{code}".encode()
-    return hmac.new(settings.jwt_secret.encode(), msg, hashlib.sha256).hexdigest()
+    key = (secret if secret is not None else settings.jwt_secret).encode()
+    return hmac.new(key, msg, hashlib.sha256).hexdigest()
 
 
 def _clean(code: str) -> str:
@@ -203,7 +204,11 @@ def verify(uid: int, purpose: str, code: str) -> bool:
             return None, False
         if e["exp"] <= now:
             return None, False
-        if len(code) == CODE_DIGITS and hmac.compare_digest(e["hash"], wanted):
+        match = hmac.compare_digest(e["hash"], wanted)
+        if settings.jwt_secret_legacy:         # a code sent just before a rotation
+            match = hmac.compare_digest(
+                e["hash"], _digest(uid, purpose, code, settings.jwt_secret_legacy)) or match
+        if len(code) == CODE_DIGITS and match:
             return None, True                      # single use
         e["tries"] += 1
         return (None if e["tries"] >= MAX_TRIES else e), False

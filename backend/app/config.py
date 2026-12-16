@@ -41,6 +41,9 @@ class Settings(BaseSettings):
 
     # --- session tokens ---
     jwt_secret: str                        # required
+    #: The PREVIOUS jwt_secret, only while rotating (docs/KEY_ROTATION.md).
+    #: Tokens it signed keep working; everything new is signed with jwt_secret.
+    jwt_secret_legacy: str = ""
     jwt_algorithm: str = "HS256"
     # A YEAR, not 8 hours. A phone is a personal device the owner expects to stay
     # signed in on — an 8-hour token meant re-typing the password almost every time
@@ -55,6 +58,7 @@ class Settings(BaseSettings):
 
     # --- signed media URLs (gallery photos) ---
     media_secret: str                      # required
+    media_secret_legacy: str = ""          # previous one, only during rotation
     media_url_ttl: int = 86400             # 24h
 
     #: Biggest document, in megabytes. 25 was hard-coded and there was no way to
@@ -218,6 +222,16 @@ class Settings(BaseSettings):
             )
         if len(v) < 32:
             raise ValueError(f"{info.field_name} must be at least 32 characters")
+        return v
+
+    @field_validator("jwt_secret_legacy", "media_secret_legacy")
+    @classmethod
+    def _strong_legacy(cls, v: str, info) -> str:
+        """Empty (no rotation under way) or held to the same bar as the live one."""
+        if not v:
+            return v
+        if v in _BURNED or len(v) < 32:
+            raise ValueError(f"{info.field_name} must be the previous real secret (32+ characters)")
         return v
 
     @field_validator("vault_key_hex")

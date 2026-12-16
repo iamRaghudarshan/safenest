@@ -12,7 +12,7 @@ from fastapi.security import OAuth2PasswordBearer
 # status is not worth carrying for a library doing two lines of work. PyJWT does
 # the same job and drops ecdsa, rsa and pyasn1 with it.
 import jwt
-from jwt import PyJWTError
+from jwt import InvalidSignatureError, PyJWTError
 from sqlalchemy.orm import Session
 
 from . import shared_state
@@ -109,6 +109,21 @@ def _2fa_key(jti: str) -> str:
     return f"2fa:{jti}"[:190]
 
 
+def decode_token(token: str, **kw) -> dict:
+    """jwt.decode under the live secret, then the previous one during a rotation.
+
+    Only a bad SIGNATURE falls through to the legacy secret; an expired or
+    malformed token fails exactly as before. See docs/KEY_ROTATION.md."""
+    try:
+        return jwt.decode(token, settings.jwt_secret,
+                          algorithms=[settings.jwt_algorithm], **kw)
+    except InvalidSignatureError:
+        if not settings.jwt_secret_legacy:
+            raise
+        return jwt.decode(token, settings.jwt_secret_legacy,
+                          algorithms=[settings.jwt_algorithm], **kw)
+
+
 def create_2fa_challenge(user: User) -> str:
     """A token that proves the PASSWORD step passed, and nothing else.
 
@@ -144,8 +159,7 @@ def read_2fa_challenge(token: str, *, count: bool = True) -> tuple[int, int] | N
     never be replayed at all.
     """
     try:
-        payload = jwt.decode(token, settings.jwt_secret,
-                             algorithms=[settings.jwt_algorithm])
+        payload = decode_token(token)
         if payload.get("typ") != "2fa":
             return None
         uid = int(payload.get("sub"))
@@ -179,9 +193,7 @@ def read_2fa_challenge(token: str, *, count: bool = True) -> tuple[int, int] | N
 def spend_2fa_challenge(token: str) -> None:
     """Burn a challenge so a correct code cannot be presented twice."""
     try:
-        payload = jwt.decode(token, settings.jwt_secret,
-                             algorithms=[settings.jwt_algorithm],
-                             options={"verify_exp": False})
+        payload = decode_token(token, options={"verify_exp": False})
         jti = payload.get("jti")
         exp = float(payload.get("exp", 0))
     except (PyJWTError, TypeError, ValueError):
@@ -216,7 +228,7 @@ def get_current_user(token: str = Depends(oauth2), db: Session = Depends(get_db)
     if not token:
         raise cred_exc
     try:
-        payload = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+        payload = decode_token(token)
         # A half-finished sign-in is NOT a session. Without this, the challenge
         # handed out after a correct password would work as a bearer token and
         # the second factor could simply be skipped by using it directly.
