@@ -1,1 +1,1 @@
-{"version": "2.0.2", "build": 261, "notes": "Backup: photos and videos counted separately, a list of what is not backed up yet with a mark on every photo, it asks before re-sending photos deleted on your computer, and items stuck in iCloud are tried again on Wi-Fi.", "filename": "app-release.apk"}
+{"version": "2.0.3", "build": 263, "notes": "Credit Cards redesigned: Use today and Pay next at the top, and every card drawn as a real card in its own colour with a serial number, its free days and Mark paid.", "filename": "app-release.apk"}
