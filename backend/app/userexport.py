@@ -84,6 +84,15 @@ def export_for_user(target: Path, user_id: int) -> dict:
             account = dict(row)
             account["role"] = "admin"      # sole owner of their own copy
             account["status"] = "active"
+            # The authenticator secret is under THIS server's key, and the copy
+            # gets a new one: copied as it was, it could not be read there and
+            # a member with 2FA on was locked out of their own copy.
+            if account.get("totp_secret_enc"):
+                try:
+                    account["totp_secret_enc"] = crypto.encrypt_with(
+                        new_key, crypto.decrypt(account["totp_secret_enc"]))
+                except Exception:
+                    unreadable += 1
             dst.execute(insert(users), [account])
             counts["users"] = 1
 
@@ -92,7 +101,7 @@ def export_for_user(target: Path, user_id: int) -> dict:
                 rows = [dict(r) for r in
                         src.execute(select(table).where(table.c.user_id == user_id)).mappings()]
                 if name == "vault_items":
-                    unreadable = _reencrypt(rows, new_key)
+                    unreadable += _reencrypt(rows, new_key)
                 if name == "user_modules":
                     # Their existing grants come across, then anything missing is
                     # added — a restricted account still gets a complete own copy.

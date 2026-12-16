@@ -133,15 +133,52 @@ def _reencrypt_v1_column(db, model_name: str, field: str) -> int:
     return moved
 
 
+def _encrypt_column_at_rest(db, model_name: str, field: str) -> int:
+    """Bring an EncryptedText column up to date: plain text from before the
+    column was encrypted, or ciphertext under the legacy vault key, is written
+    again under the current key. Reads the RAW stored value, since the column
+    type would hand back the decrypted one and hide which case a row is in."""
+    from sqlalchemy import text
+    from sqlalchemy.exc import SQLAlchemyError
+    from sqlalchemy.orm.attributes import flag_modified
+    from . import models
+    model = getattr(models, model_name)
+    table = model.__tablename__
+    moved = 0
+    try:
+        rows = db.execute(text(f"SELECT id, {field} FROM {table} "
+                               f"WHERE {field} IS NOT NULL AND {field} != ''")).all()
+        for rid, raw in rows:
+            if raw.startswith(models.ENC_PREFIX):
+                if not needs_rotation(raw[len(models.ENC_PREFIX):]):
+                    continue
+                plain = _decrypt_with(_LEGACY, raw[len(models.ENC_PREFIX):])
+            else:
+                plain = raw
+            obj = db.get(model, rid)
+            setattr(obj, field, plain)
+            flag_modified(obj, field)          # same value as loaded: force the write
+            moved += 1
+    except SQLAlchemyError:
+        db.rollback()          # table or column not there yet on this database
+        return 0
+    return moved
+
+
 def reencrypt_legacy_items(db) -> int:
     """Re-encrypt every vault secret still under the legacy key. Idempotent;
     returns how many rows were moved. Rows readable by neither key are skipped.
     Moved rows are written as v2, bound to their row."""
+    # Plain-text tunnel tokens are encrypted on the first start after upgrading,
+    # whether or not a key rotation is under way.
+    moved = (_encrypt_column_at_rest(db, "Hosting", "tunnel_token")
+             + _encrypt_column_at_rest(db, "License", "tunnel_token"))
     if _LEGACY is None:
-        return 0
+        if moved:
+            db.commit()
+        return moved
     from .models import VaultItem
 
-    moved = 0
     for row in db.query(VaultItem).all():
         for field, name in (("password_enc", "password"), ("notes_enc", "notes")):
             token = getattr(row, field)

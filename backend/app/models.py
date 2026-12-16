@@ -56,6 +56,39 @@ class FlexDateTime(TypeDecorator):
         return _parse(value, want_date=False)
 
 
+ENC_PREFIX = "enc1:"
+
+
+class EncryptedText(TypeDecorator):
+    """Text kept AES-GCM encrypted under the vault key, read back as plain text.
+
+    For credentials the app must USE, not just check (a Cloudflare tunnel token),
+    so they cannot be hashed. In plain text they sat readable in the database
+    and in every rolling backup (backup.py); a copy of either let someone run
+    the tunnel and answer on the customer's address. Values written before this
+    existed have no prefix and are returned as they are; startup rewrites them
+    (crypto.reencrypt_legacy_items). A value no key can open reads as "" and
+    the owner sets the token again, rather than the app failing to start.
+    """
+    impl = Text
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if value is None or value == "":
+            return value
+        from . import crypto
+        return ENC_PREFIX + crypto.encrypt(str(value))
+
+    def process_result_value(self, value, dialect):
+        if not value or not value.startswith(ENC_PREFIX):
+            return value
+        from . import crypto
+        try:
+            return crypto.decrypt(value[len(ENC_PREFIX):])
+        except Exception:
+            return ""
+
+
 class User(Base):
     __tablename__ = "users"
     id = Column(Integer, primary_key=True)
@@ -928,7 +961,7 @@ class License(Base):
     # the customer's copy to stop using it.
     hostname = Column(String(255), index=True)             # "meera.example.com"
     tunnel_id = Column(String(64))
-    tunnel_token = Column(Text)
+    tunnel_token = Column(EncryptedText)
 
     # What the customer's copy reports when it checks in. Operational facts only —
     # which machine, which build, when it was last alive — so the publisher can
@@ -1176,7 +1209,7 @@ class Hosting(Base):
     # credential: it is never returned to the browser in full.
     tunnel_hostname = Column(String(255), default="")
     tunnel_id = Column(String(64), default="")
-    tunnel_token = Column(Text)
+    tunnel_token = Column(EncryptedText)
     updated_at = Column(FlexDateTime)
     updated_by = Column(Integer)
 
