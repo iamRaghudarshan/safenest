@@ -1,6 +1,6 @@
 {
-  "version": "2.0.4",
-  "build": 265,
-  "notes": "Sheets and Docs in colour; Credit Cards can be sorted by Due soonest or Most free days.",
+  "version": "2.0.5",
+  "build": 266,
+  "notes": "New Home: a sky header, Media, Files, Reminders and Due this week tiles, recent media, and shortcuts you can choose yourself.",
   "filename": "app-release.apk"
 }
