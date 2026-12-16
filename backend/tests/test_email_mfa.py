@@ -223,7 +223,8 @@ def test_asking_for_a_code_does_not_spend_the_challenges_tries(db, outbox, clock
         clock.advance(61)
     import jwt
     jti = jwt.decode(ch, options={"verify_signature": False})["jti"]
-    assert security._used_2fa[jti]["tries"] == 0
+    from app import shared_state
+    assert shared_state.get(security._2fa_key(jti))["tries"] == 0
     r = c.post("/api/auth/login/2fa", json={"challenge": ch, "code": outbox.last_code(),
                                             "method": "email"})
     assert r.status_code == 200
@@ -357,7 +358,9 @@ def test_codes_are_stored_hashed(db, outbox):
     u = _email_user(db)
     email_mfa.send_code(db, u, email_mfa.LOGIN)
     code = outbox.last_code()
-    assert code not in repr(email_mfa._codes)
+    from app import shared_state
+    stored = shared_state.get(email_mfa._code_key(u.id, email_mfa.LOGIN))
+    assert stored and code not in repr(stored)
 
 
 def test_wrong_email_codes_count_towards_the_lockout(db, outbox, clock):

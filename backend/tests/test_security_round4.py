@@ -1,8 +1,8 @@
 """Fourth security round (16 Dec 2026, audit phase 3) — one test per fix.
 
-  1. The rate limiter's clean-up judges each bucket by its own window, so a
-     short-window route no longer resets a long-window sign-in counter.
-  2. The limiter's table has a hard size cap.
+  1. Rate limits are judged per bucket and kept in the database
+     (security_state), so they survive a restart and are shared by workers.
+  2. Expired security state is swept.
   3. Guessing the current password through a signed-in session is limited per
      account, not only per address.
 
@@ -28,27 +28,37 @@ def _req(ip: str):
     return SimpleNamespace(client=SimpleNamespace(host=ip), headers={})
 
 
-def test_short_window_cleanup_keeps_long_window_counts(monkeypatch):
-    ratelimit._buckets.clear()
-    clock = [1000.0]
-    monkeypatch.setattr(ratelimit.time, "time", lambda: clock[0])
+def test_short_window_activity_keeps_long_window_counts():
     for _ in range(3):
         ratelimit.rate_limit(_req("9.9.9.9"), "hourly", limit=3, window=3600)
-    clock[0] += 120                       # quiet for two minutes
-    for i in range(6000):                 # a 60 s route pushes the table past its prune point
-        ratelimit.rate_limit(_req(f"10.0.{i // 250}.{i % 250}"), "minutely", limit=5, window=60)
+    for i in range(50):                   # plenty of traffic on a 60 s route
+        ratelimit.rate_limit(_req(f"10.0.0.{i}"), "minutely", limit=5, window=60)
     with pytest.raises(HTTPException) as e:
         ratelimit.rate_limit(_req("9.9.9.9"), "hourly", limit=3, window=3600)
     assert e.value.status_code == 429
 
 
-def test_limiter_table_has_a_hard_cap(monkeypatch):
-    ratelimit._buckets.clear()
-    monkeypatch.setattr(ratelimit, "_MAX_BUCKETS", 1000)
-    monkeypatch.setattr(ratelimit.time, "time", lambda: 5000.0)
-    for i in range(6000):
-        ratelimit.rate_limit(_req(f"10.1.{i // 250}.{i % 250}"), "x", limit=5, window=3600)
-    assert len(ratelimit._buckets) <= 5000
+def test_limits_survive_a_restart(db):
+    """The counts are rows in security_state, not process memory."""
+    from app import shared_state
+    from app.models import SecurityState
+    for _ in range(3):
+        ratelimit.rate_limit(_req("9.9.9.8"), "login", limit=3, window=300)
+    shared_state._mem.clear()             # all a restart would lose
+    assert db.query(SecurityState).filter(SecurityState.key.like("rl:login:%")).count() == 1
+    with pytest.raises(HTTPException):
+        ratelimit.rate_limit(_req("9.9.9.8"), "login", limit=3, window=300)
+
+
+def test_expired_state_is_swept(db, monkeypatch):
+    from app import shared_state
+    from app.models import SecurityState
+    shared_state.update("t:old", lambda _c: (1, None), ttl=-1)   # already expired
+    assert shared_state.get("t:old") is None
+    monkeypatch.setattr(shared_state, "_last_purge", 0.0)
+    shared_state.update("t:new", lambda _c: (1, None), ttl=60)
+    db.expire_all()
+    assert db.query(SecurityState).filter(SecurityState.key == "t:old").count() == 0
 
 
 def test_password_guess_limited_per_account_across_addresses(db):

@@ -48,7 +48,6 @@ def _codes(c, email, n):
 
 
 def test_unknown_and_real_accounts_lock_identically(db):
-    auth_router._PHANTOM.clear()
     _user(db, "real@example.com")
     c = _client(auth_router.router)
     real = _codes(c, "real@example.com", auth_router.MAX_ATTEMPTS + 2)
@@ -58,11 +57,13 @@ def test_unknown_and_real_accounts_lock_identically(db):
     assert real[-1] == 423
 
 
-def test_phantom_table_stays_bounded():
-    auth_router._PHANTOM.clear()
-    for i in range(auth_router._PHANTOM_MAX + 50):
-        auth_router._phantom_failure(f"x{i}@example.com")
-    assert len(auth_router._PHANTOM) <= auth_router._PHANTOM_MAX + 1
+def test_unknown_email_lock_survives_a_restart(db):
+    """Lockouts for unknown emails are rows, like real accounts' counters."""
+    from app import shared_state
+    for _ in range(auth_router.MAX_ATTEMPTS):
+        auth_router._phantom_failure("ghost@example.com")
+    shared_state._mem.clear()                     # what a restart loses
+    assert auth_router._phantom_failure("ghost@example.com") > 0
 
 
 def test_storage_buttons_refuse_another_sites_page(monkeypatch):

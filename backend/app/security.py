@@ -1,5 +1,4 @@
 import secrets
-import threading
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -16,6 +15,7 @@ import jwt
 from jwt import PyJWTError
 from sqlalchemy.orm import Session
 
+from . import shared_state
 from .config import settings
 from .database import get_db
 from .models import User, UserModule
@@ -98,20 +98,15 @@ TWOFA_CHALLENGE_MINUTES = 5
 # was doing all of the work the design credited to single use, and a rate limit
 # is per-IP.
 #
-# Held in the process rather than the database for the same reason rate limiting
-# is: five-minute state whose whole purpose has expired by the time anyone could
-# query it. The app runs as a single uvicorn process; if it is ever given
-# --workers, this needs to move to shared storage, and the check would silently
-# weaken rather than fail loudly — which is why it is written down here.
+# Kept in shared_state (the security_state table) under "2fa:<jti>", so a
+# restart does not hand a half-guessed challenge a fresh set of tries and a
+# second worker process sees the same count. Each row expires with its
+# challenge.
 _2FA_MAX_ATTEMPTS = 5
-_used_2fa: dict[str, dict] = {}
-_2fa_lock = threading.Lock()
 
 
-def _reap_2fa(now: float) -> None:
-    """Drop entries whose challenge has expired anyway. Caller holds the lock."""
-    for jti in [k for k, v in _used_2fa.items() if v["until"] <= now]:
-        _used_2fa.pop(jti, None)
+def _2fa_key(jti: str) -> str:
+    return f"2fa:{jti}"[:190]
 
 
 def create_2fa_challenge(user: User) -> str:
@@ -166,14 +161,18 @@ def read_2fa_challenge(token: str, *, count: bool = True) -> tuple[int, int] | N
     if not jti:
         return None
 
-    now = time.time()
-    with _2fa_lock:
-        _reap_2fa(now)
-        seen = _used_2fa.setdefault(jti, {"tries": 0, "spent": False, "until": exp})
+    ttl = max(1.0, exp - time.time())
+
+    def step(seen):
+        seen = seen or {"tries": 0, "spent": False}
         if seen["spent"] or seen["tries"] >= _2FA_MAX_ATTEMPTS:
-            return None
+            return seen, False
         if count:
             seen["tries"] += 1
+        return seen, True
+
+    if not shared_state.update(_2fa_key(jti), step, ttl=ttl):
+        return None
     return uid, ver
 
 
@@ -189,8 +188,9 @@ def spend_2fa_challenge(token: str) -> None:
         return
     if not jti:
         return
-    with _2fa_lock:
-        _used_2fa[jti] = {"tries": _2FA_MAX_ATTEMPTS, "spent": True, "until": exp}
+    shared_state.update(_2fa_key(jti),
+                        lambda _cur: ({"tries": _2FA_MAX_ATTEMPTS, "spent": True}, None),
+                        ttl=max(1.0, exp - time.time()))
 
 
 def _lifetime_ok(payload: dict) -> bool:

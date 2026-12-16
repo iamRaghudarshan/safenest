@@ -1059,6 +1059,18 @@ class MailLog(Base):
     bcc_addrs = Column(String(500))
 
 
+class SecurityState(Base):
+    """Short-lived security state shared by every server process: rate-limit
+    windows, lockouts for unknown emails, spent 2FA challenges, web-view
+    handoff codes, emailed sign-in codes. Kept here rather than in memory so a
+    restart does not reset a lockout and a second worker sees the same counts
+    (shared_state.py). Rows expire on their own; nothing here is a record."""
+    __tablename__ = "security_state"
+    key = Column(String(190), primary_key=True)
+    value = Column(Text, nullable=False)
+    expires_at = Column(Float, nullable=False, index=True)    # unix seconds
+
+
 class SiteStat(Base):
     """One row per day: how many times the public download/site page was opened."""
     __tablename__ = "site_stats"

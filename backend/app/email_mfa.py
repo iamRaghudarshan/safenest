@@ -12,15 +12,14 @@ password: the sign-in offers recovery codes (and the app, if that is on too).
 Failing open there would make "turn off the mail server" a way to remove
 everybody's second factor.
 
-WHY IN MEMORY. A code lives ten minutes and the app is one uvicorn process,
-like the 2FA challenge table in security.py. A restart forgets every pending
-code, which costs somebody one "send it again" — and a code minted before a
-restart was for a sign-in that may well have been the reason for it. If the app
-is ever run with --workers this has to move to shared storage.
+WHERE THEY LIVE. Pending codes and the per-account send times are rows in
+shared_state (the security_state table), so a restart or a second worker
+process neither forgets a code nor hands out a fresh send allowance. Only the
+digest is stored, never the code.
 
 The codes are stored as an HMAC under the server's JWT secret, bound to the
 account and the purpose, so a code asked for while turning the feature on cannot
-finish a sign-in and vice versa, and a memory dump does not hand out live codes.
+finish a sign-in and vice versa, and a database or memory dump does not hand out live codes.
 """
 from __future__ import annotations
 
@@ -28,13 +27,11 @@ import hashlib
 import hmac
 import math
 import secrets
-import threading
 import time
-from collections import deque
 
 from fastapi import HTTPException
 
-from . import mailer
+from . import mailer, shared_state
 from .config import settings
 
 CODE_TTL = 10 * 60          # seconds a code stays valid
@@ -46,9 +43,18 @@ HOURLY_MAX = 5              # ...and five an hour, so this is not a mail cannon
 LOGIN = "login"
 ENABLE = "enable"
 
-_lock = threading.Lock()
-_codes: dict[tuple[int, str], dict] = {}     # (user id, purpose) -> {hash, exp, tries}
-_sends: dict[int, deque] = {}                # user id -> send times, every purpose
+# shared_state keys: "emc:<uid>:<purpose>" -> {hash, exp, tries};
+# "ems:<uid>" -> [send times], every purpose, the last hour only.
+_CODE_PREFIX = "emc:"
+_SEND_PREFIX = "ems:"
+
+
+def _code_key(uid: int, purpose: str) -> str:
+    return f"{_CODE_PREFIX}{uid}:{purpose}"[:190]
+
+
+def _send_key(uid: int) -> str:
+    return f"{_SEND_PREFIX}{uid}"
 
 
 # ------------------------------------------------------------- availability --
@@ -107,47 +113,33 @@ def _clean(code: str) -> str:
     return "".join(ch for ch in (code or "") if ch.isdigit())
 
 
-def _reap(now: float) -> None:
-    """Caller holds the lock."""
-    for k in [k for k, v in _codes.items() if v["exp"] <= now]:
-        _codes.pop(k, None)
-    for uid in [u for u, dq in _sends.items() if not dq or dq[-1] <= now - 3600]:
-        _sends.pop(uid, None)
-
-
-def _wait_locked(uid: int, now: float) -> int:
-    """Caller holds the lock."""
-    dq = _sends.get(uid)
-    if not dq:
-        return 0
-    while dq and dq[0] <= now - 3600:
-        dq.popleft()
+def _wait(sends: list, now: float) -> int:
+    """Seconds until another send is allowed, given the last hour's send times."""
+    sends = [t for t in sends if t > now - 3600]
     wait = 0.0
-    if dq and now - dq[-1] < RESEND_GAP:
-        wait = dq[-1] + RESEND_GAP - now
-    if len(dq) >= HOURLY_MAX:
-        wait = max(wait, dq[0] + 3600 - now)
+    if sends and now - sends[-1] < RESEND_GAP:
+        wait = sends[-1] + RESEND_GAP - now
+    if len(sends) >= HOURLY_MAX:
+        wait = max(wait, sends[0] + 3600 - now)
     return max(0, math.ceil(wait))
 
 
 def retry_after(uid: int, now: float | None = None) -> int:
     """Seconds until this account may be sent another code (0 = now)."""
     now = time.time() if now is None else now
-    with _lock:
-        return _wait_locked(uid, now)
+    return _wait(shared_state.get(_send_key(uid)) or [], now)
 
 
 def pending(uid: int, purpose: str) -> bool:
-    now = time.time()
-    with _lock:
-        e = _codes.get((uid, purpose))
-        return bool(e and e["exp"] > now)
+    e = shared_state.get(_code_key(uid, purpose))
+    return bool(e and e["exp"] > time.time())
 
 
 def discard(uid: int, purpose: str | None = None) -> None:
-    with _lock:
-        for k in [k for k in _codes if k[0] == uid and (purpose is None or k[1] == purpose)]:
-            _codes.pop(k, None)
+    if purpose is None:
+        shared_state.delete_prefix(f"{_CODE_PREFIX}{uid}:")
+    else:
+        shared_state.delete(_code_key(uid, purpose))
 
 
 def send_code(db, user, purpose: str) -> dict:
@@ -163,14 +155,19 @@ def send_code(db, user, purpose: str) -> dict:
     broken SMTP server is not hammered by a resend button.
     """
     now = time.time()
-    # Check and reserve under ONE lock, so two simultaneous requests cannot
-    # both see an empty slot and both send.
-    with _lock:
-        wait = _wait_locked(user.id, now)
+
+    # Check and reserve in ONE atomic update, so two simultaneous requests
+    # cannot both see an empty slot and both send.
+    def reserve(cur):
+        sends = [t for t in (cur or []) if t > now - 3600]
+        wait = _wait(sends, now)
         if not wait:
-            _reap(now)
-            _sends.setdefault(user.id, deque()).append(now)
-            _codes.pop((user.id, purpose), None)
+            sends.append(now)
+        return sends, wait
+
+    wait = shared_state.update(_send_key(user.id), reserve, ttl=3600)
+    if not wait:
+        shared_state.delete(_code_key(user.id, purpose))
     if wait:
         raise HTTPException(429, f"Please wait {wait} s before asking for another code.",
                             headers={"Retry-After": str(wait)})
@@ -183,9 +180,9 @@ def send_code(db, user, purpose: str) -> dict:
     if not ok:
         raise HTTPException(424, "The code could not be emailed. Try again in a minute, "
                                  "or use another way to sign in.")
-    with _lock:
-        _codes[(user.id, purpose)] = {"hash": _digest(user.id, purpose, code),
-                                      "exp": now + CODE_TTL, "tries": 0}
+    entry = {"hash": _digest(user.id, purpose, code), "exp": now + CODE_TTL, "tries": 0}
+    shared_state.update(_code_key(user.id, purpose), lambda _cur: (entry, None),
+                        ttl=CODE_TTL)
     return {"sent": True, "email_hint": mask(user.email),
             "expires_in": CODE_TTL, "resend_in": RESEND_GAP}
 
@@ -199,21 +196,19 @@ def verify(uid: int, purpose: str, code: str) -> bool:
     code = _clean(code)
     wanted = _digest(uid, purpose, code)
     now = time.time()
-    with _lock:
-        e = _codes.get((uid, purpose))
+
+    def step(e):
         if not e:
             hmac.compare_digest(wanted, wanted)
-            return False
+            return None, False
         if e["exp"] <= now:
-            _codes.pop((uid, purpose), None)
-            return False
+            return None, False
         if len(code) == CODE_DIGITS and hmac.compare_digest(e["hash"], wanted):
-            _codes.pop((uid, purpose), None)        # single use
-            return True
+            return None, True                      # single use
         e["tries"] += 1
-        if e["tries"] >= MAX_TRIES:
-            _codes.pop((uid, purpose), None)
-        return False
+        return (None if e["tries"] >= MAX_TRIES else e), False
+
+    return shared_state.update(_code_key(uid, purpose), step, ttl=CODE_TTL)
 
 
 # --------------------------------------------------------------- the email --
@@ -243,6 +238,5 @@ def compose(db, code: str, purpose: str) -> tuple[str, str, str]:
 
 
 def _reset_for_tests() -> None:
-    with _lock:
-        _codes.clear()
-        _sends.clear()
+    shared_state.delete_prefix(_CODE_PREFIX)
+    shared_state.delete_prefix(_SEND_PREFIX)

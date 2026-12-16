@@ -15,7 +15,7 @@ from PIL import Image
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from .. import crypto, email_mfa, ist, totp
+from .. import crypto, email_mfa, ist, shared_state, totp
 from .. import storage
 from ..database import get_db
 from ..helpers import audit
@@ -41,30 +41,29 @@ ALL_MODULES = ["loans", "cards", "insurance", "investments", "expenses", "remind
 _DUMMY_HASH = hash_password("timing-equalisation-placeholder")
 
 
-#: Failed sign-ins for addresses that have no account: email -> (count, locked
-#: until, monotonic). In memory and bounded; it only has to make a miss look
-#: like a hit, the same MAX_ATTEMPTS / LOCK_MINUTES as a real account.
-_PHANTOM: dict[str, tuple[int, float]] = {}
-_PHANTOM_MAX = 5000
+#: Failed sign-ins for addresses that have no account, in shared_state
+#: ("ph:<email>" -> [count, locked until]). It only has to make a miss look
+#: like a hit: the same MAX_ATTEMPTS / LOCK_MINUTES as a real account, whose
+#: count lives in the users table and so also survives a restart.
+_PHANTOM_TTL = 24 * 3600
 
 
 def _phantom_failure(email: str) -> int:
     """Count a failure for a non-existent address; minutes left if now locked."""
-    now = time.monotonic()
-    count, until = _PHANTOM.get(email, (0, 0.0))
-    if until > now:
-        return int((until - now) // 60) + 1
-    count += 1
-    if count >= MAX_ATTEMPTS:
-        _PHANTOM[email] = (0, now + LOCK_MINUTES * 60)
-    else:
-        _PHANTOM[email] = (count, 0.0)
-    if len(_PHANTOM) > _PHANTOM_MAX:
-        for k in [k for k, (_, u) in _PHANTOM.items() if u <= now][: _PHANTOM_MAX // 2]:
-            _PHANTOM.pop(k, None)
+    now = time.time()
+
+    def step(cur):
+        count, until = cur or (0, 0.0)
+        if until > now:
+            return [count, until], int((until - now) // 60) + 1
+        count += 1
+        if count >= MAX_ATTEMPTS:
+            return [0, now + LOCK_MINUTES * 60], 0
+        return [count, 0.0], 0
+
     # A real account answers 401 on the attempt that locks it and 423 after, so
     # this does too: the lock applies from the NEXT attempt.
-    return 0
+    return shared_state.update(f"ph:{email}"[:190], step, ttl=_PHANTOM_TTL)
 
 
 class LoginIn(BaseModel):
@@ -482,27 +481,26 @@ def refresh(request: Request, user: User = Depends(get_current_user)):
 # a session the moment it loads. The code is random, lives ninety seconds, and
 # dies on first use, so a URL that leaks afterwards opens nothing.
 #
-# In memory on purpose. There is one server process, a code lives for a minute
-# and a half, and surviving a restart would be a defect: a code minted before
-# the restart was for a session that may well have been the reason for it.
+# Kept in shared_state, so a code minted by one server process can be redeemed
+# by another. Stored under a SHA-256 of the code, never the code itself: the
+# table then holds nothing that opens a session. It is still bound to the
+# token_version, so a password change kills an outstanding code.
 
 HANDOFF_SECONDS = 90
-_HANDOFFS: dict[str, tuple[int, int, float]] = {}      # code -> (user id, token version, deadline)
 
 
-def _sweep_handoffs() -> None:
-    now = time.monotonic()
-    for code in [c for c, (_, _, dl) in _HANDOFFS.items() if dl < now]:
-        _HANDOFFS.pop(code, None)
+def _handoff_key(code: str) -> str:
+    import hashlib
+    return "ho:" + hashlib.sha256(code.encode()).hexdigest()
 
 
 @router.post("/handoff")
 def handoff(request: Request, user: User = Depends(get_current_user)):
     """A one-time code that becomes this session in another browser."""
     rate_limit(request, "handoff", limit=30, window=300)
-    _sweep_handoffs()
     code = secrets.token_urlsafe(32)
-    _HANDOFFS[code] = (user.id, int(user.token_version or 0), time.monotonic() + HANDOFF_SECONDS)
+    entry = [user.id, int(user.token_version or 0)]
+    shared_state.update(_handoff_key(code), lambda _c: (entry, None), ttl=HANDOFF_SECONDS)
     return {"code": code, "expires_in": HANDOFF_SECONDS}
 
 
@@ -511,14 +509,14 @@ def redeem_handoff(body: dict = Body(...), request: Request = None,
                    db: Session = Depends(get_db)):
     """Spend a handoff code for a session. Single use; a wrong or old code is 401."""
     rate_limit(request, "handoff-redeem", limit=20, window=300)
-    _sweep_handoffs()
     code = str(body.get("code") or "")
-    entry = _HANDOFFS.pop(code, None) if code else None      # pop: used is gone
+    # Read and delete in one step: used is gone, even with two redeems racing.
+    entry = shared_state.update(_handoff_key(code), lambda c: (None, c), ttl=0) if code else None
     expired = HTTPException(status.HTTP_401_UNAUTHORIZED,
                             "That link has expired. Open it again from the app.")
-    if not entry or entry[2] < time.monotonic():
+    if not entry:
         raise expired
-    uid, ver, _ = entry
+    uid, ver = entry
     user = db.query(User).filter(User.id == uid).first()
     # A password change bumps token_version; a code minted before it must die
     # with the session it came from, like everything else keyed to it.
