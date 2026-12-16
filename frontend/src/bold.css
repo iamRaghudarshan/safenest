@@ -1234,8 +1234,8 @@ html[data-topbar='colour'] .tb-gear:hover, html[data-topbar='colour'] .tb-gear.o
 @keyframes popIn { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
 
 /* ================================================= Sheets banner */
-.screen .sheets-band { --fb1: #0f766e; --fb2: #0d9488; --fb3: #2dd4bf; --fbt: #0f766e; }
-.screen .docs-band { --fb1: #1d4ed8; --fb2: #2563eb; --fb3: #60a5fa; --fbt: #1d4ed8; }
+.screen .sheets-band { --fb1: #047857; --fb2: #0d9488; --fb3: #0284c7; --fbt: #047857; }
+.screen .docs-band { --fb1: #1d4ed8; --fb2: #4f46e5; --fb3: #7c3aed; --fbt: #4338ca; }
 .docs-band .fb-new:hover { background: #eff6ff; }
 .sheets-band .fb-new:hover { background: #f0fdfa; }
 

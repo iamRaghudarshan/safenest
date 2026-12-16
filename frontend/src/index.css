@@ -3909,3 +3909,39 @@ html.on-auth .auth-bg { opacity: 0.3; }
   body.de-printing .de-cmt { background: none; border: 0; }
 }
 .de-psheet .de-sw button.none { width: auto; height: 30px; border-radius: 8px; }
+
+/* ---------- Sheets and Docs, in colour (design approved 16 Dec 2026) ----------
+   --tc is a file's colour, from its folder (fileTint.ts); --hg the table
+   header's gradient per screen. */
+.sheets-screen { --hg: linear-gradient(90deg, #047857, #0d9488, #0284c7); }
+.docs-screen { --hg: linear-gradient(90deg, #1d4ed8, #4f46e5, #7c3aed); }
+.sh-chip { --tc: var(--mod, var(--c-sheets)); display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px 0 6px; border-radius: 10px;
+  background: color-mix(in srgb, var(--tc) 9%, var(--card)); border-color: color-mix(in srgb, var(--tc) 32%, transparent); color: color-mix(in srgb, var(--tc) 72%, var(--ink)); }
+.sh-chip i { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; background: var(--tc); color: #fff; font-style: normal; font-weight: 800; font-size: 14px; }
+.sh-chip:hover:not(:disabled) { border-color: var(--tc); color: color-mix(in srgb, var(--tc) 85%, var(--ink)); background: color-mix(in srgb, var(--tc) 14%, var(--card)); }
+.shc { border-color: color-mix(in srgb, var(--tc, var(--mod)) 35%, var(--line)); }
+.shc:hover { border-color: var(--tc, var(--mod)); }
+.shc-pv { border-top: 5px solid var(--tc, var(--mod)); background: color-mix(in srgb, var(--tc, var(--mod)) 7%, #fff); }
+.shc-sub { color: color-mix(in srgb, var(--tc, var(--mod)) 80%, var(--ink)); font-weight: 600; }
+.shc .sheet-badge { background: var(--tc, var(--mod)); }
+.sh-table { overflow: hidden; }
+.sh-tr { grid-template-columns: 34px 36px minmax(0, 1fr) 170px 160px 84px 110px; }
+.sh-th { background: var(--hg); border-radius: 0; }
+.sh-th, .sh-th button, .sh-th button.on { color: #fff; }
+.sh-tr:not(.sh-th) { background: color-mix(in srgb, var(--tc) 6%, var(--card)); border-bottom-color: color-mix(in srgb, var(--tc) 16%, var(--line)); }
+.sh-tr:not(.sh-th):hover { background: color-mix(in srgb, var(--tc) 12%, var(--card)); }
+.sh-no { text-align: center; font-weight: 700; color: var(--ink-soft); }
+.sh-th .sh-no { color: #fff; }
+.sh-tr .sheet-badge { background: var(--tc, var(--mod)); }
+.sh-c-folder em { font-style: normal; font-weight: 600; font-size: 12px; padding: 2px 9px; border-radius: 999px; background: color-mix(in srgb, var(--tc) 15%, transparent); color: color-mix(in srgb, var(--tc) 80%, var(--ink)); }
+.sh-openbtn { background: var(--tc, var(--mod)); color: #fff; }
+.sh-openbtn:hover { filter: brightness(1.08); }
+@media (max-width: 900px) { .sh-tr { grid-template-columns: 30px 36px minmax(0, 1fr) 140px 40px; } }
+@media (max-width: 640px) { .sh-tr { grid-template-columns: 26px 36px minmax(0, 1fr) 40px; } }
+.sh-th span, .sh-th .sh-c-folder { color: #fff; }
+/* Credit cards: Due soonest / Most free days. */
+.cd-tabs { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.cd-tabs button { height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink-soft); font-weight: 700; font-size: 12.5px; cursor: pointer; }
+.cd-tabs button:first-child.on { background: #ea580c; border-color: #ea580c; color: #fff; }
+.cd-tabs button:last-child.on { background: #2563eb; border-color: #2563eb; color: #fff; }
+.cd-tabs button:focus-visible { outline: 2px solid #db2777; outline-offset: 2px; }

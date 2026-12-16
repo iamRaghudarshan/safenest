@@ -85,7 +85,9 @@ function Summary({ items, best, onOpen }: { items: Card[]; best: UseToday | null
 }
 
 /** One row per card, every value in its own column (design approved 16 Dec 2026). */
-function CardTable({ items, bestId, onOpen, onPay }: { items: Card[]; bestId?: number; onOpen: (c: Card) => void; onPay: (id: number) => void }) {
+type Row = { c: Card; k: number }
+
+function CardTable({ rows, bestId, onOpen, onPay }: { rows: Row[]; bestId?: number; onOpen: (c: Card) => void; onPay: (id: number) => void }) {
   return (
     <div className="cd-tbl">
       <table>
@@ -105,8 +107,8 @@ function CardTable({ items, bestId, onOpen, onPay }: { items: Card[]; bestId?: n
           </tr>
         </thead>
         <tbody>
-          {items.map((c, i) => {
-            const [, ink] = skinAt(i)
+          {rows.map(({ c, k }, i) => {
+            const [, ink] = skinAt(k)
             const paid = !!c.paid
             const left = c.days_left ?? 0
             return (
@@ -141,11 +143,11 @@ function CardTable({ items, bestId, onOpen, onPay }: { items: Card[]; bestId?: n
 }
 
 /** The same facts as the table, each card drawn as a card. */
-function CardGrid({ items, bestId, onOpen, onPay }: { items: Card[]; bestId?: number; onOpen: (c: Card) => void; onPay: (id: number) => void }) {
+function CardGrid({ rows, bestId, onOpen, onPay }: { rows: Row[]; bestId?: number; onOpen: (c: Card) => void; onPay: (id: number) => void }) {
   return (
     <div className="cd-grid">
-      {items.map((c, i) => {
-        const [bg, ink] = skinAt(i)
+      {rows.map(({ c, k }, i) => {
+        const [bg, ink] = skinAt(k)
         const paid = !!c.paid
         const left = c.days_left ?? 0
         return (
@@ -181,10 +183,24 @@ function CardGrid({ items, bestId, onOpen, onPay }: { items: Card[]; bestId?: nu
 
 type CardView = 'table' | 'cards'
 const VIEW_KEY = 'cards.view'
+type CardOrder = 'due' | 'free'
+const ORDER_KEY = 'cards.order'
+
+/** Due soonest: unpaid bills by days left, paid ones last. Most free days:
+ *  the best card to spend on today first. A card keeps its colour (k, its
+ *  place in the list) whichever way it is sorted. */
+function orderCards(items: Card[], order: CardOrder): Row[] {
+  const rows = items.map((c, k) => ({ c, k }))
+  if (order === 'free') return rows.sort((a, b) => (b.c.free_days ?? -1) - (a.c.free_days ?? -1) || a.k - b.k)
+  const key = (c: Card) => (c.paid ? 1e6 : 0) + (c.days_left ?? 0)
+  return rows.sort((a, b) => key(a.c) - key(b.c) || a.k - b.k)
+}
 
 export default function Cards() {
   const [view, setViewState] = useState<CardView>(() => (localStorage.getItem(VIEW_KEY) === 'cards' ? 'cards' : 'table'))
   const setView = (v: CardView) => { setViewState(v); localStorage.setItem(VIEW_KEY, v) }
+  const [order, setOrderState] = useState<CardOrder>(() => (localStorage.getItem(ORDER_KEY) === 'free' ? 'free' : 'due'))
+  const setOrder = (v: CardOrder) => { setOrderState(v); localStorage.setItem(ORDER_KEY, v) }
   const { items, loading, refresh, create, update, remove, error } = useResource<Card>('/api/cards')
   const toast = useToast()
   const { refresh: refreshAttn } = useAttention()
@@ -220,7 +236,10 @@ export default function Cards() {
       loading={loading} empty={items.length === 0} onAdd={() => setEdit('new')} error={error} onRetry={reload} onRefresh={refresh}>
       {items.length > 0 && (
         <div className="cd-bar">
-          <span className="cd-h">Your cards</span>
+          <div className="cd-tabs" role="tablist" aria-label="Order">
+            <button type="button" role="tab" className={order === 'due' ? 'on' : ''} aria-selected={order === 'due'} onClick={() => setOrder('due')}>Due soonest</button>
+            <button type="button" role="tab" className={order === 'free' ? 'on' : ''} aria-selected={order === 'free'} onClick={() => setOrder('free')}>Most free days</button>
+          </div>
           <div className="cd-seg" role="group" aria-label="View">
             <button type="button" className={view === 'table' ? 'on' : ''} aria-pressed={view === 'table'} onClick={() => setView('table')}>Table</button>
             <button type="button" className={view === 'cards' ? 'on' : ''} aria-pressed={view === 'cards'} onClick={() => setView('cards')}>Cards</button>
@@ -228,8 +247,8 @@ export default function Cards() {
         </div>
       )}
       {items.length > 0 && (view === 'table'
-        ? <CardTable items={items} bestId={best?.id} onOpen={setEdit} onPay={pay} />
-        : <CardGrid items={items} bestId={best?.id} onOpen={setEdit} onPay={pay} />)}
+        ? <CardTable rows={orderCards(items, order)} bestId={best?.id} onOpen={setEdit} onPay={pay} />
+        : <CardGrid rows={orderCards(items, order)} bestId={best?.id} onOpen={setEdit} onPay={pay} />)}
       {items.length > 0 && <p className="cd-note">Click a {view === 'table' ? 'row' : 'card'} to edit it or see its payment history.</p>}
       {edit && <CardForm initial={edit === 'new' ? null : edit} onSave={save} onDelete={del} onChanged={reload} onClose={() => setEdit(null)} />}
     </ModuleScreen>

@@ -12,6 +12,7 @@ import { useToast } from '../toast'
 import { MoreMenu, ActIc, NameDialog, NameIc } from '../ui'
 import { formatBytes } from '../maintenance'
 import type { DocumentItem } from '../types'
+import { tintVar, tintAt, STARTER_GLYPH } from '../fileTint'
 
 /** "2 h ago", "yesterday", "12 Nov" — the way a file list talks about time. */
 function ago(iso: string | null): string {
@@ -194,7 +195,7 @@ export default function Docs() {
   ) : null
 
   const card = (d: Sheet, small = false) => (
-    <div key={d.id} className={`shc${small ? ' small' : ''}${d.doc_editable ? '' : ' off'}`}>
+    <div key={d.id} className={`shc${small ? ' small' : ''}${d.doc_editable ? '' : ' off'}`} style={tintVar(d.folder_name || 'My files')}>
       <button className="shc-open" onClick={() => open(d)} title={d.doc_editable ? `Open ${d.title}` : whyNot(d.ext)}>
         <Preview d={d} />
         <span className="shc-meta">
@@ -234,10 +235,10 @@ export default function Docs() {
       {!err && canCreate && (
         <div className="sh-starters" aria-label="Start a new document">
           <span className="sh-label">Start new</span>
-          <button className="sh-chip" onClick={() => setCreating(true)}>＋ Blank</button>
-          {STARTERS.map((t) => (
-            <button key={t.key} className="sh-chip" disabled={!!busy} onClick={() => fromStarter(t.key)}>
-              {busy === t.key ? 'Creating…' : t.label}
+          <button className="sh-chip" style={tintAt(0)} onClick={() => setCreating(true)}><i>+</i>Blank</button>
+          {STARTERS.map((t, i) => (
+            <button key={t.key} className="sh-chip" style={tintAt(i + 1)} disabled={!!busy} onClick={() => fromStarter(t.key)}>
+              <i>{STARTER_GLYPH[t.key] || '•'}</i>{busy === t.key ? 'Creating…' : t.label}
             </button>
           ))}
         </div>
@@ -299,6 +300,7 @@ export default function Docs() {
             ) : (
               <div className="sh-table" role="table">
                 <div className="sh-tr sh-th" role="row">
+                  <span className="sh-no">S.No</span>
                   <span />
                   <button className={sort === 'name' ? 'on' : ''} onClick={() => { setSort('name'); savePref('docs.sort', 'name') }}>Name</button>
                   <button className={sort === 'edited' ? 'on' : ''} onClick={() => { setSort('edited'); savePref('docs.sort', 'edited') }}>Last edited</button>
@@ -306,15 +308,16 @@ export default function Docs() {
                   <button className={`sh-c-size${sort === 'size' ? ' on' : ''}`} onClick={() => { setSort('size'); savePref('docs.sort', 'size') }}>Size</button>
                   <span />
                 </div>
-                {shown.map((d) => (
-                  <div key={d.id} className={`sh-tr${d.doc_editable ? '' : ' off'}`} role="row">
+                {shown.map((d, i) => (
+                  <div key={d.id} className={`sh-tr${d.doc_editable ? '' : ' off'}`} role="row" style={tintVar(d.folder_name || 'My files')}>
+                    <span className="sh-no">{i + 1}</span>
                     <span className={`sheet-badge ${(d.ext || '').toLowerCase()}`}>{(d.ext || '').toUpperCase()}</span>
                     <button className="sh-name" onClick={() => open(d)} title={d.doc_editable ? `Open ${d.title}` : whyNot(d.ext)}>
                       <b>{d.title}</b>
                       <small>{d.folder_name || 'My files'} · {d.size_bytes ? formatBytes(d.size_bytes) : '—'}{d.doc_editable ? '' : ` · ${whyNot(d.ext)}`}</small>
                     </button>
                     <span className="sh-c-when">{when(d.updated_at || d.created_at)}</span>
-                    <span className="sh-c-folder">{d.folder_name || 'My files'}</span>
+                    <span className="sh-c-folder"><em>{d.folder_name || 'My files'}</em></span>
                     <span className="sh-c-size">{d.size_bytes ? formatBytes(d.size_bytes) : '—'}</span>
                     <span className="sh-acts">
                       {d.doc_editable && <button className="sh-openbtn" onClick={() => open(d)}>Open</button>}
