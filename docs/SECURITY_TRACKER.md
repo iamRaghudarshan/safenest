@@ -46,6 +46,21 @@ every query fetching a row by id without an owner condition read by hand.
 
 Tests: backend suite 372 passed. Live server keeps running the old code until the owner says "restart".
 
+## Phase 3 — sign-in, sessions, passwords (16 Dec 2026)
+
+| ID | Finding | Component | Severity | OWASP / CWE | Fix | Evidence | Status |
+|---|---|---|---|---|---|---|---|
+| A-01 | Login tokens live 1 year (`jwt_expire_minutes`) | `security.py` | High | A07 / CWE-613 | Already fixed in an earlier round: `MAX_SESSION_MINUTES` caps every token at 30 days whatever the setting says; `_lifetime_ok` also refuses year-long tokens minted before (by `iat`; no-`iat` tokens die 6 Jan 2027); sliding renewal via `/api/auth/refresh` | Web `auth.tsx:82` and phone `session.dart:277` both call refresh, so nobody is signed out while using the app | PASS |
+| A-03 | Password guessing through a signed-in session (change password, 2FA on/off, recovery codes) limited per address only — a stolen session spread over many addresses could keep guessing | `routers/auth.py` | Low | A07 / CWE-307 | Also limited per account: 10 checks / 15 min | `test_password_guess_limited_per_account_across_addresses`: 12 guesses from 12 addresses → 10×403, then 429 | PASS |
+| A-04 | Rate-limiter clean-up judged every bucket by the calling route's window, so a 60 s route reset 1-hour sign-in counters; table had no hard cap | `app/ratelimit.py` | Low | CWE-770, CWE-307 | Each bucket keeps its own window; quietest half dropped past 20,000 | `test_short_window_cleanup_keeps_long_window_counts`, `test_limiter_table_has_a_hard_cap` | PASS |
+| A-05 | Login brute force | `routers/auth.py` | — | A07 / CWE-307 | — | 10/5 min per address + account lock after 5 (also for unknown emails, P-02); a locked account answers the same whatever is typed; bcrypt with dummy-hash timing | PASS |
+| A-06 | 2FA code guessing | `routers/auth.py` | — | A07 / CWE-307 | — | Wrong codes share the password lockout counter (not reset by a correct password); challenge single-use, 5 min, dies on password change; TOTP code single-use | PASS |
+| A-07 | Password policy | `security.py` | — | A07 / CWE-521 | — | 12+ characters, 5+ distinct, applied at all 5 places a password is set (admin, household, licence, change-password) | PASS |
+| A-08 | Session revocation | `security.py` | — | A07 / CWE-613 | — | `token_version` bumped on password change, 2FA change, admin reset; role re-read every request; algorithm pinned | PASS |
+| A-09 | bcrypt reads only the first 72 bytes of a password | `security.py` | Info | CWE-640 | Accepted: 72 bytes is far above the 12-character minimum | — | N/A |
+
+Tests: 377 passed.
+
 ## Residual risks
 
 | ID | Risk | Why accepted for now | Closes when |
@@ -56,7 +71,6 @@ Tests: backend suite 372 passed. Live server keeps running the old code until th
 
 | ID | Finding | Severity | Phase |
 |---|---|---|---|
-| A-01 | Login tokens live 1 year (`jwt_expire_minutes`) | High | 3 |
 | A-02 | No self-service account deletion | Store blocker | 4 |
 | M-01 | Android: REQUEST_INSTALL_PACKAGES, ACCESS_BACKGROUND_LOCATION, FOREGROUND_SERVICE_LOCATION need Play declarations or removal | Store blocker | 5 |
 | M-02 | iOS: no `PrivacyInfo.xcprivacy` | Store blocker | 5 |

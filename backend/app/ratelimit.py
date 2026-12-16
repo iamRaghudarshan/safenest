@@ -7,8 +7,17 @@ from threading import Lock
 
 from fastapi import HTTPException, Request, status
 
-_buckets: dict[str, deque] = {}
+# key -> (window seconds, hit times). The window is kept with the bucket so the
+# clean-up judges each bucket by its OWN window: judged by the caller's, a
+# 60-second route's clean-up emptied every one-hour sign-in counter that had
+# been quiet for a minute, which reset the limit an attacker was under.
+_buckets: dict[str, tuple[int, deque]] = {}
 _lock = Lock()
+
+# Past this many live buckets the quietest half is dropped. Every bucket is a
+# distinct visitor address, so only somebody holding thousands of addresses
+# can get here, and memory must not be what they win.
+_MAX_BUCKETS = 20000
 
 # Forwarded-IP headers are only believed when the connection itself came from the
 # loopback interface — i.e. from cloudflared / tailscale / a local reverse proxy.
@@ -31,13 +40,28 @@ def client_ip(request: Request) -> str:
     return peer or "unknown"
 
 
-def rate_limit(request: Request, bucket: str, limit: int, window: int) -> None:
-    """Allow at most `limit` hits per `window` seconds per IP for this `bucket`.
+def _prune(now: float) -> None:
+    """Caller holds the lock."""
+    for k in [k for k, (w, dq) in _buckets.items() if not dq or dq[-1] <= now - w]:
+        _buckets.pop(k, None)
+    if len(_buckets) > _MAX_BUCKETS:
+        by_last = sorted(_buckets, key=lambda k: _buckets[k][1][-1])
+        for k in by_last[:len(by_last) // 2]:
+            _buckets.pop(k, None)
+
+
+def rate_limit(request: Request, bucket: str, limit: int, window: int,
+               per: str | None = None) -> None:
+    """Allow at most `limit` hits per `window` seconds for this `bucket`.
+
+    Counted per visitor IP, or per `per` when given (an account id, say), so a
+    guess that needs a signed-in session cannot be spread across addresses.
     Raises 429 with Retry-After when exceeded."""
     now = time.time()
-    key = f"{bucket}:{client_ip(request)}"
+    key = f"{bucket}:{per if per is not None else client_ip(request)}"
     with _lock:
-        dq = _buckets.setdefault(key, deque())
+        w, dq = _buckets.get(key) or (window, deque())
+        _buckets[key] = (max(w, window), dq)
         while dq and dq[0] <= now - window:
             dq.popleft()
         if len(dq) >= limit:
@@ -48,7 +72,5 @@ def rate_limit(request: Request, bucket: str, limit: int, window: int) -> None:
                 headers={"Retry-After": str(retry)},
             )
         dq.append(now)
-        # opportunistic cleanup so the dict can't grow unbounded
         if len(_buckets) > 5000:
-            for k in [k for k, v in _buckets.items() if not v or v[-1] <= now - window]:
-                _buckets.pop(k, None)
+            _prune(now)

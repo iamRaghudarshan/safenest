@@ -326,7 +326,11 @@ def _require_password(db: Session, user: User, body: dict, request: Request,
     403 rather than 401 on purpose: the web client treats any 401 on an
     authenticated call as "the session died" and signs the tab out, so a typo
     in this box used to throw the owner back to the login screen.
+
+    Counted per ACCOUNT as well as per address: whoever holds a stolen session
+    could otherwise guess the password from many addresses at once.
     """
+    rate_limit(request, "password-check", limit=10, window=900, per=f"u{user.id}")
     if not verify_password(str(body.get("password") or ""), user.password_hash):
         audit(db, user.id, f"{action}_bad_password", "user", user.id, request=request)
         raise HTTPException(status.HTTP_403_FORBIDDEN, "That password is not right.")
@@ -616,6 +620,7 @@ def change_password(body: ChangePwIn, request: Request,
                     user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     # Throttled: this endpoint is an oracle for the current password.
     rate_limit(request, "change-pw", limit=5, window=300)
+    rate_limit(request, "password-check", limit=10, window=900, per=f"u{user.id}")
     if not verify_password(body.current_password, user.password_hash):
         audit(db, user.id, "password_change_failed", "user", user.id, request=request)
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Current password is incorrect")
