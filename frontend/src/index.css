@@ -3974,22 +3974,47 @@ html.on-auth .auth-bg { opacity: 0.3; }
 .cd-tabs button:last-child.on { background: #2563eb; border-color: #2563eb; color: #fff; }
 .cd-tabs button:focus-visible { outline: 2px solid #db2777; outline-offset: 2px; }
 
-/* Cards: search, filters and group by bank (17 Dec 2026). */
-.cd-filt { display: flex; flex-direction: column; gap: 8px; margin: 0 2px 10px; }
-.cd-filt-r1, .cd-filt-r2 { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.cd-filt-r1 input[type=search] { flex: 1 1 260px; min-width: 0; height: 34px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 13px; }
-.cd-filt select { height: 32px; padding: 0 8px; border-radius: 9px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 12.5px; font-weight: 600; max-width: 100%; }
-.cd-grp-sw { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; color: var(--ink-soft); cursor: pointer; white-space: nowrap; }
-.cd-chips { display: inline-flex; flex-wrap: wrap; gap: 6px; }
-.cd-chips button { height: 30px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink-soft); font-weight: 700; font-size: 12px; cursor: pointer; }
-.cd-chips button span { margin-left: 3px; font-weight: 800; opacity: .7; font-variant-numeric: tabular-nums; }
-.cd-chips button.warn { color: #dc2626; border-color: color-mix(in srgb, #dc2626 40%, var(--line)); }
-.cd-chips button.on { background: #db2777; border-color: #db2777; color: #fff; }
-.cd-chips button:disabled { opacity: .45; cursor: default; }
-.cd-chips button:focus-visible, .cd-filt-n button:focus-visible, .cd-none button:focus-visible { outline: 2px solid #db2777; outline-offset: 2px; }
-.cd-filt-n { margin: 0; font-size: 12px; color: var(--ink-soft); display: flex; gap: 10px; align-items: center; }
-.cd-filt-n button, .cd-none button { border: 0; background: none; color: #db2777; font-weight: 700; cursor: pointer; padding: 0; font-size: 12px; }
+/* Cards: search + one Filters button with a panel (17 Dec 2026). */
+.cd-bar { flex-wrap: wrap; }
+.cdf { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.cdf-bar { position: relative; display: flex; gap: 8px; align-items: center; }
+.cdf-q { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink-faint); }
+.cdf-q:focus-within { border-color: #db2777; box-shadow: 0 0 0 3px color-mix(in srgb, #db2777 18%, transparent); }
+.cdf-q input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font-size: 13px; }
+.cdf-btn { height: 34px; display: inline-flex; align-items: center; gap: 7px; padding: 0 13px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-weight: 700; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.cdf-btn:hover { border-color: color-mix(in srgb, #db2777 45%, var(--line)); }
+.cdf-btn.on { border-color: #db2777; color: #db2777; }
+.cdf-btn b { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #db2777; color: #fff; font-size: 11px; display: inline-grid; place-items: center; }
+.cdf-pop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; width: min(380px, calc(100vw - 32px)); max-height: min(72vh, 560px); overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 18px 48px rgba(15, 23, 42, .18); padding: 14px 16px 12px; display: flex; flex-direction: column; gap: 12px; }
+.cdf-head { display: flex; align-items: center; justify-content: space-between; }
+.cdf-head strong { font-size: 14px; color: var(--ink); }
+.cdf-head button, .cdf-clear { border: 0; background: none; color: #db2777; font-weight: 700; font-size: 12.5px; cursor: pointer; padding: 4px 2px; }
+.cdf-head button:disabled { color: var(--ink-faint); cursor: default; }
+.cdf-set { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.cdf-set legend { padding: 0; margin-bottom: 7px; font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
+.cdf-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.cdf-chips button { height: 30px; display: inline-flex; align-items: center; gap: 6px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-weight: 600; font-size: 12.5px; cursor: pointer; }
+.cdf-chips button span { font-size: 11px; font-weight: 800; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.cdf-chips button:hover:not(:disabled) { border-color: color-mix(in srgb, #db2777 45%, var(--line)); }
+.cdf-chips button.warn { color: #dc2626; }
+.cdf-chips button.on { background: #db2777; border-color: #db2777; color: #fff; }
+.cdf-chips button.on span { color: rgba(255, 255, 255, .8); }
+.cdf-chips button:disabled { opacity: .4; cursor: default; }
+.cdf-sw { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--line) 35%, transparent); cursor: pointer; }
+.cdf-sw span { display: flex; flex-direction: column; gap: 2px; }
+.cdf-sw b { font-size: 13px; color: var(--ink); }
+.cdf-sw small { font-size: 11.5px; color: var(--ink-soft); }
+.cdf-sw input { width: 34px; height: 20px; accent-color: #db2777; cursor: pointer; }
+.cdf-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-soft); }
+.cdf-done { height: 32px; padding: 0 14px; border: 0; border-radius: 9px; background: #db2777; color: #fff; font-weight: 700; font-size: 12.5px; cursor: pointer; }
+.cdf-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cdf-n { font-size: 12px; color: var(--ink-soft); margin-right: 2px; }
+.cdf-tag { height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 6px 0 10px; border-radius: 999px; border: 1px solid color-mix(in srgb, #db2777 35%, var(--line)); background: color-mix(in srgb, #db2777 8%, var(--card)); color: var(--ink); font-size: 12px; font-weight: 600; cursor: pointer; }
+.cdf-tag span { width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; line-height: 1; color: #db2777; }
+.cdf-tag:hover span { background: #db2777; color: #fff; }
+.cdf button:focus-visible, .cdf-pop button:focus-visible, .cdf-sw input:focus-visible { outline: 2px solid #db2777; outline-offset: 2px; }
 .cd-none { padding: 18px; text-align: center; font-size: 13px; color: var(--ink-soft); border: 1px dashed var(--line); border-radius: 12px; }
+.cd-none button { border: 0; background: none; color: #db2777; font-weight: 700; cursor: pointer; padding: 0; font-size: 13px; }
 .cd-grp-row td { background: color-mix(in srgb, var(--line) 45%, transparent); padding: 7px 12px !important; text-align: left !important; cursor: default; }
 .cd-grp-row b, .cd-grp-h b { font-size: 13px; font-weight: 800; color: var(--ink); margin-right: 10px; }
 .cd-grp-row span, .cd-grp-h span { font-size: 12px; font-weight: 600; color: var(--ink-soft); }

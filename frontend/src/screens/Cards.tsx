@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { useResource } from '../useResource'
 import { useToast } from '../toast'
@@ -386,50 +386,111 @@ function count<T>(items: Card[], key: (c: Card) => T): Map<T, number> {
   return m
 }
 
+type Opt = { v: string; label: string; n: number; warn?: boolean }
+
+/** One group of choices in the Filters panel, as chips with their counts. */
+function ChipSet({ label, opts, value, onPick }: { label: string; opts: Opt[]; value: string; onPick: (v: string) => void }) {
+  return (
+    <fieldset className="cdf-set">
+      <legend>{label}</legend>
+      <div className="cdf-chips">
+        {opts.map((o) => (
+          <button key={o.v || 'all'} type="button" aria-pressed={value === o.v}
+            className={`${value === o.v ? 'on' : ''}${o.warn && o.n ? ' warn' : ''}`}
+            disabled={!!o.v && !o.n && value !== o.v} onClick={() => onPick(o.v)}>
+            {o.label}<span>{o.n}</span>
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
+const FilterIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+    <path d="M4 6h16M7 12h10M10 18h4" />
+  </svg>
+)
+
+const BILL_LABEL: Record<Exclude<BillF, ''>, string> = { overdue: 'Overdue', week: 'Due in 7 days', unpaid: 'Not paid', paid: 'Paid' }
+const EXP_LABEL: Record<Exclude<ExpF, ''>, string> = { soon: 'Expiring in 60 days', expired: 'Expired', valid: 'Valid', none: 'Validity not entered' }
+
+/** Search, and ONE Filters button whose panel holds every filter, the group
+ *  switch and Reset. What is set shows as removable chips under the bar. */
 function FilterBar({ items, f, set, group, setGroup, shown }: {
   items: Card[]; f: Filters; set: (f: Filters) => void; group: boolean; setGroup: (v: boolean) => void; shown: number
 }) {
-  const banks = [...count(items, bankOf).entries()].sort(([a], [b]) => (a === NO_BANK ? 1 : 0) - (b === NO_BANK ? 1 : 0) || a.localeCompare(b))
-  const nets = [...count(items, netOf).entries()].sort(([a], [b]) => (a === NO_NET ? 1 : 0) - (b === NO_NET ? 1 : 0) || a.localeCompare(b))
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const out = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', out)
+    document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('mousedown', out); document.removeEventListener('keydown', esc) }
+  }, [open])
+
+  const sorted = (m: Map<string, number>, last: string) =>
+    [...m.entries()].sort(([a], [b]) => (a === last ? 1 : 0) - (b === last ? 1 : 0) || a.localeCompare(b))
   const n = (t: (c: Card) => boolean) => items.filter(t).length
-  const bills: [BillF, string][] = [['', 'All'], ['overdue', 'Overdue'], ['week', 'Due in 7 days'], ['unpaid', 'Not paid'], ['paid', 'Paid']]
-  const exps: [Exclude<ExpF, ''>, string][] = [['soon', 'Expiring in 60 days'], ['expired', 'Expired'], ['valid', 'Valid'], ['none', 'Not entered']]
-  const active = f.q.trim() !== '' || !!(f.bill || f.exp || f.bank || f.net)
+  const all = (label: string): Opt => ({ v: '', label, n: items.length })
+  const billOpts: Opt[] = [all('All'), ...(Object.keys(BILL_LABEL) as Exclude<BillF, ''>[]).map((k) => ({ v: k, label: BILL_LABEL[k], n: n(BILL_TESTS[k]), warn: k === 'overdue' }))]
+  const bankOpts: Opt[] = [all('All banks'), ...sorted(count(items, bankOf), NO_BANK).map(([b, c]) => ({ v: b, label: b, n: c }))]
+  const netOpts: Opt[] = [all('All types'), ...sorted(count(items, netOf), NO_NET).map(([b, c]) => ({ v: b, label: b, n: c }))]
+  const expOpts: Opt[] = [all('Any'), ...(Object.keys(EXP_LABEL) as Exclude<ExpF, ''>[]).map((k) => ({ v: k, label: k === 'none' ? 'Not entered' : EXP_LABEL[k], n: n(EXP_TESTS[k]), warn: k === 'expired' || k === 'soon' }))]
+
+  const tags: [string, () => void][] = [
+    ...(f.bill ? [[BILL_LABEL[f.bill], () => set({ ...f, bill: '' })] as [string, () => void]] : []),
+    ...(f.bank ? [[f.bank, () => set({ ...f, bank: '' })] as [string, () => void]] : []),
+    ...(f.net ? [[f.net, () => set({ ...f, net: '' })] as [string, () => void]] : []),
+    ...(f.exp ? [[EXP_LABEL[f.exp], () => set({ ...f, exp: '' })] as [string, () => void]] : []),
+  ]
+  const picked = tags.length
+  const searching = f.q.trim() !== ''
+  const reset = () => set({ ...NO_FILTERS, q: f.q })
+
   return (
-    <div className="cd-filt">
-      <div className="cd-filt-r1">
-        <input id="cd-q" type="search" placeholder="Search name, bank, card type or last 4 digits" aria-label="Search cards"
-          value={f.q} onChange={(e) => set({ ...f, q: e.target.value })} />
-        <label className="cd-grp-sw"><input id="cd-group" type="checkbox" checked={group} onChange={(e) => setGroup(e.target.checked)} /> Group by bank</label>
+    <div className="cdf">
+      <div className="cdf-bar" ref={box}>
+        <label className="cdf-q">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+          <input id="cd-q" type="search" placeholder="Search name, bank or last 4 digits" aria-label="Search cards"
+            value={f.q} onChange={(e) => set({ ...f, q: e.target.value })} />
+        </label>
+        <button id="cd-filters" type="button" className={`cdf-btn${picked || group ? ' on' : ''}`} aria-expanded={open} aria-haspopup="dialog"
+          onClick={() => setOpen(!open)}>
+          <FilterIcon /> Filters{picked ? <b>{picked}</b> : null}
+        </button>
+        {open && (
+          <div className="cdf-pop" role="dialog" aria-label="Filter cards">
+            <div className="cdf-head">
+              <strong>Filter cards</strong>
+              <button id="cd-reset" type="button" disabled={!picked && !group} onClick={() => { reset(); setGroup(false) }}>Reset</button>
+            </div>
+            <ChipSet label="Bill" opts={billOpts} value={f.bill} onPick={(v) => set({ ...f, bill: v as BillF })} />
+            <ChipSet label="Bank" opts={bankOpts} value={f.bank} onPick={(v) => set({ ...f, bank: v })} />
+            <ChipSet label="Card type" opts={netOpts} value={f.net} onPick={(v) => set({ ...f, net: v })} />
+            <ChipSet label="Valid thru" opts={expOpts} value={f.exp} onPick={(v) => set({ ...f, exp: v as ExpF })} />
+            <label className="cdf-sw">
+              <span><b>Group by bank</b><small>Each bank's cards under its own heading</small></span>
+              <input id="cd-group" type="checkbox" role="switch" checked={group} onChange={(e) => setGroup(e.target.checked)} />
+            </label>
+            <div className="cdf-foot">
+              <span>{shown} of {items.length} card{items.length === 1 ? '' : 's'}</span>
+              <button type="button" className="cdf-done" onClick={() => setOpen(false)}>Show {shown} card{shown === 1 ? '' : 's'}</button>
+            </div>
+          </div>
+        )}
       </div>
-      <div className="cd-filt-r2">
-        <div className="cd-chips" role="group" aria-label="Bill">
-          {bills.map(([k, label]) => {
-            const c = k ? n(BILL_TESTS[k]) : items.length
-            return (
-              <button key={k || 'all'} type="button" className={`${f.bill === k ? 'on' : ''} ${k === 'overdue' && c ? 'warn' : ''}`}
-                aria-pressed={f.bill === k} disabled={!!k && !c && f.bill !== k} onClick={() => set({ ...f, bill: k })}>
-                {label} <span>{c}</span>
-              </button>
-            )
-          })}
+      {(picked > 0 || searching) && (
+        <div className="cdf-tags">
+          <span className="cdf-n">Showing {shown} of {items.length}</span>
+          {tags.map(([t, off]) => (
+            <button key={t} type="button" className="cdf-tag" aria-label={`Remove ${t}`} onClick={off}>{t}<span aria-hidden="true">×</span></button>
+          ))}
+          <button type="button" className="cdf-clear" onClick={() => set(NO_FILTERS)}>Reset all</button>
         </div>
-        <select id="cd-f-bank" aria-label="Bank" value={f.bank} onChange={(e) => set({ ...f, bank: e.target.value })}>
-          <option value="">All banks</option>
-          {banks.map(([b, c]) => <option key={b} value={b}>{b} ({c})</option>)}
-        </select>
-        <select id="cd-f-net" aria-label="Card type" value={f.net} onChange={(e) => set({ ...f, net: e.target.value })}>
-          <option value="">All card types</option>
-          {nets.map(([b, c]) => <option key={b} value={b}>{b} ({c})</option>)}
-        </select>
-        <select id="cd-f-exp" aria-label="Valid thru" value={f.exp} onChange={(e) => set({ ...f, exp: e.target.value as ExpF })}>
-          <option value="">Any validity</option>
-          {exps.map(([k, label]) => <option key={k} value={k}>{label} ({n(EXP_TESTS[k])})</option>)}
-        </select>
-      </div>
-      {active && (
-        <p className="cd-filt-n">Showing {shown} of {items.length} card{items.length === 1 ? '' : 's'}
-          <button type="button" onClick={() => set(NO_FILTERS)}>Clear filters</button></p>
       )}
     </div>
   )
@@ -484,15 +545,15 @@ export default function Cards() {
             <button type="button" role="tab" className={order === 'due' ? 'on' : ''} aria-selected={order === 'due'} onClick={() => setOrder('due')}>Due soonest</button>
             <button type="button" role="tab" className={order === 'free' ? 'on' : ''} aria-selected={order === 'free'} onClick={() => setOrder('free')}>Most free days</button>
           </div>
+          <FilterBar items={items} f={filters} set={setFilters} group={group} setGroup={setGroup} shown={shown.length} />
           <div className="cd-seg" role="group" aria-label="View">
             <button type="button" className={view === 'table' ? 'on' : ''} aria-pressed={view === 'table'} onClick={() => setView('table')}>Table</button>
             <button type="button" className={view === 'cards' ? 'on' : ''} aria-pressed={view === 'cards'} onClick={() => setView('cards')}>Cards</button>
           </div>
         </div>
       )}
-      {items.length > 0 && <FilterBar items={items} f={filters} set={setFilters} group={group} setGroup={setGroup} shown={shown.length} />}
       {items.length > 0 && shown.length === 0 && (
-        <div className="cd-none">No cards match these filters. <button type="button" onClick={() => setFilters(NO_FILTERS)}>Clear filters</button></div>
+        <div className="cd-none">No cards match. <button type="button" onClick={() => setFilters(NO_FILTERS)}>Reset all</button></div>
       )}
       {shown.length > 0 && (view === 'table'
         ? <CardTable groups={groups} bestId={best?.id} onOpen={setEdit} onPay={pay} grouped={group} onGroup={setGroup} />
