@@ -68,37 +68,53 @@ def _edits(card: CreditCard, db: Session) -> dict:
 EDIT_KEYS = {"last_bill": "stmt", "period_from": "from", "period_to": "to", "pay_by": "due"}
 
 
-def _apply_cycle_edit(c: CreditCard, body: dict, db: Session, old: dict) -> None:
-    """Keep the dates typed for the latest bill, only when they were changed.
+def _apply_cycle_edit(c: CreditCard, body: dict, db: Session, old: dict | None) -> None:
+    """Keep the dates typed for the latest bill, only when they differ from
+    the automatic ones. Used by add (``old`` None) and edit alike.
 
-    Forms send all four dates back filled in, so a date equal to what was
-    shown is not an edit — otherwise changing the bill DAY would pin the old
-    dates to the bill. ``cycle_auto`` (with nothing changed) goes back to
-    automatic. A set equal to the automatic dates is not stored."""
+    - Dates equal to the automatic dates for the card's (new) days, or
+      ``cycle_auto`` with nothing changed: automatic, nothing stored.
+    - Dates equal to what the edit screen was showing: left as they were. A
+      form that sends the old dates back while the bill DAY changed must not
+      pin them to the bill.
+    - Otherwise they are this bill's dates, filed under its automatic month.
+    """
     sent = {k: _as_date(body.get(k)) for k in EDIT_KEYS if body.get(k)}
-    changed = {k: v for k, v in sent.items() if v and v != old[k]}
-    row = (db.query(CardCycleEdit)
-           .filter(CardCycleEdit.card_id == c.id, CardCycleEdit.period == old["period"]).first())
-    if not changed:
-        if row and str(body.get("cycle_auto")).lower() in ("1", "true"):
-            db.delete(row)
-            db.commit()
+    # The fields were just set from the request, so the due date may still
+    # be the string that was sent.
+    due_day, bill_day = money.card_days(c.billing_day, _as_date(c.due_date))
+    auto = money.card_cycle(bill_day or money.statement_day_for(due_day), due_day, ist.today())
+    periods = {auto["period"]} | ({old["period"]} if old else set())
+    rows = (db.query(CardCycleEdit)
+            .filter(CardCycleEdit.card_id == c.id, CardCycleEdit.period.in_(periods)).all())
+
+    def clear():
+        for r in rows:
+            db.delete(r)
+        db.commit()
+
+    base = old or auto
+    want = {EDIT_KEYS[k]: sent.get(k) or base[k] for k in EDIT_KEYS}
+    untouched = old is not None and all(sent.get(k) in (None, old[k]) for k in EDIT_KEYS)
+    asks_auto = str(body.get("cycle_auto")).lower() in ("1", "true")
+    if not sent and not asks_auto:
+        return                      # an older app that knows nothing of dates
+    if all(want[v] == auto[k] for k, v in EDIT_KEYS.items()) or (asks_auto and untouched):
+        clear()                     # automatic again
         return
-    want = {EDIT_KEYS[k]: changed.get(k, old[k]) for k in EDIT_KEYS}
+    if untouched:
+        return                      # shown dates sent back unchanged
     if not (want["from"] <= want["to"] <= want["stmt"] < want["due"]):
         raise HTTPException(422, "Dates must run: period from, period to, statement date, then due date.")
     if (want["to"] - want["from"]).days > 45 or (want["due"] - want["stmt"]).days > 60:
         raise HTTPException(422, "Those dates are too far apart for one bill. Check the statement.")
-    due_day, bill_day = money.card_days(c.billing_day, c.due_date)
-    auto = money.card_cycle(bill_day or money.statement_day_for(due_day), due_day, ist.today())
-    if all(want[v] == auto[k] for k, v in EDIT_KEYS.items()) and auto["period"] == old["period"]:
-        if row:
-            db.delete(row)
-        db.commit()
-        return
     now = ist.now()
+    row = next((r for r in rows if r.period == auto["period"]), None)
+    for r in rows:
+        if r is not row:
+            db.delete(r)
     if not row:
-        row = CardCycleEdit(card_id=c.id, user_id=c.user_id, period=old["period"], created_at=now)
+        row = CardCycleEdit(card_id=c.id, user_id=c.user_id, period=auto["period"], created_at=now)
         db.add(row)
     row.statement_date, row.period_from, row.period_to, row.due_date = (
         want["stmt"], want["from"], want["to"], want["due"])
@@ -223,7 +239,11 @@ def create(body: dict = Body(...), user: User = Depends(guard("cards", "create")
     for f in FIELDS:
         if body.get(f) not in ("", None):
             setattr(c, f, body[f])
-    db.add(c); db.commit(); db.refresh(c)
+    db.add(c); db.flush()
+    # The bill dates typed on the add screen. Before the commit: dates that
+    # are refused must not leave a card behind without them.
+    _apply_cycle_edit(c, body, db, None)
+    db.commit(); db.refresh(c)
     # No Reminder row any more. That was one monthly reminder fixed to the due
     # date it was created with, so editing the card's dates left it ringing on
     # the old day and marking the bill paid did not stop it. The scheduler's
