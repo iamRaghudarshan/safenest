@@ -65,6 +65,11 @@ def _cycle_json(cy: dict) -> dict:
         "next_bill": _iso(cy["next_bill"]), "next_due_date": _iso(cy["next_due"]),
         "today_bill": _iso(t["bill"]), "today_due": _iso(t["due"]),
         "to_bill": t["to_bill"], "to_pay": t["to_pay"], "free_days": t["free_days"],
+        "period_from": _iso(cy["period_from"]), "period_to": _iso(cy["period_to"]),
+        "cycle_days": cy["cycle_days"], "grace_days": cy["grace_days"],
+        "open_from": _iso(cy["open_from"]), "open_to": _iso(cy["open_to"]),
+        "open_days": cy["open_days"], "open_done": cy["open_done"], "open_left": cy["open_left"],
+        "free_max": cy["free_max"], "free_min": cy["free_min"],
     }
 
 

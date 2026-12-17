@@ -3541,6 +3541,14 @@ html.on-auth .auth-bg { opacity: 0.3; }
 .cd-face .r3{display:flex;justify-content:space-between;align-items:flex-end}
 .cd-face .num{font-size:16px;letter-spacing:.18em;font-variant-numeric:tabular-nums}
 .cd-face .dd{font-size:11.5px;opacity:.92;text-align:right;line-height:1.35}
+.cd-tbl td small{display:block;font-size:11px;color:var(--ink-faint);font-weight:500;margin-top:1px}
+.cd-period{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--ink-soft);margin-bottom:8px}
+.cd-period b{color:var(--ink)}
+.cd-preview{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 14px}
+.cd-preview>div{padding:9px 11px;border-radius:10px;background:var(--bg-soft,color-mix(in srgb,var(--ink) 5%,transparent));display:flex;flex-direction:column;gap:1px}
+.cd-preview small{font-size:11px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.04em}
+.cd-preview b{font-size:14px;color:var(--ink);font-variant-numeric:tabular-nums}
+.cd-preview span{font-size:11.5px;color:var(--ink-soft)}
 .cd-eq3{display:flex;align-items:center;gap:5px}
 .cd-eq3 span{flex:1;text-align:center;padding:5px 0;border-radius:8px;font-size:12px;color:var(--ink-soft);background:color-mix(in srgb,var(--kc) 8%,var(--card));white-space:nowrap}
 .cd-eq3 span b{color:var(--ink);font-size:13px}

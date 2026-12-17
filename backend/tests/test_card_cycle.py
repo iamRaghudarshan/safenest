@@ -16,6 +16,55 @@ def cyc(bill, due, today, pays=()):
     return money.card_cycle(bill, due, today, list(pays))
 
 
+class BillingPeriod(unittest.TestCase):
+    def test_period_is_day_after_last_statement_to_statement(self):
+        # Bill 12th, due 1st, today 17 Dec 2026: statement 12 Dec covers
+        # 13 Nov – 12 Dec (30 days) and is due 1 Jan, 20 days later.
+        c = cyc(12, 1, date(2026, 12, 17))
+        self.assertEqual((c["period_from"], c["period_to"]), (date(2026, 11, 13), date(2026, 12, 12)))
+        self.assertEqual((c["cycle_days"], c["grace_days"]), (30, 20))
+        # Running cycle 13 Dec – 12 Jan (31 days), 5 done, 26 left.
+        self.assertEqual((c["open_from"], c["open_to"]), (date(2026, 12, 13), date(2027, 1, 12)))
+        self.assertEqual((c["open_days"], c["open_done"], c["open_left"]), (31, 5, 26))
+        # Buy 13 Dec -> due 1 Feb = 50 days; buy 12 Jan -> 20 days.
+        self.assertEqual((c["free_max"], c["free_min"]), (50, 20))
+
+    def test_month_end_statement_period(self):
+        # Bill 31st: the March statement is 31 Mar, covering 1 – 31 Mar
+        # (the February one fell on 28 Feb).
+        c = cyc(31, 20, date(2027, 4, 5))
+        self.assertEqual((c["period_from"], c["period_to"], c["cycle_days"]),
+                         (date(2027, 3, 1), date(2027, 3, 31), 31))
+        c = cyc(31, 20, date(2027, 3, 5))
+        self.assertEqual((c["period_from"], c["period_to"], c["cycle_days"]),
+                         (date(2027, 2, 1), date(2027, 2, 28), 28))
+
+    def test_every_month_length(self):
+        # 30-day April: bill 31st -> 30 Apr, period 1 – 30 Apr (30 days).
+        c = cyc(31, 20, date(2027, 5, 5))
+        self.assertEqual((c["period_from"], c["period_to"], c["cycle_days"]),
+                         (date(2027, 4, 1), date(2027, 4, 30), 30))
+        # Leap February: bill 30th -> 29 Feb 2028, period 31 Jan – 29 Feb (30 days).
+        c = cyc(30, 20, date(2028, 3, 5))
+        self.assertEqual((c["period_from"], c["period_to"], c["cycle_days"]),
+                         (date(2028, 1, 31), date(2028, 2, 29), 30))
+        self.assertEqual((c["pay_by"], c["grace_days"]), (date(2028, 3, 20), 20))
+        # The cycle after it: 1 – 30 Mar (30 days).
+        c = cyc(30, 20, date(2028, 3, 31))
+        self.assertEqual((c["period_from"], c["period_to"], c["cycle_days"]),
+                         (date(2028, 3, 1), date(2028, 3, 30), 30))
+        # Ordinary February, bill 15th, due 5th: statement 15 Feb, due 5 Mar = 18 days
+        # (a 31-day month between gives 21).
+        self.assertEqual(cyc(15, 5, date(2027, 2, 20))["grace_days"], 18)
+        self.assertEqual(cyc(15, 5, date(2027, 3, 20))["grace_days"], 21)
+        self.assertEqual(cyc(15, 5, date(2028, 2, 20))["grace_days"], 19)
+
+    def test_statement_day_itself_starts_a_new_period(self):
+        c = cyc(12, 1, date(2026, 12, 12))
+        self.assertEqual(c["period_to"], date(2026, 12, 12))
+        self.assertEqual((c["open_from"], c["open_done"]), (date(2026, 12, 13), 0))
+
+
 class FreeDays(unittest.TestCase):
     def test_split_adds_up(self):
         # Axis-like: bill 12th, due 1st. Bought 15 Dec 2026 -> bill 12 Jan, due 1 Feb.

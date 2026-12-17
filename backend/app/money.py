@@ -159,7 +159,24 @@ def card_cycle(bill_day: int, due_day: int, today: date,
     if t_bill < today:
         t_bill = _add_month(t_bill, bill_day)
     t_due = _due_after(t_bill, due_day)
+    # The billing period the last statement covers, as a statement prints it:
+    # the day after the previous statement through the statement date, both
+    # days included (13 Nov – 12 Dec = 30 days; 31 Jan – 28 Feb = 29).
+    prev = _prev_month(last, bill_day)
+    p_from = prev + timedelta(days=1)
+    # The cycle running now: purchases from the day after the last statement
+    # go on the next one.
+    o_from = last + timedelta(days=1)
+    n_due = _due_after(nxt, due_day)
     return {
+        "period_from": p_from, "period_to": last, "cycle_days": (last - p_from).days + 1,
+        # Statement to due date. RBI asks issuers for at least 15 days; 18–25 is usual.
+        "grace_days": (pay_by - last).days,
+        "open_from": o_from, "open_to": nxt, "open_days": (nxt - o_from).days + 1,
+        "open_done": (today - last).days, "open_left": (nxt - today).days,
+        # Interest-free days a purchase in the running cycle can get: the most
+        # on its first day, the fewest on the statement date itself.
+        "free_max": (n_due - o_from).days, "free_min": (n_due - nxt).days,
         "last_bill": last, "pay_by": pay_by, "period": period, "paid": paid,
         "days_left": (pay_by - today).days,
         "next_bill": nxt, "next_due": _due_after(nxt, due_day) if paid else pay_by,

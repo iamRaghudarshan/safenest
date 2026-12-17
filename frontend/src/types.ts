@@ -226,6 +226,10 @@ export interface Card {
   estimated?: boolean; last_bill?: string; pay_by?: string; paid?: boolean; days_left?: number
   next_bill?: string; next_due_date?: string; today_bill?: string; today_due?: string
   to_bill?: number; to_pay?: number; free_days?: number
+  // Billing period of the last statement, and the cycle running now.
+  period_from?: string; period_to?: string; cycle_days?: number; grace_days?: number
+  open_from?: string; open_to?: string; open_days?: number; open_done?: number; open_left?: number
+  free_max?: number; free_min?: number
 }
 
 export interface CardPayment {

@@ -34,6 +34,32 @@ const dm = (iso?: string | null) => {
   const [, m, d] = iso.slice(0, 10).split('-').map(Number)
   return `${d} ${MON[m - 1]}`
 }
+/** '13 Nov – 12 Dec' */
+const span = (a?: string | null, b?: string | null) => (a && b ? `${dm(a)} – ${dm(b)}` : '—')
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
+
+/** The same cycle rules as the server's money.card_cycle, for the form's
+ *  live preview before the card is saved. Dates are UTC so days divide evenly. */
+function cyclePreview(billDay: number, dueDay: number, now = new Date()) {
+  const on = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, Math.min(d, new Date(Date.UTC(y, m + 1, 0)).getUTCDate())))
+  const addM = (t: Date, n: number, d: number) => on(t.getUTCFullYear(), t.getUTCMonth() + n, d)
+  const days = (a: Date, b: Date) => Math.round((b.getTime() - a.getTime()) / 864e5)
+  const plus = (t: Date, n: number) => new Date(t.getTime() + n * 864e5)
+  const iso = (t: Date) => t.toISOString().slice(0, 10)
+  const dueAfter = (bill: Date) => { const d = on(bill.getUTCFullYear(), bill.getUTCMonth(), dueDay); return d > bill ? d : addM(d, 1, dueDay) }
+  const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()))
+  let last = on(today.getUTCFullYear(), today.getUTCMonth(), billDay)
+  if (last > today) last = addM(last, -1, billDay)
+  const from = plus(addM(last, -1, billDay), 1)
+  const due = dueAfter(last)
+  const next = addM(last, 1, billDay)
+  const nextDue = dueAfter(next)
+  return {
+    from: iso(from), to: iso(last), cycle: days(from, last) + 1, due: iso(due), grace: days(last, due),
+    freeMax: days(plus(last, 1), nextDue), freeMin: days(next, nextDue),
+  }
+}
+
 const inDays = (n: number) => n < 0 ? `${-n} day${n === -1 ? '' : 's'} late` : n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : `In ${n} days`
 const tone = (n: number) => n <= 3 ? 'late' : n <= 10 ? 'warn' : 'ok'
 
@@ -96,13 +122,13 @@ function CardTable({ rows, bestId, onOpen, onPay }: { rows: Row[]; bestId?: numb
             <th rowSpan={2} className="sep">S.No</th>
             <th rowSpan={2} className="c sep">Card</th>
             <th colSpan={2} className="g sep">Every month</th>
-            <th colSpan={2} className="g sep">Current bill</th>
+            <th colSpan={4} className="g sep">Current bill</th>
             <th colSpan={3} className="g sep">If you spend today</th>
             <th rowSpan={2}>Action</th>
           </tr>
           <tr>
             <th>Bill day</th><th className="sep">Due day</th>
-            <th>Pay by</th><th className="sep">Days left</th>
+            <th>Statement</th><th>Bill period</th><th>Pay by</th><th className="sep">Days left</th>
             <th>Till bill</th><th>To pay</th><th className="sep">Free days</th>
           </tr>
         </thead>
@@ -125,7 +151,9 @@ function CardTable({ rows, bestId, onOpen, onPay }: { rows: Row[]; bestId?: numb
                 </td>
                 <td>{c.bill_day ? ordinal(c.bill_day) : '—'}</td>
                 <td className="sep">{ordinal(c.due_day)}</td>
-                <td><b>{paid ? '—' : dm(c.pay_by)}</b></td>
+                <td>{dm(c.last_bill)}</td>
+                <td className="cd-per">{span(c.period_from, c.period_to)}{c.cycle_days ? <small>{c.cycle_days} days</small> : null}</td>
+                <td><b>{paid ? '—' : dm(c.pay_by)}</b>{!paid && c.grace_days ? <small className="cd-sm">{c.grace_days} days after</small> : null}</td>
                 <td className="sep">{paid ? <span className="cd-paid">✓ Paid</span> : <span className={`cd-dl ${tone(left)}`}>{left < 0 ? `${-left} late` : left}</span>}</td>
                 <td>{c.to_bill}</td>
                 <td>{c.to_pay}</td>
@@ -164,6 +192,11 @@ function CardGrid({ rows, bestId, onOpen, onPay }: { rows: Row[]; bestId?: numbe
                 <span className="num">•••• {c.last4 || '····'}</span>
                 <span className="dd">Bill {c.bill_day ? ordinal(c.bill_day) : '—'}<br />Due {ordinal(c.due_day)}</span>
               </div>
+            </div>
+            <div className="cd-period">
+              <span>Statement <b>{dm(c.last_bill)}</b></span>
+              <span>Period <b>{span(c.period_from, c.period_to)}</b>{c.cycle_days ? ` · ${c.cycle_days} days` : ''}</span>
+              <span>Due <b>{dm(c.pay_by)}</b>{c.grace_days ? ` · ${c.grace_days} days after statement` : ''}</span>
             </div>
             <div className="cd-eq3">
               <span><b>{c.to_bill}</b> till bill</span><i>+</i>
@@ -329,6 +362,25 @@ function CardForm({ initial, onSave, onDelete, onChanged, onClose }: {
       {billDay && day && billDay === day && (
         <p className="form-hint warn">The bill date and the due date are usually about 20 days apart. Check your statement.</p>
       )}
+      {billDay && day && billDay !== day && (() => {
+        const p = cyclePreview(billDay, day)
+        return (
+          <>
+            <div className="cd-preview">
+              <div><small>Last statement</small><b>{dm(p.to)}</b></div>
+              <div><small>Bill period</small><b>{span(p.from, p.to)}</b><span>{p.cycle} days</span></div>
+              <div><small>Payment due</small><b>{dm(p.due)}</b><span>{plural(p.grace, 'day')} after statement</span></div>
+              <div><small>Interest-free</small><b>{p.freeMin}–{p.freeMax} days</b><span>most if you buy the day after the statement</span></div>
+            </div>
+            {p.grace < 15 && (
+              <p className="form-hint warn">Only {plural(p.grace, 'day')} between statement and due date. Banks give at least 15 (usually 18–25). Check both dates on your statement.</p>
+            )}
+            {p.grace > 30 && (
+              <p className="form-hint warn">{p.grace} days between statement and due date is more than any bank gives. Check both dates.</p>
+            )}
+          </>
+        )
+      })()}
       {billDay && day && billDay !== day && billDay > 28 && (
         <p className="form-hint">In shorter months the bill comes on the month's last day.</p>
       )}
