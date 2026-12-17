@@ -222,6 +222,138 @@ def _pptx(z: zipfile.ZipFile, budget: list[int]) -> dict:
     return {"kind": "slides", "slides": slides, "truncated": truncated}
 
 
+#: Text kept for search, in BYTES of UTF-8. The column is a MySQL TEXT (64 KB);
+#: past this a write fails outright on a strict server. Far more than any
+#: household letter or budget sheet; for a very long file the start is what
+#: names it.
+SEARCH_TEXT_BYTES = 60_000
+
+
+def clip_bytes(text: str, limit: int = SEARCH_TEXT_BYTES) -> str:
+    """`text` cut to `limit` bytes of UTF-8, never through a character."""
+    raw = (text or "").encode("utf-8")
+    if len(raw) <= limit:
+        return text or ""
+    return raw[:limit].decode("utf-8", "ignore")
+
+
+def _search_docx(z: zipfile.ZipFile, budget: list[int]) -> list[str]:
+    out: list[str] = []
+    # The body, then headers and footers: a letterhead or a reference number
+    # in the footer is exactly what somebody searches by.
+    names = ["word/document.xml"] + sorted(
+        n for n in z.namelist()
+        if n.startswith(("word/header", "word/footer", "word/footnotes")) and n.endswith(".xml"))
+    for name in names:
+        raw = _read_part(z, name, budget)
+        if raw is None:
+            continue
+        for p in safe_fromstring(raw).iter(W + "p"):
+            line = _text_of(p, W + "t").strip()
+            if line:
+                out.append(line)
+    return out
+
+
+def _search_xlsx(z: zipfile.ZipFile, budget: list[int]) -> list[str]:
+    """Every sheet, not only the first: the preview reads one, search reads all."""
+    shared: list[str] = []
+    raw = _read_part(z, "xl/sharedStrings.xml", budget)
+    if raw:
+        shared = [_text_of(si, S + "t") for si in safe_fromstring(raw).iter(S + "si")]
+    out: list[str] = []
+    raw = _read_part(z, "xl/workbook.xml", budget)
+    if raw:      # sheet names are words too ("Rent 2025")
+        out += [s.get("name") or "" for s in safe_fromstring(raw).iter(S + "sheet")]
+    for name in sorted(n for n in z.namelist()
+                       if n.startswith("xl/worksheets/sheet") and n.endswith(".xml")):
+        raw = _read_part(z, name, budget)
+        if raw is None:
+            continue
+        for r in safe_fromstring(raw).iter(S + "row"):
+            cells = []
+            for c in r.iter(S + "c"):
+                v = c.find(S + "v")
+                if c.get("t") == "s":
+                    try:
+                        cells.append(shared[int(v.text)] if v is not None else "")
+                    except (ValueError, IndexError, TypeError):
+                        pass
+                elif c.get("t") == "inlineStr":
+                    cells.append(_text_of(c, S + "t"))
+                elif v is not None and v.text:
+                    cells.append(v.text)
+            line = " ".join(x for x in cells if x and x.strip())
+            if line:
+                out.append(line)
+    return out
+
+
+def _search_pptx(z: zipfile.ZipFile, budget: list[int]) -> list[str]:
+    out: list[str] = []
+    for name in sorted(n for n in z.namelist()
+                       if (n.startswith("ppt/slides/slide") or n.startswith("ppt/notesSlides/"))
+                       and n.endswith(".xml")):
+        raw = _read_part(z, name, budget)
+        if raw is None:
+            continue
+        for p in safe_fromstring(raw).iter(A + "p"):
+            line = "".join(x.text or "" for x in p.iter(A + "t")).strip()
+            if line:
+                out.append(line)
+    return out
+
+
+#: Plain-text formats read as they are (HTML with its tags taken out).
+PLAIN_EXT = {"txt", "md", "csv", "tsv", "json", "log", "xml", "html", "htm", "rtf"}
+#: Everything text_for_search can read.
+SEARCH_EXT = set(EXT) | PLAIN_EXT
+
+
+def _plain(path: str, ext: str) -> str:
+    import re
+    with open(path, "rb") as fh:
+        raw = fh.read(2 * 1024 * 1024)
+    for enc in (("utf-16",) if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else ()) + ("utf-8",):
+        try:
+            text = raw.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    else:
+        text = raw.decode("latin-1", "replace")
+    if ext in ("html", "htm", "xml"):
+        text = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", text)
+        text = re.sub(r"<[^>]+>", " ", text)
+        import html as _html
+        text = _html.unescape(text)
+    elif ext == "rtf":
+        text = re.sub(r"\\[a-z]+-?\d* ?|[{}]", " ", text)
+    return text
+
+
+def text_for_search(path: str, ext: str) -> str:
+    """All the words in a Word, Excel, PowerPoint or plain-text file, for search.
+
+    Never raises: a file that cannot be read gives "" and is stamped as read,
+    like a blank page. Same zip-bomb and XML guards as the preview."""
+    ext = (ext or "").lower()
+    try:
+        if ext in PLAIN_EXT:
+            text = _plain(path, ext)
+        elif ext in EXT:
+            budget = [MAX_TOTAL_BYTES]
+            with zipfile.ZipFile(path) as z:
+                lines = (_search_docx if ext == "docx" else
+                         _search_xlsx if ext == "xlsx" else _search_pptx)(z, budget)
+            text = "\n".join(lines)
+        else:
+            return ""
+    except Exception:  # noqa: BLE001 - unreadable, encrypted, a .doc renamed .docx…
+        return ""
+    return clip_bytes(" ".join(text.split()) if ext not in EXT else text.strip())
+
+
 def read(path: str, ext: str) -> dict:
     """Content of one Office file. Raises OfficeError with a readable reason."""
     ext = (ext or "").lower()

@@ -272,6 +272,68 @@ def read_pdf(path: str) -> str:
         return ""
 
 
+#: Pages of a SCANNED pdf read by OCR. A page is a few seconds of CPU, and the
+#: first pages are what names a document (the bank, the policy number, the
+#: date); a 40-page statement does not need all 40 to be found.
+SCAN_MAX_PAGES = 6
+#: Long side of a rendered page, in pixels: enough for 10-point print to read
+#: cleanly, small enough to keep one page well under 20 MB in memory.
+SCAN_RENDER_PX = 2000
+
+
+def scanned_pdf_available() -> bool:
+    try:
+        import pypdfium2  # noqa: F401
+    except Exception:
+        return False
+    return available()
+
+
+def read_pdf_scanned(path: str, pages: int = SCAN_MAX_PAGES) -> str:
+    """OCR a PDF that is only pictures of pages: draw each page, then read it.
+
+    The note on read_pdf says this needs an engine the app does not carry. It
+    carries one now: PDFium (pypdfium2) came in to draw document thumbnails,
+    and drawing a page is all OCR needs. So the scans a household keeps most —
+    an Aadhaar, a policy, a signed agreement, all saved as PDF by a phone's
+    scanner — become searchable like any photo of a receipt. Never raises."""
+    if not scanned_pdf_available():
+        return ""
+    try:
+        import pypdfium2 as pdfium
+
+        from .doc_thumbs import _pdf_lock
+    except Exception:
+        return ""
+    images = []
+    try:
+        with _pdf_lock:           # PDFium is not thread-safe; thumbnails share it
+            pdf = pdfium.PdfDocument(path)
+            try:
+                for i in range(min(len(pdf), pages)):
+                    page = pdf[i]
+                    try:
+                        w, h = page.get_size()
+                        scale = SCAN_RENDER_PX / max(w, h, 1)
+                        images.append(page.render(scale=max(0.5, min(scale, 4.0)))
+                                      .to_pil().convert("RGB"))
+                    finally:
+                        page.close()
+            finally:
+                pdf.close()
+    except Exception:
+        return ""
+    out = []
+    for im in images:        # OCR outside the lock: it is the slow part
+        try:
+            t = read_image(im)
+        except Exception:
+            t = ""
+        if t:
+            out.append(t)
+    return "\n".join(out).strip()
+
+
 _DATE_PATTERNS = [
     (re.compile(r"\b(\d{1,2})[-/.\s](\d{1,2})[-/.\s](\d{4})\b"), "dmy"),
     (re.compile(r"\b(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b"), "ymd"),

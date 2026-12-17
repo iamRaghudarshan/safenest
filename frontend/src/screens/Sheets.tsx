@@ -137,6 +137,23 @@ export default function Sheets() {
   }, [])
   useEffect(() => { load() }, [load])
 
+  // Searching asks the server, which reads what is INSIDE each file and
+  // forgives word order and typos (docsearch). Until it answers, the title
+  // filter below stands in, so typing never shows an empty screen.
+  const [found, setFound] = useState<Sheet[] | null>(null)
+  useEffect(() => {
+    const needle = q.trim()
+    if (!needle) { setFound(null); return }
+    let live = true
+    const t = window.setTimeout(async () => {
+      try {
+        const d = await api<{ items: Sheet[] }>('/api/sheets?q=' + encodeURIComponent(needle))
+        if (live) setFound(d.items || [])
+      } catch { /* an older server: the title filter below still answers */ }
+    }, 250)
+    return () => { live = false; window.clearTimeout(t) }
+  }, [q, items])
+
   async function create(name?: string) {
     try {
       const r = await api<{ item: DocumentItem }>('/api/sheets', {
@@ -178,11 +195,14 @@ export default function Sheets() {
 
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase()
-    const xs = needle ? items.filter((d) => d.title.toLowerCase().includes(needle)) : [...items]
+    // The server's matches come best first; "edited" keeps that order.
+    const xs = needle
+      ? [...(found ?? items.filter((d) => d.title.toLowerCase().includes(needle)))]
+      : [...items]
     if (sort === 'name') xs.sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' }))
     else if (sort === 'size') xs.sort((a, b) => (b.size_bytes || 0) - (a.size_bytes || 0))
     return xs   // the server already sends newest edit first
-  }, [items, q, sort])
+  }, [items, q, sort, found])
   // The few opened last, as cards, above everything — only when not searching
   // and there are enough sheets for a "recent" row to mean something.
   const recent = !q.trim() && items.length > 4 ? items.slice(0, 4) : []

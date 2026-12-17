@@ -30,7 +30,8 @@ from .. import doc_thumbs, doctype, ist, ocr
 from .. import sheetfile
 from .. import storage
 from ..config import settings
-from .. import officedoc
+from .. import docsearch, officedoc
+from .. import indexer
 from ..database import get_db, release
 from ..helpers import audit
 from ..models import Document, DocumentFolder, DocumentVersion, User
@@ -282,12 +283,11 @@ def index(category: str = "", q: str = "", fav: int = 0, folder: str = "",
         query = query.filter(Document.category == category)
     if fav:
         query = query.filter(Document.is_favorite == 1)
-    if q:
-        like = f"%{q.strip()}%"
-        # ocr_text included so a search reaches INSIDE the scan: the account
-        # number printed on a bill nobody ever typed into the form.
-        query = query.filter((Document.title.like(like)) | (Document.doc_number.like(like))
-                             | (Document.notes.like(like)) | (Document.ocr_text.like(like)))
+    # A search is ranked by docsearch, below, after the other filters: words in
+    # any order, typos, file name, folder, type words, "phrases", -exclusions
+    # and the words inside the file. It used to be LIKE '%q%', which needed the
+    # exact wording and ranked nothing.
+    q = (q or "").strip()
     # Type and date, which are the two questions a category cannot answer:
     # "the spreadsheet, not the scan of it" and "the one from last March".
     grp = (ftype or "").strip().lower()
@@ -327,9 +327,21 @@ def index(category: str = "", q: str = "", fav: int = 0, folder: str = "",
     else:
         order = [Document.is_favorite.desc(), Document.created_at.desc(),
                  Document.id.desc()]
-    # ocr_text is searched (above) but never sent; deferring it keeps a whole
-    # page of scanned text out of every list response's memory.
-    rows = query.options(defer(Document.ocr_text)).order_by(*order).all()
+    found: dict[int, dict] = {}
+    relaxed = False
+    if q:
+        hits, relaxed = docsearch.rank(db, user.id, q, query)
+        found = {h["doc"].id: h for h in hits}
+        rows = [h["doc"] for h in hits]
+        if key in ("name", "oldest", "largest", "smallest"):
+            # An explicit order still means that order, among the matches.
+            pos = {d.id: i for i, d in enumerate(
+                query.options(defer(Document.ocr_text)).order_by(*order).all())}
+            rows.sort(key=lambda d: pos.get(d.id, 0))
+    else:
+        # ocr_text is never sent; deferring it keeps a whole page of scanned
+        # text out of every list response's memory.
+        rows = query.options(defer(Document.ocr_text)).order_by(*order).all()
 
     # The folders sitting alongside these files, when browsing a tree.
     folders = []
@@ -353,12 +365,25 @@ def index(category: str = "", q: str = "", fav: int = 0, folder: str = "",
                  .order_by(DocumentFolder.name.asc()).all())
         fcounts = _folder_counts(db, user.id, [f.id for f in frows])
         folders = [_folder(db, f, fcounts) for f in frows]
+    elif q and not fav and not category and not grp and not since and not until:
+        # Searching finds folders too, as Drive does.
+        frows = docsearch.rank_folders(db, user.id, q)
+        fcounts = _folder_counts(db, user.id, [f.id for f in frows])
+        folders = [_folder(db, f, fcounts) for f in frows]
     # per-category counts (ignores current filter, for the chip badges)
     counts = dict(db.query(Document.category, func.count(Document.id))
                   .filter(Document.user_id == user.id, Document.is_trashed == 0)
                   .group_by(Document.category).all())
-    return {
-        "items": [_present(d) for d in rows],
+    items = []
+    for d in rows:
+        item = _present(d)
+        hit = found.get(d.id)
+        if hit:
+            item["why"] = hit["why"]
+            item["snippet"] = hit["snippet"]
+        items.append(item)
+    out = {
+        "items": items,
         "folders": folders,
         "path": _breadcrumb(db, user.id, in_folder) if in_folder else [],
         "total": base.count(),
@@ -366,6 +391,9 @@ def index(category: str = "", q: str = "", fav: int = 0, folder: str = "",
         "trashed": db.query(Document).filter(Document.user_id == user.id,
                                              Document.is_trashed == 1).count(),
     }
+    if relaxed:
+        out["relaxed"] = True     # nothing had every word; these have most
+    return out
 
 
 # -------------------------------------------------------------------- folders
@@ -1129,6 +1157,7 @@ def _replace_from_path(db: Session, user: User, d: Document, tmp: str, size: int
         d.kind_source = None
     d.updated_at = now
     db.commit()
+    indexer.document_changed()
     dropped = _trim_versions(db, d.id, user.id)
     audit(db, user.id, "replace", "document", d.id,
           {"label": d.title, "version": int(nxt), "dropped": dropped})
@@ -1180,6 +1209,7 @@ def _file_upload(db: Session, user: User, tmp: str, size: int, filename: str | N
         folder_id=fid, created_at=now, updated_at=now,
     )
     db.add(doc); db.commit(); db.refresh(doc)
+    indexer.document_changed()
     audit(db, user.id, "create", "document", doc.id, {"label": doc.title, "category": category})
     return {"item": _present(doc)}
 
@@ -1636,6 +1666,7 @@ def scan(files: list[UploadFile] = File(...), title: str = Form(""),
         created_at=now, updated_at=now,
     )
     db.add(doc); db.commit(); db.refresh(doc)
+    indexer.document_changed()
     audit(db, user.id, "scan", "document", doc.id,
           {"label": doc.title, "pages": len(pages), "category": category})
     return {"item": _present(doc)}
@@ -2088,6 +2119,7 @@ def replace(id: int, file: UploadFile = File(...),
         d.kind_source = None
     d.updated_at = now
     db.commit()
+    indexer.document_changed()
     dropped = _trim_versions(db, id, user.id)
     audit(db, user.id, "replace", "document", id,
           {"label": d.title, "version": int(nxt), "dropped": dropped})
@@ -2130,6 +2162,7 @@ def restore_version(id: int, version: int,
     d.updated_at = now
     db.delete(v)
     db.commit()
+    indexer.document_changed()
     audit(db, user.id, "restore_version", "document", id,
           {"label": d.title, "version": version})
     return {"item": _present(d), "restored": version, "previous_kept_as": int(nxt)}

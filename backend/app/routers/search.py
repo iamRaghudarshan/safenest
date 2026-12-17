@@ -45,7 +45,7 @@ from fastapi import APIRouter, Body, Depends
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from .. import ist, meaning, photoindex, storage, vision
+from .. import docsearch, ist, meaning, photoindex, storage, vision
 from ..database import get_db
 from ..models import (Album, CreditCard, Document, DocumentFolder, Expense,
                       GalleryPhoto, Habit, Insurance, Investment, Loan, Memory,
@@ -426,26 +426,39 @@ def _sources(db: Session, uid: int, text: str):
                .filter(NoteItem.user_id == uid).limit(ROW_CAP * 5)):
         note_items.setdefault(it.note_id, []).append(it.text or "")
     low = _norm(text)
+    _paths: list = []
+
+    def paths() -> dict:
+        if not _paths:
+            _paths.append(docsearch.folder_paths(db, uid))
+        return _paths[0]
 
     return [
         ("documents", "Documents",
          lambda: db.query(Document).filter(Document.user_id == uid,
                                            Document.is_trashed == 0),
-         lambda r: [_Field(r.title, 1.0), _Field(r.orig_name, 0.8),
-                    _Field(r.doc_number, 0.9, "number"), _Field(r.category, 0.6),
-                    _Field(r.notes, 0.6, "notes"),
-                    _Field((r.ocr_text or "")[:20000], 0.45, "inside the scan")],
+         # The same fields the Files screen ranks by (docsearch): file name,
+         # type words ("pdf", "excel"), the folders it sits in, and the words
+         # inside the file - Word, Excel and text files as well as scans.
+         lambda r: docsearch.fields(r, paths()),
          lambda r: {"id": r.id, "title": r.title or r.orig_name or "Document",
-                    "sub": r.category or "", "when": _when(r.expiry_date),
+                    "sub": " · ".join(x for x in (paths().get(r.folder_id) if r.folder_id
+                                                  else "", r.category) if x),
+                    "when": _when(r.expiry_date),
                     "route": "documents",
+                    "folder_id": r.folder_id,
                     "inside": bool(r.ocr_text and low in _norm(r.ocr_text)
-                                   and low not in _norm(r.title))},
+                                   and low not in _norm(r.title)),
+                    "snippet": (docsearch.snippet((r.ocr_text or "")[:docsearch.CONTENT_CHARS],
+                                                  [{w} for w in _WORD.findall(low)])
+                                if r.ocr_text and low not in _norm(r.title) else None)},
          None),
         ("folders", "Folders",
          lambda: db.query(DocumentFolder).filter(DocumentFolder.user_id == uid,
                                                  DocumentFolder.is_trashed == 0),
-         lambda r: [_Field(r.name, 1.0)],
-         lambda r: {"id": r.id, "title": r.name or "Folder", "sub": "Folder",
+         lambda r: [_Field(r.name, 1.0), _Field(paths().get(r.id, ""), 0.55, "folder")],
+         lambda r: {"id": r.id, "title": r.name or "Folder",
+                    "sub": paths().get(r.parent_id, "") if r.parent_id else "Folder",
                     "route": "documents"},
          None),
         ("notes", "Notes",

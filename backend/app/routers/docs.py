@@ -28,6 +28,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from .. import doc_thumbs, docfile, ist, storage
+from .. import indexer
 from ..database import get_db
 from ..helpers import audit
 from ..models import Document, DocumentFolder, DocumentVersion, User
@@ -90,18 +91,30 @@ def _read(d: Document) -> bytes:
 
 
 @router.get("")
-def index(user: User = Depends(guard("documents", "view")), db: Session = Depends(get_db)):
+def index(q: str = "", user: User = Depends(guard("documents", "view")),
+          db: Session = Depends(get_db)):
     """Every Word document this person has, newest edit first."""
-    rows = (db.query(Document)
-            .filter(Document.user_id == user.id, Document.is_trashed == 0,
-                    func.lower(Document.ext).in_(sorted(DOC_EXT)))
-            .order_by(Document.updated_at.desc(), Document.id.desc())
-            .limit(LIST_LIMIT).all())
+    base = db.query(Document).filter(Document.user_id == user.id, Document.is_trashed == 0,
+                                     func.lower(Document.ext).in_(sorted(DOC_EXT)))
+    hits = {}
+    if (q or "").strip():
+        # Ranked by what the file says, not only its title (see docsearch).
+        ranked, _relaxed = documents.docsearch.rank(db, user.id, q, base)
+        hits = {h["doc"].id: h for h in ranked}
+        rows = [h["doc"] for h in ranked][:LIST_LIMIT]
+    else:
+        rows = (base.order_by(Document.updated_at.desc(), Document.id.desc())
+                .limit(LIST_LIMIT).all())
     ids = {d.folder_id for d in rows if d.folder_id}
     folders = ({f.id: f.name for f in db.query(DocumentFolder)
                 .filter(DocumentFolder.user_id == user.id, DocumentFolder.id.in_(ids))}
                if ids else {})
-    return {"items": [_present(d, folders) for d in rows], "total": len(rows),
+    items = [_present(d, folders) for d in rows]
+    for it in items:
+        h = hits.get(it["id"])
+        if h:
+            it["why"], it["snippet"] = h["why"], h["snippet"]
+    return {"items": items, "total": len(rows),
             "starters": [{"key": k, "title": v["title"]} for k, v in docfile.TEMPLATES.items()]}
 
 
@@ -137,6 +150,7 @@ def create(body: dict = Body(...), user: User = Depends(guard("documents", "crea
         content_hash=_sha(raw), created_at=now, updated_at=now,
     )
     db.add(doc); db.commit(); db.refresh(doc)
+    indexer.document_changed()
     audit(db, user.id, "create", "document", doc.id, {"label": doc.title, "doc": True})
     return {"item": _present(doc)}
 
@@ -227,6 +241,7 @@ def save(id: int, body: dict = Body(...), user: User = Depends(guard("documents"
     d.ocr_at = None
     d.updated_at = now
     db.commit()
+    indexer.document_changed()
 
     dropped = 0
     if kept is not None:

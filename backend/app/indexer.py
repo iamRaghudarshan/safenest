@@ -16,10 +16,12 @@ Design notes:
 """
 import threading
 import time
+from datetime import datetime
 
 import numpy as np
+from sqlalchemy import and_, func, or_
 
-from . import doctype, ist, ocr, photoindex, storage, vision
+from . import doctype, ist, ocr, officedoc, photoindex, storage, vision
 from .database import SessionLocal
 from .models import (Document, GalleryPhoto, Person, PhotoFace, PhotoLabel,
                      PhotoPerson, PhotoVector)
@@ -133,10 +135,35 @@ def _pending_ocr_photos(db):
             .order_by(GalleryPhoto.id.desc()))
 
 
+#: Documents read before this date with nothing found are read again once:
+#: until then Word, Excel, PowerPoint and text files were never opened at all,
+#: and a scanned PDF (no text layer) was given up on. Anything read after it
+#: was read by the current code, so this cannot loop.
+CONTENT_INDEX_SINCE = datetime(2026, 12, 17, 12, 0)
+#: Files whose words can be read with nothing installed.
+CONTENT_EXT = sorted(officedoc.SEARCH_EXT)
+IMAGE_EXT = {"jpg", "jpeg", "png", "webp", "bmp", "heic", "heif"}
+
+
+def _reread_before_upgrade():
+    """Read once, found nothing, and the reader has improved since."""
+    exts = CONTENT_EXT + (["pdf"] if ocr.scanned_pdf_available() else [])
+    return and_(func.lower(Document.ext).in_(exts),
+                or_(Document.ocr_text.is_(None), Document.ocr_text == ""),
+                Document.ocr_at < CONTENT_INDEX_SINCE)
+
+
 def _pending_ocr_docs(db):
     return (db.query(Document)
-            .filter(Document.is_trashed == 0, Document.ocr_at.is_(None))
+            .filter(Document.is_trashed == 0,
+                    or_(Document.ocr_at.is_(None), _reread_before_upgrade()))
             .order_by(Document.id.desc()))
+
+
+def _pending_content_docs(db):
+    """The part of the document queue that needs no OCR engine at all."""
+    return (_pending_ocr_docs(db)
+            .filter(func.lower(Document.ext).in_(CONTENT_EXT)))
 
 
 # -------------------------------------------------------------------- text pass
@@ -181,13 +208,19 @@ def index_ocr_doc(db, doc: Document) -> int:
     """
     ext = (doc.ext or "").lower()
     text = ""
+    path = storage.media_path(storage.DOCUMENTS, doc.user_id, storage.ORIGINAL,
+                              doc.filename)
     if ext == "pdf":
-        path = storage.media_path(storage.DOCUMENTS, doc.user_id, storage.ORIGINAL,
-                                  doc.filename)
         text = ocr.read_pdf(path)
-    elif ext in {"jpg", "jpeg", "png", "webp", "bmp", "heic", "heif"}:
-        path = storage.media_path(storage.DOCUMENTS, doc.user_id, storage.ORIGINAL,
-                                  doc.filename)
+        # No text layer: a scan saved as PDF. Draw the pages and read them.
+        if not text.strip():
+            text = ocr.read_pdf_scanned(path)
+    elif ext in officedoc.SEARCH_EXT:
+        # Word, Excel, PowerPoint and plain text: the words are in the file.
+        # Until 17 Dec 2026 these were never read, so nothing typed in Docs or
+        # Sheets could be found by what it said.
+        text = officedoc.text_for_search(path, ext)
+    elif ext in IMAGE_EXT:
         try:
             from PIL import Image, ImageOps
             with Image.open(path) as im:
@@ -205,7 +238,9 @@ def index_ocr_doc(db, doc: Document) -> int:
         doc.kind_confidence = guess["confidence"] or None
         doc.kind_source = "auto" if guess["kind"] else None
 
-    doc.ocr_text = text
+    # Clipped by BYTES: the column is a MySQL TEXT (64 KB), and a long PDF's
+    # text layer (up to 200,000 characters) failed the whole write there.
+    doc.ocr_text = officedoc.clip_bytes(text)
     doc.ocr_at = ist.now()
     db.commit()
     return 1 if text else 0
@@ -447,6 +482,11 @@ def _jobs_spec():
                 # layer needs no OCR at all.
                 (lambda: ocr.available() or ocr.pdf_available(), _pending_ocr_docs,
                  lambda db, row: _state.__setitem__(
+                     "text_found", _state["text_found"] + index_ocr_doc(db, row))),
+                # Office and text files need neither, so an install with no
+                # OCR and no PDF reader still makes its Docs and Sheets findable.
+                (lambda: True, _pending_content_docs,
+                 lambda db, row: _state.__setitem__(
                      "text_found", _state["text_found"] + index_ocr_doc(db, row)))],
     }
 
@@ -529,6 +569,21 @@ def stop():
     _stop.set()
 
 
+def document_changed() -> None:
+    """A document arrived or its file changed: read its words soon.
+
+    Documents never started the indexer — only photo uploads and a restart
+    did — so a file uploaded in Files, or written in Docs or Sheets, could not
+    be found by what it said until something unrelated happened. The text
+    pass alone, and nothing at all if a pass is already running (it re-queries
+    as it goes, so it picks this one up)."""
+    try:
+        if not _state["running"]:
+            start(("ocr",))
+    except Exception as exc:  # noqa: BLE001 - indexing is never worth failing a save over
+        print(f"[indexer] could not start the text pass: {exc}")
+
+
 def note_upload() -> None:
     """Tell the indexer a photo has just arrived, so it stands aside.
 
@@ -564,18 +619,17 @@ def _wait_for_quiet() -> None:
 def start_if_idle_work() -> None:
     """Called at boot. Only starts when there is genuinely something to do, so a
     fully-indexed library costs one query at startup and nothing more."""
-    if not (vision.faces_available() or vision.clip_available()
-            or ocr.available() or ocr.pdf_available()):
-        return
     db = SessionLocal()
     try:
-        todo = 0
+        todo = _pending_content_docs(db).count()
         if vision.faces_available():
             todo += _pending_faces(db).count()
         if vision.clip_available():
             todo += _pending_clip(db).count()
         if ocr.available():
             todo += _pending_ocr_photos(db).count() + _pending_ocr_docs(db).count()
+        elif ocr.pdf_available():
+            todo += _pending_ocr_docs(db).count()
     finally:
         db.close()
     if todo:
