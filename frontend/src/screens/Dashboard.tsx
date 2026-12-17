@@ -140,12 +140,12 @@ export default function Dashboard() {
               : <p className="hc-empty">Back up your phone's photos and they appear here.</p>}
           </section>
         )}
-        <section className={`hc${hideDue ? ' masked' : ''}`} style={{ '--hc': '#db2777' } as React.CSSProperties}>
+        <section className={`hc${can('gallery') ? ' hc-due' : ''}${hideDue ? ' masked' : ''}`} style={{ '--hc': '#db2777' } as React.CSSProperties}>
           <HcHead icon={<IcBell />} title="Coming up" sub={dues.length ? `${dues.length} due soon` : 'All clear'}
             link="All reminders" onLink={() => go('reminders')} count={dues.length || undefined} masked={hideDue} onMask={toggleDue} />
           {hideDue && <HcVeil title="Coming up" onShow={toggleDue} />}
           {dues.length > 0
-            ? dues.slice(0, 8).map((d) => <DueRow key={d.module + d.kind + d.id} d={d} onPay={payDue} onOpen={() => go(d.module)} />)
+            ? <div className="hc-scroll">{dues.slice(0, 8).map((d) => <DueRow key={d.module + d.kind + d.id} d={d} onPay={payDue} onOpen={() => go(d.module)} />)}</div>
             : <p className="hc-empty">Nothing due. Bills paid, tasks done.</p>}
         </section>
       </div>
