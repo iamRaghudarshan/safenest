@@ -287,6 +287,11 @@ def _migrate() -> None:
         # How many sign-ins a licensed household may have (added August 2026).
         # NULL on rows issued before this, which seats_allowed() reads as 1.
         ("licenses", "seats", "ALTER TABLE licenses ADD COLUMN seats INT NULL"),
+        # Card details (17 Dec 2026): issuing bank, network, valid-thru.
+        ("credit_cards", "issuer_bank", "ALTER TABLE credit_cards ADD COLUMN issuer_bank VARCHAR(120) NULL"),
+        ("credit_cards", "network", "ALTER TABLE credit_cards ADD COLUMN network VARCHAR(20) NULL"),
+        ("credit_cards", "expiry_month", "ALTER TABLE credit_cards ADD COLUMN expiry_month INT NULL"),
+        ("credit_cards", "expiry_year", "ALTER TABLE credit_cards ADD COLUMN expiry_year INT NULL"),
         # Content-hash exact-dup key for gallery photos (added July 2026).
         ("gallery_photos", "content_hash",
          "ALTER TABLE gallery_photos ADD COLUMN content_hash VARCHAR(64) NULL"),
