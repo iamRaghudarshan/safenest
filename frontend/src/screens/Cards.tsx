@@ -388,21 +388,47 @@ function count<T>(items: Card[], key: (c: Card) => T): Map<T, number> {
 
 type Opt = { v: string; label: string; n: number; warn?: boolean }
 
-/** One group of choices in the Filters panel, as chips with their counts. */
-function ChipSet({ label, opts, value, onPick }: { label: string; opts: Opt[]; value: string; onPick: (v: string) => void }) {
+/** One filter in the Filters panel: its label with a colour dot, and a
+ *  dropdown under it (design "Filters button with dropdowns", 17 Dec 2026).
+ *  A filter that is set fills with its colour. */
+function Pick({ id, label, tone, opts, value, onPick, counts = true }: {
+  id: string; label: string; tone: string; opts: Opt[]; value: string; onPick: (v: string) => void; counts?: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const out = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false) } }
+    document.addEventListener('mousedown', out)
+    document.addEventListener('keydown', esc, true)
+    return () => { document.removeEventListener('mousedown', out); document.removeEventListener('keydown', esc, true) }
+  }, [open])
+  const cur = opts.find((o) => o.v === value) || opts[0]
+  const on = counts && value !== ''
   return (
-    <fieldset className="cdf-set">
-      <legend>{label}</legend>
-      <div className="cdf-chips">
-        {opts.map((o) => (
-          <button key={o.v || 'all'} type="button" aria-pressed={value === o.v}
-            className={`${value === o.v ? 'on' : ''}${o.warn && o.n ? ' warn' : ''}`}
-            disabled={!!o.v && !o.n && value !== o.v} onClick={() => onPick(o.v)}>
-            {o.label}<span>{o.n}</span>
-          </button>
-        ))}
-      </div>
-    </fieldset>
+    <div className={`cdf-fld${on ? ' on' : ''}${open ? ' open' : ''}`} style={{ ['--tone' as string]: tone }} ref={box}>
+      <span className="cdf-lab" id={`${id}-l`}><i aria-hidden="true" />{label}</span>
+      <button id={id} type="button" className="cdf-sel" aria-haspopup="listbox" aria-expanded={open} aria-labelledby={`${id}-l ${id}`}
+        onClick={() => setOpen(!open)}>
+        <span>{cur.label}</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+      </button>
+      {open && (
+        <div className="cdf-list" role="listbox" aria-labelledby={`${id}-l`}>
+          {opts.map((o) => {
+            const off = counts && !!o.v && !o.n && value !== o.v
+            return (
+              <button key={o.v || 'all'} id={`${id}-${o.v || 'all'}`} type="button" role="option" aria-selected={value === o.v} disabled={off}
+                className={`${value === o.v ? 'on' : ''}${o.warn && o.n ? ' warn' : ''}`}
+                onClick={() => { onPick(o.v); setOpen(false) }}>
+                <b aria-hidden="true">{value === o.v ? '✓' : ''}</b><span>{o.label}</span>{counts && <em>{o.n}</em>}
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -417,8 +443,9 @@ const EXP_LABEL: Record<Exclude<ExpF, ''>, string> = { soon: 'Expiring in 60 day
 
 /** Search, and ONE Filters button whose panel holds every filter, the group
  *  switch and Reset. What is set shows as removable chips under the bar. */
-function FilterBar({ items, f, set, group, setGroup, shown }: {
+function FilterBar({ items, f, set, group, setGroup, shown, order, setOrder }: {
   items: Card[]; f: Filters; set: (f: Filters) => void; group: boolean; setGroup: (v: boolean) => void; shown: number
+  order: CardOrder; setOrder: (v: CardOrder) => void
 }) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
@@ -466,12 +493,14 @@ function FilterBar({ items, f, set, group, setGroup, shown }: {
           <div className="cdf-pop" role="dialog" aria-label="Filter cards">
             <div className="cdf-head">
               <strong>Filter cards</strong>
-              <button id="cd-reset" type="button" disabled={!picked && !group} onClick={() => { reset(); setGroup(false) }}>Reset</button>
+              <button id="cd-reset" type="button" disabled={!picked && !group} onClick={() => { reset(); setGroup(false) }}>Reset all</button>
             </div>
-            <ChipSet label="Bill" opts={billOpts} value={f.bill} onPick={(v) => set({ ...f, bill: v as BillF })} />
-            <ChipSet label="Bank" opts={bankOpts} value={f.bank} onPick={(v) => set({ ...f, bank: v })} />
-            <ChipSet label="Card type" opts={netOpts} value={f.net} onPick={(v) => set({ ...f, net: v })} />
-            <ChipSet label="Valid thru" opts={expOpts} value={f.exp} onPick={(v) => set({ ...f, exp: v as ExpF })} />
+            <Pick id="cd-order" label="Sort by" tone="#2563eb" counts={false} value={order} onPick={(v) => setOrder(v as CardOrder)}
+              opts={[{ v: 'due', label: 'Due soonest', n: 0 }, { v: 'free', label: 'Most free days', n: 0 }]} />
+            <Pick id="cd-bill" label="Bill" tone="#dc2626" opts={billOpts} value={f.bill} onPick={(v) => set({ ...f, bill: v as BillF })} />
+            <Pick id="cd-bank" label="Bank" tone="#4f46e5" opts={bankOpts} value={f.bank} onPick={(v) => set({ ...f, bank: v })} />
+            <Pick id="cd-net" label="Card type" tone="#0d9488" opts={netOpts} value={f.net} onPick={(v) => set({ ...f, net: v })} />
+            <Pick id="cd-exp" label="Valid thru" tone="#9333ea" opts={expOpts} value={f.exp} onPick={(v) => set({ ...f, exp: v as ExpF })} />
             <label className="cdf-sw">
               <span><b>Group by bank</b><small>Each bank's cards under its own heading</small></span>
               <input id="cd-group" type="checkbox" role="switch" checked={group} onChange={(e) => setGroup(e.target.checked)} />
@@ -541,11 +570,7 @@ export default function Cards() {
       loading={loading} empty={items.length === 0} onAdd={() => setEdit('new')} error={error} onRetry={reload} onRefresh={refresh}>
       {items.length > 0 && (
         <div className="cd-bar">
-          <div className="cd-tabs" role="tablist" aria-label="Order">
-            <button type="button" role="tab" className={order === 'due' ? 'on' : ''} aria-selected={order === 'due'} onClick={() => setOrder('due')}>Due soonest</button>
-            <button type="button" role="tab" className={order === 'free' ? 'on' : ''} aria-selected={order === 'free'} onClick={() => setOrder('free')}>Most free days</button>
-          </div>
-          <FilterBar items={items} f={filters} set={setFilters} group={group} setGroup={setGroup} shown={shown.length} />
+          <FilterBar items={items} f={filters} set={setFilters} group={group} setGroup={setGroup} shown={shown.length} order={order} setOrder={setOrder} />
           <div className="cd-seg" role="group" aria-label="View">
             <button type="button" className={view === 'table' ? 'on' : ''} aria-pressed={view === 'table'} onClick={() => setView('table')}>Table</button>
             <button type="button" className={view === 'cards' ? 'on' : ''} aria-pressed={view === 'cards'} onClick={() => setView('cards')}>Cards</button>
