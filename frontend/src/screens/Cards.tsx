@@ -171,7 +171,10 @@ function Summary({ items, best, onOpen }: { items: Card[]; best: UseToday | null
 /** One row per card, every value in its own column (design approved 16 Dec 2026). */
 type Row = { c: Card; k: number }
 
-function CardTable({ rows, bestId, onOpen, onPay }: { rows: Row[]; bestId?: number; onOpen: (c: Card) => void; onPay: (id: number) => void }) {
+function CardTable({ groups, bestId, onOpen, onPay, grouped, onGroup }: {
+  groups: Group[]; bestId?: number; onOpen: (c: Card) => void; onPay: (id: number) => void; grouped: boolean; onGroup: (v: boolean) => void
+}) {
+  let no = 0
   return (
     <div className="cd-tbl">
       <table>
@@ -179,6 +182,10 @@ function CardTable({ rows, bestId, onOpen, onPay }: { rows: Row[]; bestId?: numb
           <tr>
             <th rowSpan={2} className="sep">S.No</th>
             <th rowSpan={2} className="c sep">Card</th>
+            <th rowSpan={2} className="c sep cd-bank-h">
+              <button type="button" aria-pressed={grouped} title={grouped ? 'Show as one list' : 'Group the cards by bank'}
+                onClick={() => onGroup(!grouped)}>Bank <span>{grouped ? 'grouped' : 'group'}</span></button>
+            </th>
             <th colSpan={2} className="g sep">Every month</th>
             <th colSpan={4} className="g sep">Current bill</th>
             <th colSpan={3} className="g sep">If you spend today</th>
@@ -190,24 +197,30 @@ function CardTable({ rows, bestId, onOpen, onPay }: { rows: Row[]; bestId?: numb
             <th>Till bill</th><th>To pay</th><th className="sep">Free days</th>
           </tr>
         </thead>
-        <tbody>
-          {rows.map(({ c, k }, i) => {
+        {groups.map((g) => (
+        <tbody key={g.name || 'all'}>
+          {g.name && (
+            <tr className="cd-grp-row"><td colSpan={13}><b>{g.name}</b><span>{groupLine(g.rows)}</span></td></tr>
+          )}
+          {g.rows.map(({ c, k }) => {
             const [, ink] = skinAt(k)
             const paid = !!c.paid
             const left = c.days_left ?? 0
+            no += 1
             return (
               <tr key={c.id} style={{ ['--kc' as string]: ink }} onClick={() => onOpen(c)}>
-                <td className="sep cd-no">{i + 1}</td>
+                <td className="sep cd-no">{no}</td>
                 <td className="c sep">
                   <div className="cd-who">
                     <span className="cd-av">{initials(c.bank || '')}</span>
                     <div>
                       <b>{c.bank || 'Card'}{c.id === bestId && <span className="cd-best">BEST TODAY</span>}</b>
-                      <small>{[c.issuer_bank, c.network, c.last4 ? `•• ${c.last4}` : 'No number'].filter(Boolean).join(' · ')}{c.credit_limit ? ` · limit ${money(c.credit_limit)}` : ''}{c.estimated ? ' · bill day estimated' : ''}</small>
+                      <small>{[c.network, c.last4 ? `•• ${c.last4}` : 'No number'].filter(Boolean).join(' · ')}{c.credit_limit ? ` · limit ${money(c.credit_limit)}` : ''}{c.estimated ? ' · bill day estimated' : ''}</small>
                       {c.expiry && <small className={c.expired || c.expires_soon ? 'cd-exp-warn' : ''}>{c.expired ? `Expired ${c.expiry}` : `Valid thru ${c.expiry}`}{c.expires_soon ? ' · renew soon' : ''}</small>}
                     </div>
                   </div>
                 </td>
+                <td className="c sep cd-bank">{c.issuer_bank || <span className="cd-faint">Not set</span>}</td>
                 <td>{c.bill_day ? ordinal(c.bill_day) : '—'}</td>
                 <td className="sep">{ordinal(c.due_day)}</td>
                 <td>{dm(c.last_bill)}{c.edited ? <small>dates changed</small> : null}</td>
@@ -224,16 +237,23 @@ function CardTable({ rows, bestId, onOpen, onPay }: { rows: Row[]; bestId?: numb
             )
           })}
         </tbody>
+        ))}
       </table>
     </div>
   )
 }
 
 /** The same facts as the table, each card drawn as a card. */
-function CardGrid({ rows, bestId, onOpen, onPay }: { rows: Row[]; bestId?: number; onOpen: (c: Card) => void; onPay: (id: number) => void }) {
+function CardGrid({ groups, bestId, onOpen, onPay }: { groups: Group[]; bestId?: number; onOpen: (c: Card) => void; onPay: (id: number) => void }) {
+  let no = 0
   return (
+    <div className="cd-groups">
+    {groups.map((g) => (
+    <section key={g.name || 'all'}>
+    {g.name && <h3 className="cd-grp-h"><b>{g.name}</b><span>{groupLine(g.rows)}</span></h3>}
     <div className="cd-grid">
-      {rows.map(({ c, k }, i) => {
+      {g.rows.map(({ c, k }) => {
+        const i = no++
         const [bg, ink] = skinAt(k)
         const paid = !!c.paid
         const left = c.days_left ?? 0
@@ -271,6 +291,9 @@ function CardGrid({ rows, bestId, onOpen, onPay }: { rows: Row[]; bestId?: numbe
         )
       })}
     </div>
+    </section>
+    ))}
+    </div>
   )
 }
 
@@ -289,11 +312,137 @@ function orderCards(items: Card[], order: CardOrder): Row[] {
   return rows.sort((a, b) => key(a.c) - key(b.c) || a.k - b.k)
 }
 
+/** Filters (17 Dec 2026): search, the bill's state, validity, bank and card
+ *  type, and a group-by-bank switch. Every filter narrows the list; none of
+ *  them changes the summary above it, which is always about every card. */
+type BillF = '' | 'overdue' | 'week' | 'unpaid' | 'paid'
+type ExpF = '' | 'soon' | 'expired' | 'valid' | 'none'
+type Filters = { q: string; bill: BillF; exp: ExpF; bank: string; net: string }
+const NO_FILTERS: Filters = { q: '', bill: '', exp: '', bank: '', net: '' }
+const NO_BANK = 'Bank not set'
+const NO_NET = 'Type not set'
+const GROUP_KEY = 'cards.group'
+
+const bankOf = (c: Card) => c.issuer_bank || NO_BANK
+const netOf = (c: Card) => c.network || NO_NET
+
+const BILL_TESTS: Record<Exclude<BillF, ''>, (c: Card) => boolean> = {
+  overdue: (c) => !c.paid && (c.days_left ?? 0) < 0,
+  week: (c) => !c.paid && (c.days_left ?? 99) >= 0 && (c.days_left ?? 99) <= 7,
+  unpaid: (c) => !c.paid,
+  paid: (c) => !!c.paid,
+}
+const EXP_TESTS: Record<Exclude<ExpF, ''>, (c: Card) => boolean> = {
+  soon: (c) => !!c.expires_soon && !c.expired,
+  expired: (c) => !!c.expired,
+  valid: (c) => !!c.expiry && !c.expired,
+  none: (c) => !c.expiry,
+}
+
+/** Every word typed must appear somewhere in the card's name, bank, type,
+ *  last four digits or validity, so "hdfc 7103" finds one card. */
+function matchesSearch(c: Card, q: string): boolean {
+  const hay = [c.bank, c.issuer_bank, c.network, c.last4, c.expiry].filter(Boolean).join(' ').toLowerCase()
+  return q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w))
+}
+
+function filterRows(rows: Row[], f: Filters): Row[] {
+  return rows.filter(({ c }) =>
+    (!f.q.trim() || matchesSearch(c, f.q))
+    && (!f.bill || BILL_TESTS[f.bill](c))
+    && (!f.exp || EXP_TESTS[f.exp](c))
+    && (!f.bank || bankOf(c) === f.bank)
+    && (!f.net || netOf(c) === f.net))
+}
+
+type Group = { name?: string; rows: Row[] }
+
+/** Banks A to Z, cards without one last; inside a bank the chosen order. */
+function groupRows(rows: Row[], byBank: boolean): Group[] {
+  if (!byBank) return [{ rows }]
+  const map = new Map<string, Row[]>()
+  for (const r of rows) {
+    const b = bankOf(r.c)
+    map.set(b, [...(map.get(b) || []), r])
+  }
+  return [...map.entries()]
+    .sort(([a], [b]) => (a === NO_BANK ? 1 : 0) - (b === NO_BANK ? 1 : 0) || a.localeCompare(b))
+    .map(([name, rs]) => ({ name, rows: rs }))
+}
+
+function groupLine(rows: Row[]): string {
+  const limit = rows.reduce((a, { c }) => a + Number(c.credit_limit || 0), 0)
+  const due = rows.filter(({ c }) => !c.paid)
+  return [
+    `${rows.length} card${rows.length === 1 ? '' : 's'}`,
+    limit ? `${money(limit, true)} limit` : '',
+    due.length ? `${due.length} to pay` : 'all paid',
+  ].filter(Boolean).join(' · ')
+}
+
+function count<T>(items: Card[], key: (c: Card) => T): Map<T, number> {
+  const m = new Map<T, number>()
+  for (const c of items) m.set(key(c), (m.get(key(c)) || 0) + 1)
+  return m
+}
+
+function FilterBar({ items, f, set, group, setGroup, shown }: {
+  items: Card[]; f: Filters; set: (f: Filters) => void; group: boolean; setGroup: (v: boolean) => void; shown: number
+}) {
+  const banks = [...count(items, bankOf).entries()].sort(([a], [b]) => (a === NO_BANK ? 1 : 0) - (b === NO_BANK ? 1 : 0) || a.localeCompare(b))
+  const nets = [...count(items, netOf).entries()].sort(([a], [b]) => (a === NO_NET ? 1 : 0) - (b === NO_NET ? 1 : 0) || a.localeCompare(b))
+  const n = (t: (c: Card) => boolean) => items.filter(t).length
+  const bills: [BillF, string][] = [['', 'All'], ['overdue', 'Overdue'], ['week', 'Due in 7 days'], ['unpaid', 'Not paid'], ['paid', 'Paid']]
+  const exps: [Exclude<ExpF, ''>, string][] = [['soon', 'Expiring in 60 days'], ['expired', 'Expired'], ['valid', 'Valid'], ['none', 'Not entered']]
+  const active = f.q.trim() !== '' || !!(f.bill || f.exp || f.bank || f.net)
+  return (
+    <div className="cd-filt">
+      <div className="cd-filt-r1">
+        <input id="cd-q" type="search" placeholder="Search name, bank, card type or last 4 digits" aria-label="Search cards"
+          value={f.q} onChange={(e) => set({ ...f, q: e.target.value })} />
+        <label className="cd-grp-sw"><input id="cd-group" type="checkbox" checked={group} onChange={(e) => setGroup(e.target.checked)} /> Group by bank</label>
+      </div>
+      <div className="cd-filt-r2">
+        <div className="cd-chips" role="group" aria-label="Bill">
+          {bills.map(([k, label]) => {
+            const c = k ? n(BILL_TESTS[k]) : items.length
+            return (
+              <button key={k || 'all'} type="button" className={`${f.bill === k ? 'on' : ''} ${k === 'overdue' && c ? 'warn' : ''}`}
+                aria-pressed={f.bill === k} disabled={!!k && !c && f.bill !== k} onClick={() => set({ ...f, bill: k })}>
+                {label} <span>{c}</span>
+              </button>
+            )
+          })}
+        </div>
+        <select id="cd-f-bank" aria-label="Bank" value={f.bank} onChange={(e) => set({ ...f, bank: e.target.value })}>
+          <option value="">All banks</option>
+          {banks.map(([b, c]) => <option key={b} value={b}>{b} ({c})</option>)}
+        </select>
+        <select id="cd-f-net" aria-label="Card type" value={f.net} onChange={(e) => set({ ...f, net: e.target.value })}>
+          <option value="">All card types</option>
+          {nets.map(([b, c]) => <option key={b} value={b}>{b} ({c})</option>)}
+        </select>
+        <select id="cd-f-exp" aria-label="Valid thru" value={f.exp} onChange={(e) => set({ ...f, exp: e.target.value as ExpF })}>
+          <option value="">Any validity</option>
+          {exps.map(([k, label]) => <option key={k} value={k}>{label} ({n(EXP_TESTS[k])})</option>)}
+        </select>
+      </div>
+      {active && (
+        <p className="cd-filt-n">Showing {shown} of {items.length} card{items.length === 1 ? '' : 's'}
+          <button type="button" onClick={() => set(NO_FILTERS)}>Clear filters</button></p>
+      )}
+    </div>
+  )
+}
+
 export default function Cards() {
   const [view, setViewState] = useState<CardView>(() => (localStorage.getItem(VIEW_KEY) === 'cards' ? 'cards' : 'table'))
   const setView = (v: CardView) => { setViewState(v); localStorage.setItem(VIEW_KEY, v) }
   const [order, setOrderState] = useState<CardOrder>(() => (localStorage.getItem(ORDER_KEY) === 'free' ? 'free' : 'due'))
   const setOrder = (v: CardOrder) => { setOrderState(v); localStorage.setItem(ORDER_KEY, v) }
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS)
+  const [group, setGroupState] = useState(() => localStorage.getItem(GROUP_KEY) === '1')
+  const setGroup = (v: boolean) => { setGroupState(v); localStorage.setItem(GROUP_KEY, v ? '1' : '0') }
   const { items, loading, refresh, create, update, remove, error } = useResource<Card>('/api/cards')
   const toast = useToast()
   const { refresh: refreshAttn } = useAttention()
@@ -317,6 +466,8 @@ export default function Cards() {
   async function del(id: number) { await remove(id); refreshAttn(); toast('Card removed'); setEdit(null) }
   async function pay(id: number) { await api(`/api/cards/${id}/pay`, { method: 'POST', body: {} }); reload(); toast('Marked paid ✓') }
 
+  const shown = filterRows(orderCards(items, order), filters)
+  const groups = groupRows(shown, group)
   const limit = items.reduce((a, c) => a + Number(c.credit_limit || 0), 0)
   const toPay = items.filter((c) => !c.paid).length
   const sub = items.length
@@ -339,10 +490,14 @@ export default function Cards() {
           </div>
         </div>
       )}
-      {items.length > 0 && (view === 'table'
-        ? <CardTable rows={orderCards(items, order)} bestId={best?.id} onOpen={setEdit} onPay={pay} />
-        : <CardGrid rows={orderCards(items, order)} bestId={best?.id} onOpen={setEdit} onPay={pay} />)}
-      {items.length > 0 && <p className="cd-note">Click a {view === 'table' ? 'row' : 'card'} to edit it or see its payment history.</p>}
+      {items.length > 0 && <FilterBar items={items} f={filters} set={setFilters} group={group} setGroup={setGroup} shown={shown.length} />}
+      {items.length > 0 && shown.length === 0 && (
+        <div className="cd-none">No cards match these filters. <button type="button" onClick={() => setFilters(NO_FILTERS)}>Clear filters</button></div>
+      )}
+      {shown.length > 0 && (view === 'table'
+        ? <CardTable groups={groups} bestId={best?.id} onOpen={setEdit} onPay={pay} grouped={group} onGroup={setGroup} />
+        : <CardGrid groups={groups} bestId={best?.id} onOpen={setEdit} onPay={pay} />)}
+      {shown.length > 0 && <p className="cd-note">Click a {view === 'table' ? 'row' : 'card'} to edit it or see its payment history.</p>}
       {edit && <CardForm initial={edit === 'new' ? null : edit} onSave={save} onDelete={del} onChanged={reload} onClose={() => setEdit(null)} />}
     </ModuleScreen>
   )

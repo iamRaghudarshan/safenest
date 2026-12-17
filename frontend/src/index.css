@@ -3973,3 +3973,31 @@ html.on-auth .auth-bg { opacity: 0.3; }
 .cd-tabs button:first-child.on { background: #ea580c; border-color: #ea580c; color: #fff; }
 .cd-tabs button:last-child.on { background: #2563eb; border-color: #2563eb; color: #fff; }
 .cd-tabs button:focus-visible { outline: 2px solid #db2777; outline-offset: 2px; }
+
+/* Cards: search, filters and group by bank (17 Dec 2026). */
+.cd-filt { display: flex; flex-direction: column; gap: 8px; margin: 0 2px 10px; }
+.cd-filt-r1, .cd-filt-r2 { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cd-filt-r1 input[type=search] { flex: 1 1 260px; min-width: 0; height: 34px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 13px; }
+.cd-filt select { height: 32px; padding: 0 8px; border-radius: 9px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 12.5px; font-weight: 600; max-width: 100%; }
+.cd-grp-sw { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; color: var(--ink-soft); cursor: pointer; white-space: nowrap; }
+.cd-chips { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.cd-chips button { height: 30px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink-soft); font-weight: 700; font-size: 12px; cursor: pointer; }
+.cd-chips button span { margin-left: 3px; font-weight: 800; opacity: .7; font-variant-numeric: tabular-nums; }
+.cd-chips button.warn { color: #dc2626; border-color: color-mix(in srgb, #dc2626 40%, var(--line)); }
+.cd-chips button.on { background: #db2777; border-color: #db2777; color: #fff; }
+.cd-chips button:disabled { opacity: .45; cursor: default; }
+.cd-chips button:focus-visible, .cd-filt-n button:focus-visible, .cd-none button:focus-visible { outline: 2px solid #db2777; outline-offset: 2px; }
+.cd-filt-n { margin: 0; font-size: 12px; color: var(--ink-soft); display: flex; gap: 10px; align-items: center; }
+.cd-filt-n button, .cd-none button { border: 0; background: none; color: #db2777; font-weight: 700; cursor: pointer; padding: 0; font-size: 12px; }
+.cd-none { padding: 18px; text-align: center; font-size: 13px; color: var(--ink-soft); border: 1px dashed var(--line); border-radius: 12px; }
+.cd-grp-row td { background: color-mix(in srgb, var(--line) 45%, transparent); padding: 7px 12px !important; text-align: left !important; cursor: default; }
+.cd-grp-row b, .cd-grp-h b { font-size: 13px; font-weight: 800; color: var(--ink); margin-right: 10px; }
+.cd-grp-row span, .cd-grp-h span { font-size: 12px; font-weight: 600; color: var(--ink-soft); }
+.cd-groups { display: flex; flex-direction: column; gap: 16px; }
+.cd-grp-h { margin: 0 2px 8px; display: flex; align-items: baseline; flex-wrap: wrap; }
+.cd-bank { font-weight: 700; white-space: nowrap; }
+.cd-faint { color: var(--ink-faint); font-weight: 500; }
+.cd-bank-h button { border: 0; background: none; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; padding: 0; display: inline-flex; gap: 6px; align-items: center; }
+.cd-bank-h button span { font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; padding: 2px 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--ink-soft); }
+.cd-bank-h button[aria-pressed="true"] span { background: #db2777; border-color: #db2777; color: #fff; }
+.cd-bank-h button:focus-visible { outline: 2px solid #db2777; outline-offset: 2px; }
