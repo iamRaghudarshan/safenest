@@ -391,10 +391,14 @@ type Opt = { v: string; label: string; n: number; warn?: boolean }
 /** One filter in the Filters panel: its label with a colour dot, and a
  *  dropdown under it (design "Filters button with dropdowns", 17 Dec 2026).
  *  A filter that is set fills with its colour. */
-function Pick({ id, label, tone, opts, value, onPick, counts = true }: {
-  id: string; label: string; tone: string; opts: Opt[]; value: string; onPick: (v: string) => void; counts?: boolean
+function Pick({ id, label, tone, opts, value, onPick, counts = true, search }: {
+  id: string; label: string; tone: string; opts: Opt[]; value: string; onPick: (v: string) => void; counts?: boolean; search?: string
 }) {
   const [open, setOpen] = useState(false)
+  const [q, setQ] = useState('')
+  useEffect(() => { if (!open) setQ('') }, [open])
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const list = opts.filter((o) => !o.v || words.every((w) => o.label.toLowerCase().includes(w)))
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
@@ -416,7 +420,14 @@ function Pick({ id, label, tone, opts, value, onPick, counts = true }: {
       </button>
       {open && (
         <div className="cdf-list" role="listbox" aria-labelledby={`${id}-l`}>
-          {opts.map((o) => {
+          {search && (
+            <label className="cdf-find">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+              <input id={`${id}-q`} type="search" autoFocus placeholder={search} aria-label={search} value={q} onChange={(e) => setQ(e.target.value)} />
+            </label>
+          )}
+          {search && list.length === 1 && <p className="cdf-none">No bank matches “{q}”</p>}
+          {list.map((o) => {
             const off = counts && !!o.v && !o.n && value !== o.v
             return (
               <button key={o.v || 'all'} id={`${id}-${o.v || 'all'}`} type="button" role="option" aria-selected={value === o.v} disabled={off}
@@ -498,7 +509,7 @@ function FilterBar({ items, f, set, group, setGroup, shown, order, setOrder }: {
             <Pick id="cd-order" label="Sort by" tone="#2563eb" counts={false} value={order} onPick={(v) => setOrder(v as CardOrder)}
               opts={[{ v: 'due', label: 'Due soonest', n: 0 }, { v: 'free', label: 'Most free days', n: 0 }]} />
             <Pick id="cd-bill" label="Bill" tone="#dc2626" opts={billOpts} value={f.bill} onPick={(v) => set({ ...f, bill: v as BillF })} />
-            <Pick id="cd-bank" label="Bank" tone="#4f46e5" opts={bankOpts} value={f.bank} onPick={(v) => set({ ...f, bank: v })} />
+            <Pick id="cd-bank" label="Bank" tone="#4f46e5" search="Search bank" opts={bankOpts} value={f.bank} onPick={(v) => set({ ...f, bank: v })} />
             <Pick id="cd-net" label="Card type" tone="#0d9488" opts={netOpts} value={f.net} onPick={(v) => set({ ...f, net: v })} />
             <Pick id="cd-exp" label="Valid thru" tone="#9333ea" opts={expOpts} value={f.exp} onPick={(v) => set({ ...f, exp: v as ExpF })} />
             <label className="cdf-sw">

@@ -2737,3 +2737,11 @@ html[data-sbcollapsed='1'] .sidebar .sb-group .snav-row:has(.snav.on)::before { 
 .fb-here { padding: 4px 6px; font-weight: 700; color: var(--ink, #0f172a); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fb-sep { color: var(--ink-faint, #94a3b8); padding: 0 1px; }
 @media (max-width: 520px) { .fb-link, .fb-here { max-width: 140px; } }
+
+/* Home: the photo grid fills the Recent media card down to the height of
+   "Coming up" beside it (17 Dec 2026: an empty band sat under the photos).
+   Rows stretch instead of staying square; the pictures crop to fit. */
+@media (min-width: 1024px) {
+  .hg > .hc > .hc-photos.mosaic { flex: 1; grid-auto-rows: minmax(84px, 1fr); align-content: stretch; }
+  .hg > .hc > .hc-photos.mosaic > button { aspect-ratio: auto !important; height: 100%; }
+}
