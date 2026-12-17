@@ -3516,7 +3516,7 @@ html.on-auth .auth-bg { opacity: 0.3; }
 .cd-dl.ok{background:color-mix(in srgb,#16a34a 15%,transparent);color:#15803d}
 .cd-dl.warn{background:color-mix(in srgb,#ea580c 15%,transparent);color:#c2410c}
 .cd-dl.late{background:color-mix(in srgb,var(--danger) 15%,transparent);color:var(--danger)}
-.cd-free{display:inline-block;padding:3px 12px;border-radius:999px;background:var(--kc);color:#fff;font-weight:800}
+.cd-free{display:inline-block;padding:3px 12px;border-radius:999px;background:#2563eb;color:#fff;font-weight:800;font-variant-numeric:tabular-nums}
 .cd-mk{height:30px;padding:0 12px;border-radius:7px;border:1px solid color-mix(in srgb,var(--kc) 35%,transparent);background:var(--card);color:color-mix(in srgb,var(--kc) 75%,var(--ink));font-weight:700;font-size:12px;cursor:pointer;white-space:nowrap}
 .cd-mk:hover{background:color-mix(in srgb,var(--kc) 10%,var(--card))}
 .cd-paid{color:var(--ok);font-weight:700;font-size:12.5px}
