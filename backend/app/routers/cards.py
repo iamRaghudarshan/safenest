@@ -7,13 +7,15 @@ from sqlalchemy.orm import Session
 from .. import ist, money
 from ..database import get_db
 from ..helpers import audit, changes, snapshot, to_dict
-from ..models import CardPayment, CreditCard, User
+from ..models import CardCycleEdit, CardPayment, CreditCard, User
 from ..security import guard
 
 router = APIRouter(prefix="/api/cards", tags=["cards"])
 # statement_amount was in the table and never accepted here, so a bill amount
 # typed on the phone was dropped. The overview needs it for "still to pay".
 FIELDS = ["bank", "last4", "credit_limit", "billing_day", "due_date", "statement_amount"]
+#: Money fields an edit may empty (saved as 0).
+CLEARABLE = ("credit_limit", "statement_amount")
 
 
 def _due_on(day: int, y: int, m: int) -> date:
@@ -47,9 +49,61 @@ def cycle_for(card: CreditCard, db: Session, today: date) -> dict:
     pays = [(p.period, _as_date(p.paid_date)) for p in
             db.query(CardPayment).filter(CardPayment.card_id == card.id)
             .order_by(CardPayment.id.desc()).limit(24)]
-    cy = money.card_cycle(bill_day, due_day, today, pays)
+    cy = money.card_cycle(bill_day, due_day, today, pays, _edits(card, db))
     cy.update(bill_day=bill_day, due_day=due_day, estimated=estimated)
     return cy
+
+
+def _edits(card: CreditCard, db: Session) -> dict:
+    out = {}
+    for e in (db.query(CardCycleEdit).filter(CardCycleEdit.card_id == card.id)
+              .order_by(CardCycleEdit.id.desc()).limit(24)):
+        out[e.period] = {"stmt": _as_date(e.statement_date), "from": _as_date(e.period_from),
+                         "to": _as_date(e.period_to), "due": _as_date(e.due_date)}
+    return out
+
+
+#: The four dates of one bill, by the names the card rows carry, so a form
+#: filled from a row sends them straight back.
+EDIT_KEYS = {"last_bill": "stmt", "period_from": "from", "period_to": "to", "pay_by": "due"}
+
+
+def _apply_cycle_edit(c: CreditCard, body: dict, db: Session, old: dict) -> None:
+    """Keep the dates typed for the latest bill, only when they were changed.
+
+    Forms send all four dates back filled in, so a date equal to what was
+    shown is not an edit — otherwise changing the bill DAY would pin the old
+    dates to the bill. ``cycle_auto`` (with nothing changed) goes back to
+    automatic. A set equal to the automatic dates is not stored."""
+    sent = {k: _as_date(body.get(k)) for k in EDIT_KEYS if body.get(k)}
+    changed = {k: v for k, v in sent.items() if v and v != old[k]}
+    row = (db.query(CardCycleEdit)
+           .filter(CardCycleEdit.card_id == c.id, CardCycleEdit.period == old["period"]).first())
+    if not changed:
+        if row and str(body.get("cycle_auto")).lower() in ("1", "true"):
+            db.delete(row)
+            db.commit()
+        return
+    want = {EDIT_KEYS[k]: changed.get(k, old[k]) for k in EDIT_KEYS}
+    if not (want["from"] <= want["to"] <= want["stmt"] < want["due"]):
+        raise HTTPException(422, "Dates must run: period from, period to, statement date, then due date.")
+    if (want["to"] - want["from"]).days > 45 or (want["due"] - want["stmt"]).days > 60:
+        raise HTTPException(422, "Those dates are too far apart for one bill. Check the statement.")
+    due_day, bill_day = money.card_days(c.billing_day, c.due_date)
+    auto = money.card_cycle(bill_day or money.statement_day_for(due_day), due_day, ist.today())
+    if all(want[v] == auto[k] for k, v in EDIT_KEYS.items()) and auto["period"] == old["period"]:
+        if row:
+            db.delete(row)
+        db.commit()
+        return
+    now = ist.now()
+    if not row:
+        row = CardCycleEdit(card_id=c.id, user_id=c.user_id, period=old["period"], created_at=now)
+        db.add(row)
+    row.statement_date, row.period_from, row.period_to, row.due_date = (
+        want["stmt"], want["from"], want["to"], want["due"])
+    row.updated_at = now
+    db.commit()
 
 
 def _iso(d: date) -> str:
@@ -70,6 +124,7 @@ def _cycle_json(cy: dict) -> dict:
         "open_from": _iso(cy["open_from"]), "open_to": _iso(cy["open_to"]),
         "open_days": cy["open_days"], "open_done": cy["open_done"], "open_left": cy["open_left"],
         "free_max": cy["free_max"], "free_min": cy["free_min"],
+        "edited": cy["edited"], "cycle_auto": not cy["edited"],
     }
 
 
@@ -185,9 +240,20 @@ def update(id: int, body: dict = Body(...), user: User = Depends(guard("cards", 
     if not c:
         raise HTTPException(404, "card not found")
     before = snapshot(c)
+    # The dates the form was showing, before any day changes below.
+    old = cycle_for(c, db, ist.today())
     for f in FIELDS:
-        if f in body and body[f] not in ("", None):
-            setattr(c, f, body[f])
+        if f not in body:
+            continue
+        if body[f] in ("", None):
+            # An emptied limit or bill amount is a change, not "leave it". It
+            # used to be skipped, so clearing a wrong limit kept it for ever
+            # and the edit log showed an update with no changes.
+            if f in CLEARABLE:
+                setattr(c, f, 0)
+            continue
+        setattr(c, f, body[f])
+    _apply_cycle_edit(c, body, db, old)
     c.updated_at = ist.now(); db.commit(); db.refresh(c)
     # `c.card_name` was here, and CreditCard has no such column — so EVERY edit
     # raised AttributeError and returned 500. Worse than a plain crash, because
@@ -211,6 +277,7 @@ def delete(id: int, user: User = Depends(guard("cards", "delete")), db: Session 
         raise HTTPException(404, "card not found")
     label = f"{c.bank} ••{c.last4}"
     db.query(CardPayment).filter(CardPayment.card_id == id).delete()
+    db.query(CardCycleEdit).filter(CardCycleEdit.card_id == id).delete()
     db.delete(c); db.commit()
     audit(db, user.id, "delete", "card", id, {"label": label})
     return {"deleted": id}

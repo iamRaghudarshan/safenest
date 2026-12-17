@@ -230,6 +230,7 @@ export interface Card {
   period_from?: string; period_to?: string; cycle_days?: number; grace_days?: number
   open_from?: string; open_to?: string; open_days?: number; open_done?: number; open_left?: number
   free_max?: number; free_min?: number
+  edited?: boolean; cycle_auto?: boolean
 }
 
 export interface CardPayment {

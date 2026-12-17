@@ -94,6 +94,39 @@ class BillingPeriod(unittest.TestCase):
         self.assertEqual((c["open_from"], c["open_done"]), (date(2026, 12, 13), 0))
 
 
+class EditedBill(unittest.TestCase):
+    """Dates typed from a statement for one bill; the rest stay automatic."""
+
+    def test_edited_bill_uses_the_typed_dates(self):
+        # Bill 12th, due 1st. The bank moved December's statement to 14 Dec
+        # (period 13 Nov – 13 Dec), due 3 Jan.
+        e = {"2026-12": {"stmt": date(2026, 12, 14), "from": date(2026, 11, 13),
+                         "to": date(2026, 12, 13), "due": date(2027, 1, 3)}}
+        c = money.card_cycle(12, 1, date(2026, 12, 17), [], e)
+        self.assertTrue(c["edited"])
+        self.assertEqual((c["last_bill"], c["period_from"], c["period_to"], c["pay_by"]),
+                         (date(2026, 12, 14), date(2026, 11, 13), date(2026, 12, 13), date(2027, 1, 3)))
+        self.assertEqual((c["cycle_days"], c["grace_days"], c["days_left"]), (31, 20, 17))
+        # The next bill is automatic again: 12 Jan, due 1 Feb; the running
+        # period starts the day after the edited one ends.
+        self.assertEqual((c["next_bill"], c["open_from"]), (date(2027, 1, 12), date(2026, 12, 14)))
+        self.assertEqual(c["period"], "2026-12")
+
+    def test_a_statement_moved_past_today_is_not_out_yet(self):
+        # Automatic statement 12 Dec, but this month it comes on 20 Dec.
+        e = {"2026-12": {"stmt": date(2026, 12, 20), "due": date(2027, 1, 9)}}
+        c = money.card_cycle(12, 1, date(2026, 12, 17), [], e)
+        self.assertEqual(c["last_bill"], date(2026, 11, 12))      # November's is the latest
+        self.assertEqual(c["next_bill"], date(2026, 12, 20))
+        t = c["today"]
+        self.assertEqual((t["bill"], t["due"], t["free_days"]), (date(2026, 12, 20), date(2027, 1, 9), 23))
+        self.assertFalse(c["edited"])
+
+    def test_no_edits_is_unchanged(self):
+        self.assertEqual(money.card_cycle(12, 1, date(2026, 12, 17), [], {}),
+                         money.card_cycle(12, 1, date(2026, 12, 17), []))
+
+
 class FreeDays(unittest.TestCase):
     def test_split_adds_up(self):
         # Axis-like: bill 12th, due 1st. Bought 15 Dec 2026 -> bill 12 Jan, due 1 Feb.

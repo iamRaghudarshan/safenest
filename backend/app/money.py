@@ -128,7 +128,8 @@ def _prev_month(d: date, day: int) -> date:
 
 
 def card_cycle(bill_day: int, due_day: int, today: date,
-               payments: list[tuple[str | None, date | None]] = ()) -> dict:
+               payments: list[tuple[str | None, date | None]] = (),
+               edits: dict[str, dict] | None = None) -> dict:
     """Where one card stands on ``today``, on the real calendar.
 
     - ``last_bill``: the newest statement on or before today, and ``pay_by``
@@ -145,31 +146,48 @@ def card_cycle(bill_day: int, due_day: int, today: date,
       month really does give fewer.
     """
     bill_day, due_day = int(bill_day), int(due_day)
-    last = _on_day(today.year, today.month, bill_day)
-    if last > today:
-        last = _prev_month(today, bill_day)
-    pay_by = _due_after(last, due_day)
-    period = f"{last.year:04d}-{last.month:02d}"
+    edits = edits or {}
+
+    # Every bill is the automatic one unless the owner changed its dates
+    # (``edits``: 'YYYY-MM' of the automatic statement -> stmt/from/to/due).
+    def key(n: date) -> str:
+        return f"{n.year:04d}-{n.month:02d}"
+
+    def ed(n: date, k: str):
+        return (edits.get(key(n)) or {}).get(k)
+
+    def stmt(n: date) -> date:
+        return ed(n, "stmt") or n
+
+    def due_of(n: date) -> date:
+        return ed(n, "due") or _due_after(stmt(n), due_day)
+
+    cur = _on_day(today.year, today.month, bill_day)
+    nat = [_prev_month(_prev_month(cur, bill_day), bill_day), _prev_month(cur, bill_day),
+           cur, _add_month(cur, bill_day), _add_month(_add_month(cur, bill_day), bill_day)]
+    li = max(i for i in range(len(nat) - 1) if stmt(nat[i]) <= today)
+    ln, nn = nat[li], nat[li + 1]
+    tn = next(n for n in nat if stmt(n) >= today)
+
+    last = stmt(ln)
+    pay_by = due_of(ln)
+    period = key(ln)
     paid = any((pd is not None and pd >= last) or (pd is None and per == period)
                for per, pd in payments)
-    nxt = _on_day(today.year, today.month, bill_day)
-    if nxt <= today:
-        nxt = _add_month(nxt, bill_day)
-    t_bill = _on_day(today.year, today.month, bill_day)
-    if t_bill < today:
-        t_bill = _add_month(t_bill, bill_day)
-    t_due = _due_after(t_bill, due_day)
+    nxt = stmt(nn)
+    t_bill, t_due = stmt(tn), due_of(tn)
     # The billing period the last statement covers, as a statement prints it:
     # the day after the previous statement through the statement date, both
     # days included (13 Nov – 12 Dec = 30 days; 31 Jan – 28 Feb = 29).
-    prev = _prev_month(last, bill_day)
-    p_from = prev + timedelta(days=1)
-    # The cycle running now: purchases from the day after the last statement
-    # go on the next one.
-    o_from = last + timedelta(days=1)
-    n_due = _due_after(nxt, due_day)
+    p_to = ed(ln, "to") or last
+    p_from = ed(ln, "from") or stmt(_prev_month(ln, bill_day)) + timedelta(days=1)
+    # The cycle running now: purchases from the day after the last period
+    # go on the next statement.
+    o_from = p_to + timedelta(days=1)
+    n_due = due_of(nn)
     return {
-        "period_from": p_from, "period_to": last, "cycle_days": (last - p_from).days + 1,
+        "edited": key(ln) in edits,
+        "period_from": p_from, "period_to": p_to, "cycle_days": (p_to - p_from).days + 1,
         # Statement to due date. RBI asks issuers for at least 15 days; 18–25 is usual.
         "grace_days": (pay_by - last).days,
         "open_from": o_from, "open_to": nxt, "open_days": (nxt - o_from).days + 1,
@@ -179,7 +197,7 @@ def card_cycle(bill_day: int, due_day: int, today: date,
         "free_max": (n_due - o_from).days, "free_min": (n_due - nxt).days,
         "last_bill": last, "pay_by": pay_by, "period": period, "paid": paid,
         "days_left": (pay_by - today).days,
-        "next_bill": nxt, "next_due": _due_after(nxt, due_day) if paid else pay_by,
+        "next_bill": nxt, "next_due": n_due if paid else pay_by,
         "today": {"bill": t_bill, "due": t_due, "to_bill": (t_bill - today).days,
                   "to_pay": (t_due - t_bill).days, "free_days": (t_due - today).days},
     }

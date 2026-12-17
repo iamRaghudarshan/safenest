@@ -23,7 +23,7 @@ from .database import Base, engine as source
 
 # Tables that carry a user_id and can be sliced directly.
 DIRECT = [
-    "user_modules", "loans", "loan_payments", "credit_cards", "card_payments",
+    "user_modules", "loans", "loan_payments", "credit_cards", "card_payments", "card_cycle_edits",
     "insurance", "investments", "expenses", "reminders", "todos", "gallery_photos",
     "masters", "documents", "vault_items", "push_subscriptions", "notification_prefs",
     "people", "photo_faces", "albums",

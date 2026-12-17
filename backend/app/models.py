@@ -209,6 +209,27 @@ class CardPayment(Base):
     created_at = Column(FlexDateTime)
 
 
+class CardCycleEdit(Base):
+    """Dates the owner changed for ONE bill (17 Dec 2026).
+
+    Everything is worked out from the bill day and due day; when the bank
+    moves a date (a holiday, a cycle change), the real ones from the statement
+    are kept here for that bill only. ``period`` is the 'YYYY-MM' of the
+    automatic statement it replaces, the same key CardPayment uses. Later bills
+    go back to automatic."""
+    __tablename__ = "card_cycle_edits"
+    id = Column(Integer, primary_key=True)
+    card_id = Column(Integer, index=True)
+    user_id = Column(Integer, index=True)
+    period = Column(String(7))
+    statement_date = Column(FlexDate)
+    period_from = Column(FlexDate)
+    period_to = Column(FlexDate)
+    due_date = Column(FlexDate)
+    created_at = Column(FlexDateTime)
+    updated_at = Column(FlexDateTime)
+
+
 class Insurance(Base):
     __tablename__ = "insurance"
     id = Column(Integer, primary_key=True)

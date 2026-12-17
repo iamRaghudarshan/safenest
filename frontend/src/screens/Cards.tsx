@@ -151,7 +151,7 @@ function CardTable({ rows, bestId, onOpen, onPay }: { rows: Row[]; bestId?: numb
                 </td>
                 <td>{c.bill_day ? ordinal(c.bill_day) : '—'}</td>
                 <td className="sep">{ordinal(c.due_day)}</td>
-                <td>{dm(c.last_bill)}</td>
+                <td>{dm(c.last_bill)}{c.edited ? <small>dates changed</small> : null}</td>
                 <td className="cd-per">{span(c.period_from, c.period_to)}{c.cycle_days ? <small>{c.cycle_days} days</small> : null}</td>
                 <td><b>{paid ? '—' : dm(c.pay_by)}</b>{!paid && c.grace_days ? <small className="cd-sm">{c.grace_days} days after</small> : null}</td>
                 <td className="sep">{paid ? <span className="cd-paid">✓ Paid</span> : <span className={`cd-dl ${tone(left)}`}>{left < 0 ? `${-left} late` : left}</span>}</td>
@@ -314,6 +314,13 @@ function CardForm({ initial, onSave, onDelete, onChanged, onClose }: {
   const [day, setDay] = useState<number | undefined>(initial?.due_day || initial?.billing_day || undefined)
   const [billDay, setBillDay] = useState<number | undefined>(initial && !initial.estimated ? initial.bill_day || undefined : undefined)
   const [billAmt, setBillAmt] = useState<string>(initial?.statement_amount ? String(initial.statement_amount) : '')
+  // The latest bill's four dates: worked out automatically, and editable for
+  // that bill when the bank's statement says otherwise.
+  const shown = { last_bill: initial?.last_bill || '', period_from: initial?.period_from || '', period_to: initial?.period_to || '', pay_by: initial?.pay_by || '' }
+  const [dates, setDates] = useState(shown)
+  const [toAuto, setToAuto] = useState(false)
+  const datesChanged = (Object.keys(shown) as (keyof typeof shown)[]).some((k) => dates[k] !== shown[k])
+  const edited = !toAuto && (datesChanged || !!initial?.edited)
   const [history, setHistory] = useState<CardPayment[] | null>(null)
 
   const loadHistory = () => {
@@ -330,8 +337,25 @@ function CardForm({ initial, onSave, onDelete, onChanged, onClose }: {
   const valid = bank.trim() && day && billDay
   function submit() {
     if (!day) return
-    onSave({ bank: bank.trim(), last4, credit_limit: Number(limit) || undefined, billing_day: billDay, due_date: nextDueISO(day), statement_amount: Number(billAmt) || undefined })
+    // Empty money boxes are sent as empty on an edit, so clearing a limit
+    // clears it (they used to be left out, and the old value stayed).
+    const amt = (v: string) => (v.trim() === '' ? (initial ? '' : undefined) : Number(v))
+    onSave({
+      bank: bank.trim(), last4, credit_limit: amt(limit) as number, billing_day: billDay, due_date: nextDueISO(day), statement_amount: amt(billAmt) as number,
+      ...(initial ? { ...dates, cycle_auto: toAuto ? 1 : 0 } : {}),
+    } as Partial<Card>)
   }
+  function resetToAutomatic() {
+    if (!billDay || !day) return
+    const p = cyclePreview(billDay, day)
+    setDates({ last_bill: p.to, period_from: p.from, period_to: p.to, pay_by: p.due })
+    setToAuto(true)
+  }
+  const dateErr = initial && dates.period_from && dates.period_to && dates.last_bill && dates.pay_by
+    && !(dates.period_from <= dates.period_to && dates.period_to <= dates.last_bill && dates.last_bill < dates.pay_by)
+    ? 'Dates must run: period from, period to, statement date, then due date.' : null
+  const editGrace = initial && dates.last_bill && dates.pay_by
+    ? Math.round((Date.parse(dates.pay_by) - Date.parse(dates.last_bill)) / 864e5) : null
 
   return (
     <Sheet title={initial ? 'Edit card' : 'Add credit card'} onClose={onClose}>
@@ -362,7 +386,33 @@ function CardForm({ initial, onSave, onDelete, onChanged, onClose }: {
       {billDay && day && billDay === day && (
         <p className="form-hint warn">The bill date and the due date are usually about 20 days apart. Check your statement.</p>
       )}
-      {billDay && day && billDay !== day && (() => {
+      {initial && (
+        <div className="cd-bill">
+          <div className="cd-bill-h">
+            <b>Latest bill's dates</b>
+            <span className={`cd-tag ${edited ? 'ed' : ''}`}>{edited ? 'Changed for this bill' : 'Automatic'}</span>
+          </div>
+          <div className="row2">
+            <Field label="Bill period from"><input id="cd-from" className="input" type="date" value={dates.period_from} onChange={(e) => { setDates({ ...dates, period_from: e.target.value }); setToAuto(false) }} /></Field>
+            <Field label="Bill period to"><input id="cd-to" className="input" type="date" value={dates.period_to} onChange={(e) => { setDates({ ...dates, period_to: e.target.value }); setToAuto(false) }} /></Field>
+          </div>
+          <div className="row2">
+            <Field label="Statement date"><input id="cd-stmt" className="input" type="date" value={dates.last_bill} onChange={(e) => { setDates({ ...dates, last_bill: e.target.value }); setToAuto(false) }} /></Field>
+            <Field label="Payment due date"><input id="cd-due" className="input" type="date" value={dates.pay_by} onChange={(e) => { setDates({ ...dates, pay_by: e.target.value }); setToAuto(false) }} /></Field>
+          </div>
+          <p className="form-hint">
+            {editGrace != null && editGrace > 0 ? `${plural(editGrace, 'day')} from statement to due date. ` : ''}
+            Change a date only when your statement shows a different one. It applies to this bill; later bills follow the bill day and due day.
+          </p>
+          {dateErr && <p className="form-hint warn">{dateErr}</p>}
+          {!dateErr && editGrace != null && editGrace > 0 && editGrace < 15 && <p className="form-hint warn">Only {plural(editGrace, 'day')} to pay. Banks give at least 15. Check the dates.</p>}
+          {(billDay !== (initial.estimated ? undefined : initial.bill_day) || day !== initial.due_day) && !datesChanged && (
+            <p className="form-hint">You changed the bill or due day, so these dates are worked out again after you save.</p>
+          )}
+          {edited && <button type="button" className="btn ghost sm" onClick={resetToAutomatic}>Use automatic dates</button>}
+        </div>
+      )}
+      {!initial && billDay && day && billDay !== day && (() => {
         const p = cyclePreview(billDay, day)
         return (
           <>
@@ -414,7 +464,7 @@ function CardForm({ initial, onSave, onDelete, onChanged, onClose }: {
           {!bank.trim() ? 'Enter the bank name' : !billDay ? 'Pick the bill date' : 'Pick the payment due date'}
         </p>
       )}
-      <button className="btn block" onClick={submit} disabled={!valid}>{initial ? 'Save changes' : 'Add card'}</button>
+      <button className="btn block" onClick={submit} disabled={!valid || !!dateErr}>{initial ? 'Save changes' : 'Add card'}</button>
       {initial && <HistoryLink entity="card" id={initial.id} label={`${initial.bank} ••${initial.last4}`} block />}
       {initial && <button className="btn danger block" style={{ marginTop: 10 }} onClick={() => { if (window.confirm('Delete this card? This cannot be undone.')) onDelete(initial.id) }}>Delete card</button>}
     </Sheet>

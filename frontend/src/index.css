@@ -3549,6 +3549,12 @@ html.on-auth .auth-bg { opacity: 0.3; }
 .cd-preview small{font-size:11px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.04em}
 .cd-preview b{font-size:14px;color:var(--ink);font-variant-numeric:tabular-nums}
 .cd-preview span{font-size:11.5px;color:var(--ink-soft)}
+.cd-bill{display:flex;flex-direction:column;gap:2px;padding:12px 12px 10px;margin:0 0 14px;border-radius:12px;border:1px solid var(--line,color-mix(in srgb,var(--ink) 12%,transparent))}
+.cd-bill-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.cd-bill-h b{font-size:14px}
+.cd-tag{font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:color-mix(in srgb,var(--ok,#15803d) 14%,transparent);color:var(--ok,#15803d)}
+.cd-tag.ed{background:color-mix(in srgb,#d97706 16%,transparent);color:#b45309}
+.cd-bill .btn{align-self:flex-start;margin-top:4px}
 .cd-eq3{display:flex;align-items:center;gap:5px}
 .cd-eq3 span{flex:1;text-align:center;padding:5px 0;border-radius:8px;font-size:12px;color:var(--ink-soft);background:color-mix(in srgb,var(--kc) 8%,var(--card));white-space:nowrap}
 .cd-eq3 span b{color:var(--ink);font-size:13px}

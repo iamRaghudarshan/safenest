@@ -17,7 +17,7 @@ NOT_OWNED below — so the next table added cannot be forgotten silently.
 """
 from fastapi import HTTPException
 
-from .models import (Album, AlbumPhoto, AuditLog, AutoImport, CardPayment, CreditCard,
+from .models import (Album, AlbumPhoto, AuditLog, AutoImport, CardCycleEdit, CardPayment, CreditCard,
                      DeviceToken, Document, DocumentFolder, DocumentVersion, Expense,
                      GalleryPhoto, Habit, HabitLog, Insurance, Investment, Loan,
                      LoanPayment, Master, MasterList, Memory, MemoryFact, Note, NoteItem,
@@ -34,7 +34,7 @@ from . import storage
 OWNED_MODELS = [
     ("photos", GalleryPhoto), ("documents", Document), ("vault items", VaultItem),
     ("loans", Loan), ("loan payments", LoanPayment), ("cards", CreditCard),
-    ("card payments", CardPayment), ("policies", Insurance), ("investments", Investment),
+    ("card payments", CardPayment), ("card bill dates", CardCycleEdit), ("policies", Insurance), ("investments", Investment),
     ("expenses", Expense), ("reminders", Reminder), ("tasks", Todo),
     ("people", Person), ("faces", PhotoFace), ("albums", Album),
     ("custom lists", Master), ("list definitions", MasterList),
