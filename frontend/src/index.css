@@ -4026,3 +4026,6 @@ html.on-auth .auth-bg { opacity: 0.3; }
 .cd-bank-h button span { font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; padding: 2px 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--ink-soft); }
 .cd-bank-h button[aria-pressed="true"] span { background: #db2777; border-color: #db2777; color: #fff; }
 .cd-bank-h button:focus-visible { outline: 2px solid #db2777; outline-offset: 2px; }
+
+/* "See all notifications" is a link now (so it can open in a new tab). */
+a.nm-all { display: block; text-align: center; }

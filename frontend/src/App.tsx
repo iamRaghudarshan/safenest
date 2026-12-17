@@ -2,7 +2,7 @@ import { Suspense, useEffect, useRef, useState } from 'react'
 import { ScreenBoundary } from './errors'
 import { createPortal } from 'react-dom'
 import { useAuth } from './auth'
-import { useNav } from './nav'
+import { NavLink, useNav } from './nav'
 import { useAttention } from './attention'
 import { ConnectionBanner } from './Connection'
 import { api } from './api'
@@ -107,7 +107,7 @@ const DAILY: ModuleKey[] = ['reminders', 'todo', 'habits', 'notes', 'vault']
  *  phone can only reach by drilling through Modules/Profile. */
 function Sidebar() {
   const { user, can } = useAuth()
-  const { route, go } = useNav()
+  const { route } = useNav()
   const brand = useBranding()
 
   // Every row carries its module's colour: a filled chip at rest, and the whole
@@ -117,10 +117,10 @@ function Sidebar() {
     // POSO's menu: every item is its own row with a hairline under it, and
     // the item inside the row is the pill that fills when it is open.
     <div key={key} className="snav-row">
-      <button className={`snav ${route === key ? 'on' : ''}`} onClick={() => go(key)} title={label}
+      <NavLink to={key} className={`snav ${route === key ? 'on' : ''}`} title={label} aria-current={route === key ? 'page' : undefined}
               style={{ '--nc': color } as React.CSSProperties}>
         <span className="snav-ic"><Icon /></span><span className="snav-tx">{label}</span>
-      </button>
+      </NavLink>
     </div>
   )
   // Photos and Files lead (they are what SafeNest is for); the rest follow.
@@ -253,7 +253,7 @@ function NotifMenu() {
                 </button>
               ))}
           </div>
-          <button className="nm-all" onClick={() => { close(); go('notifications') }}>See all notifications</button>
+          <NavLink to="notifications" onNavigate={close} className="nm-all">See all notifications</NavLink>
         </div>
       )}
     </Dropdown>
@@ -319,7 +319,6 @@ function AppearanceMenu() {
  *  settings shortcuts and Sign out. */
 function UserMenu() {
   const { user, logout } = useAuth()
-  const { go } = useNav()
   const initials = (user?.name || user?.email || '?').trim().charAt(0).toUpperCase()
   const av = user?.avatar_url
     ? <img src={user.avatar_url} alt="" className="ab-av" />
@@ -335,9 +334,9 @@ function UserMenu() {
       {(close) => (
         <div className="um">
           <div className="um-head">{av}<div><b>{user?.name || 'You'}</b><span>{user?.email}</span></div></div>
-          <button className="um-item" onClick={() => { close(); go('profile') }}><IcUser />Profile &amp; settings</button>
-          <button className="um-item" onClick={() => { close(); go('notifications') }}><IcBell />Notifications</button>
-          <button className="um-item" onClick={() => { close(); go('activity') }}><IcCheck />Activity</button>
+          <NavLink to="profile" onNavigate={close} className="um-item"><IcUser />Profile &amp; settings</NavLink>
+          <NavLink to="notifications" onNavigate={close} className="um-item"><IcBell />Notifications</NavLink>
+          <NavLink to="activity" onNavigate={close} className="um-item"><IcCheck />Activity</NavLink>
           <div className="um-sep" />
           <button className="um-item out" onClick={() => { close(); logout() }}><IcLogout />Sign out</button>
         </div>
@@ -350,20 +349,20 @@ function UserMenu() {
  *  things you keep as buttons, every other group as a dropdown. */
 function TopNav() {
   const { user, can } = useAuth()
-  const { route, go } = useNav()
+  const { route } = useNav()
   const btn = (key: string, label: string, Icon: (p: { className?: string }) => React.ReactElement, color: string) => (
-    <button key={key} className={`tn-item${route === key ? ' on' : ''}`} onClick={() => go(key)}
-      style={{ '--nc': color } as React.CSSProperties}><span className="tn-ic"><Icon /></span>{label}</button>
+    <NavLink key={key} to={key} className={`tn-item${route === key ? ' on' : ''}`} aria-current={route === key ? 'page' : undefined}
+      style={{ '--nc': color } as React.CSSProperties}><span className="tn-ic"><Icon /></span>{label}</NavLink>
   )
   const group = (label: string, tone: string, keys: { key: string; label: string; Icon: (p: { className?: string }) => React.ReactElement; color: string }[]) =>
     keys.length === 0 ? null : (
       <Dropdown key={label} tone={tone} align="left" active={keys.some((k) => k.key === route)}
         label={keys.find((k) => k.key === route)?.label || label}>
         {(close) => <>{keys.map((k) => (
-          <button key={k.key} className={`dd-item tn-dd${route === k.key ? ' on' : ''}`} onClick={() => { go(k.key); close() }}
-            style={{ '--nc': k.color } as React.CSSProperties}>
+          <NavLink key={k.key} to={k.key} onNavigate={close} className={`dd-item tn-dd${route === k.key ? ' on' : ''}`}
+            aria-current={route === k.key ? 'page' : undefined} style={{ '--nc': k.color } as React.CSSProperties}>
             <span className="tn-ic"><k.Icon /></span>{k.label}
-          </button>
+          </NavLink>
         ))}</>}
       </Dropdown>
     )
@@ -654,13 +653,13 @@ export default function App() {
       {createPortal(
         <nav className="tabbar" ref={tabbar}>
         {tabs.map((t) => (
-          <button key={t.key} className={`tab ${activeTab === t.key ? 'on' : ''}`} onClick={() => go(t.key)}>
+          <NavLink key={t.key} to={t.key} className={`tab ${activeTab === t.key ? 'on' : ''}`} aria-current={activeTab === t.key ? 'page' : undefined}>
             <span className="tab-ic">
               <t.Icon />
               {t.key === 'modules' && attnTotal > 0 && <span className={`tab-badge${attnTotal >= 5 ? ' pulse' : ''}`}>{attnTotal > 9 ? '9+' : attnTotal}</span>}
             </span>
             <span className="tab-label">{t.label}</span>
-          </button>
+          </NavLink>
         ))}
         </nav>,
         document.body,
