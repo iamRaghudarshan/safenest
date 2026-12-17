@@ -3555,6 +3555,20 @@ html.on-auth .auth-bg { opacity: 0.3; }
 .cd-tag{font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:color-mix(in srgb,var(--ok,#15803d) 14%,transparent);color:var(--ok,#15803d)}
 .cd-tag.ed{background:color-mix(in srgb,#d97706 16%,transparent);color:#b45309}
 .cd-bill .btn{align-self:flex-start;margin-top:4px}
+.ss{position:relative}
+.ss-in{padding-right:30px}
+.ss-caret{position:absolute;right:12px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--ink-faint);font-size:12px}
+.ss-list{position:absolute;z-index:40;left:0;right:0;top:calc(100% + 4px);max-height:240px;overflow:auto;margin:0;padding:4px;list-style:none;background:var(--card,#fff);border:1px solid var(--line,color-mix(in srgb,var(--ink) 14%,transparent));border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.14)}
+.ss-list li{padding:8px 10px;border-radius:7px;font-size:14px;cursor:pointer;color:var(--ink)}
+.ss-list li.hi{background:color-mix(in srgb,var(--c-cards,#be185d) 10%,transparent)}
+.ss-list li.on{font-weight:700}
+.ss-list li.ss-none{color:var(--ink-faint);cursor:default}
+.cd-exp{display:flex;align-items:center;gap:6px}
+.cd-exp select{flex:1;min-width:0}
+.cd-exp span{color:var(--ink-faint)}
+.cd-who small.cd-exp-warn{color:#b45309;font-weight:600}
+.cd-face .num small.iss{display:block;font-size:10.5px;letter-spacing:0;opacity:.85;margin-top:2px}
+.cd-face .dd b.net{display:block;font-size:12px;letter-spacing:.04em;margin-bottom:2px}
 .cd-eq3{display:flex;align-items:center;gap:5px}
 .cd-eq3 span{flex:1;text-align:center;padding:5px 0;border-radius:8px;font-size:12px;color:var(--ink-soft);background:color-mix(in srgb,var(--kc) 8%,var(--card));white-space:nowrap}
 .cd-eq3 span b{color:var(--ink);font-size:13px}

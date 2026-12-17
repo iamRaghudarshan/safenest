@@ -13,9 +13,120 @@ from ..security import guard
 router = APIRouter(prefix="/api/cards", tags=["cards"])
 # statement_amount was in the table and never accepted here, so a bill amount
 # typed on the phone was dropped. The overview needs it for "still to pay".
-FIELDS = ["bank", "last4", "credit_limit", "billing_day", "due_date", "statement_amount"]
+FIELDS = ["bank", "last4", "credit_limit", "billing_day", "due_date", "statement_amount",
+          "issuer_bank", "network", "expiry_month", "expiry_year"]
 #: Money fields an edit may empty (saved as 0).
 CLEARABLE = ("credit_limit", "statement_amount")
+#: Optional details an edit may empty (saved as nothing).
+NULLABLE = ("issuer_bank", "network", "expiry_month", "expiry_year")
+
+#: Banks that issue credit cards in India, as the bank picker lists them.
+#: The same list is in frontend/src/screens/Cards.tsx (ISSUERS) and the
+#: phone's lib/modules.dart (kCardIssuers); any other name may still be typed.
+ISSUERS = [
+    "HDFC Bank", "ICICI Bank", "SBI Card", "Axis Bank", "Kotak Mahindra Bank",
+    "American Express", "IndusInd Bank", "IDFC FIRST Bank", "Yes Bank", "RBL Bank",
+    "AU Small Finance Bank", "Federal Bank", "Standard Chartered", "HSBC",
+    "Bank of Baroda (BOBCARD)", "Punjab National Bank", "Canara Bank",
+    "Union Bank of India", "Bank of India", "Indian Bank", "Central Bank of India",
+    "IDBI Bank", "Indian Overseas Bank", "UCO Bank", "Bank of Maharashtra",
+    "Punjab & Sind Bank", "DBS Bank", "South Indian Bank", "Karur Vysya Bank",
+    "City Union Bank", "Karnataka Bank", "Tamilnad Mercantile Bank", "Bandhan Bank",
+    "Equitas Small Finance Bank", "Ujjivan Small Finance Bank", "Jana Small Finance Bank",
+    "Utkarsh Small Finance Bank", "Suryoday Small Finance Bank", "SBM Bank India",
+    "Citibank", "Dhanlaxmi Bank", "J&K Bank", "Saraswat Bank",
+]
+#: First words people write for each bank ("HDFC SWIGGY" -> HDFC Bank).
+_ISSUER_WORDS = {
+    "hdfc": "HDFC Bank", "icici": "ICICI Bank", "sbi": "SBI Card", "axis": "Axis Bank",
+    "kotak": "Kotak Mahindra Bank", "amex": "American Express", "american": "American Express",
+    "indusind": "IndusInd Bank", "idfc": "IDFC FIRST Bank", "yes": "Yes Bank", "rbl": "RBL Bank",
+    "au": "AU Small Finance Bank", "federal": "Federal Bank", "standard": "Standard Chartered",
+    "sc": "Standard Chartered", "hsbc": "HSBC", "bob": "Bank of Baroda (BOBCARD)",
+    "bobcard": "Bank of Baroda (BOBCARD)", "baroda": "Bank of Baroda (BOBCARD)",
+    "pnb": "Punjab National Bank", "canara": "Canara Bank", "union": "Union Bank of India",
+    "idbi": "IDBI Bank", "iob": "Indian Overseas Bank", "uco": "UCO Bank", "dbs": "DBS Bank",
+    "kvb": "Karur Vysya Bank", "cub": "City Union Bank", "bandhan": "Bandhan Bank",
+    "equitas": "Equitas Small Finance Bank", "citi": "Citibank", "citibank": "Citibank",
+    "sbm": "SBM Bank India", "ujjivan": "Ujjivan Small Finance Bank",
+}
+#: Card networks, by what people call them.
+NETWORKS = {"rupay": "RuPay", "visa": "Visa", "mastercard": "Mastercard", "master": "Mastercard",
+            "master card": "Mastercard", "amex": "American Express",
+            "american express": "American Express", "diners": "Diners Club",
+            "diners club": "Diners Club"}
+
+
+def guess_issuer(name: str | None) -> str | None:
+    """The bank a card's name starts with, or None ("HDFC SWIGGY" -> HDFC Bank)."""
+    words = "".join(ch if ch.isalnum() else " " for ch in (name or "").lower()).split()
+    if not words:
+        return None
+    for i in ISSUERS:                   # a full bank name anywhere wins
+        if i.lower().split(" (")[0] in " ".join(words):
+            return i
+    return _ISSUER_WORDS.get(words[0])
+
+
+def _clean(body: dict) -> dict:
+    """The request with card_name read as the name, and the new details
+    checked: a network from the list, a real month, a four-digit year."""
+    b = dict(body)
+    if "card_name" in b and "bank" not in b:
+        b["bank"] = b["card_name"]
+    if b.get("bank") not in (None, ""):
+        b["bank"] = str(b["bank"]).strip()[:120]
+    if b.get("issuer_bank") not in (None, ""):
+        b["issuer_bank"] = str(b["issuer_bank"]).strip()[:120]
+    if b.get("network") not in (None, ""):
+        n = NETWORKS.get(str(b["network"]).strip().lower())
+        if not n:
+            raise HTTPException(422, "Card type must be RuPay, Visa, Mastercard, American Express or Diners Club.")
+        b["network"] = n
+    for k, lo, hi in (("expiry_month", 1, 12), ("expiry_year", 0, 2100)):
+        if b.get(k) in (None, ""):
+            continue
+        try:
+            v = int(str(b[k]).strip())
+        except ValueError:
+            raise HTTPException(422, "Validity must be a month and a year.")
+        if k == "expiry_year" and v < 100:
+            v += 2000                   # 29 -> 2029, as printed on the card
+        if not (lo <= v <= hi) or (k == "expiry_year" and v < 2000):
+            raise HTTPException(422, "Validity must be a month (1-12) and a year.")
+        b[k] = v
+    return b
+
+
+def _out(c: CreditCard, today: date | None = None) -> dict:
+    """A card as the API returns it: its columns, the name as card_name, and
+    the validity read out (08/29, expired, ending within two months)."""
+    d = to_dict(c)
+    d["card_name"] = c.bank
+    m, y = c.expiry_month, c.expiry_year
+    if m and y:
+        today = today or ist.today()
+        last = date(y, m, calendar.monthrange(y, m)[1])   # valid through month end
+        d["expiry"] = f"{m:02d}/{y % 100:02d}"
+        d["expired"] = last < today
+        d["expires_soon"] = not d["expired"] and (last - today).days <= 60
+    else:
+        d["expiry"], d["expired"], d["expires_soon"] = None, False, False
+    return d
+
+
+def backfill_issuers(db: Session) -> int:
+    """Older cards had only a name. Fill in the bank from it, once; a name
+    that names no known bank is left for the owner to pick."""
+    n = 0
+    for c in db.query(CreditCard).filter(CreditCard.issuer_bank.is_(None)).limit(5000):
+        g = guess_issuer(c.bank)
+        if g:
+            c.issuer_bank = g
+            n += 1
+    if n:
+        db.commit()
+    return n
 
 
 def _due_on(day: int, y: int, m: int) -> date:
@@ -225,7 +336,7 @@ def index(user: User = Depends(guard("cards", "view")), db: Session = Depends(ge
     today = ist.today()
     out = []
     for c in db.query(CreditCard).filter(CreditCard.user_id == user.id).limit(500):
-        d = to_dict(c)
+        d = _out(c, today)
         d.update(_payment_status(c, db, today))
         out.append(d)
     out.sort(key=lambda x: x["days_until"])
@@ -235,10 +346,13 @@ def index(user: User = Depends(guard("cards", "view")), db: Session = Depends(ge
 @router.post("")
 def create(body: dict = Body(...), user: User = Depends(guard("cards", "create")), db: Session = Depends(get_db)):
     now = ist.now()
+    body = _clean(body)
     c = CreditCard(user_id=user.id, created_at=now, updated_at=now)
     for f in FIELDS:
         if body.get(f) not in ("", None):
             setattr(c, f, body[f])
+    if not c.issuer_bank:
+        c.issuer_bank = guess_issuer(c.bank)     # an older app sends only a name
     db.add(c); db.flush()
     # The bill dates typed on the add screen. Before the commit: dates that
     # are refused must not leave a card behind without them.
@@ -251,7 +365,7 @@ def create(body: dict = Body(...), user: User = Depends(guard("cards", "create")
     # itself every day instead: bill date, 3 and 1 days before due, due day,
     # and daily when late, until it is marked paid.
     audit(db, user.id, "create", "card", c.id, {"label": f"{c.bank} ••{c.last4}"})
-    return {"item": to_dict(c)}
+    return {"item": _out(c)}
 
 
 @router.put("/{id}")
@@ -260,6 +374,7 @@ def update(id: int, body: dict = Body(...), user: User = Depends(guard("cards", 
     if not c:
         raise HTTPException(404, "card not found")
     before = snapshot(c)
+    body = _clean(body)
     # The dates the form was showing, before any day changes below.
     old = cycle_for(c, db, ist.today())
     for f in FIELDS:
@@ -271,6 +386,8 @@ def update(id: int, body: dict = Body(...), user: User = Depends(guard("cards", 
             # and the edit log showed an update with no changes.
             if f in CLEARABLE:
                 setattr(c, f, 0)
+            elif f in NULLABLE:
+                setattr(c, f, None)
             continue
         setattr(c, f, body[f])
     _apply_cycle_edit(c, body, db, old)
@@ -287,7 +404,7 @@ def update(id: int, body: dict = Body(...), user: User = Depends(guard("cards", 
     audit(db, user.id, "update", "card", id,
           {"label": f"{c.bank} ••{c.last4}" if c.last4 else (c.bank or f"card {id}"),
            "changes": changes(before, snapshot(c))})
-    return {"item": to_dict(c)}
+    return {"item": _out(c)}
 
 
 @router.delete("/{id}")

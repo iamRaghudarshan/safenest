@@ -231,6 +231,10 @@ export interface Card {
   open_from?: string; open_to?: string; open_days?: number; open_done?: number; open_left?: number
   free_max?: number; free_min?: number
   edited?: boolean; cycle_auto?: boolean
+  // Card name is `bank` (also sent as card_name); the bank is issuer_bank.
+  card_name?: string; issuer_bank?: string | null; network?: string | null
+  expiry_month?: number | null; expiry_year?: number | null
+  expiry?: string | null; expired?: boolean; expires_soon?: boolean
 }
 
 export interface CardPayment {

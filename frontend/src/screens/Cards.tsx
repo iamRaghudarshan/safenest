@@ -9,7 +9,65 @@ import { HistoryLink, ModuleScreen } from './Scaffold'
 import type { Card, CardPayment } from '../types'
 import { useOpenTarget } from '../openTarget'
 
-const BANKS = ['HDFC', 'ICICI', 'SBI', 'Axis', 'Amex', 'Kotak', 'IDFC', 'Yes Bank']
+/** Banks that issue credit cards in India. Same list as the server's
+ *  cards.ISSUERS and the phone's kCardIssuers; any other name can be typed. */
+const ISSUERS = [
+  'HDFC Bank', 'ICICI Bank', 'SBI Card', 'Axis Bank', 'Kotak Mahindra Bank',
+  'American Express', 'IndusInd Bank', 'IDFC FIRST Bank', 'Yes Bank', 'RBL Bank',
+  'AU Small Finance Bank', 'Federal Bank', 'Standard Chartered', 'HSBC',
+  'Bank of Baroda (BOBCARD)', 'Punjab National Bank', 'Canara Bank',
+  'Union Bank of India', 'Bank of India', 'Indian Bank', 'Central Bank of India',
+  'IDBI Bank', 'Indian Overseas Bank', 'UCO Bank', 'Bank of Maharashtra',
+  'Punjab & Sind Bank', 'DBS Bank', 'South Indian Bank', 'Karur Vysya Bank',
+  'City Union Bank', 'Karnataka Bank', 'Tamilnad Mercantile Bank', 'Bandhan Bank',
+  'Equitas Small Finance Bank', 'Ujjivan Small Finance Bank', 'Jana Small Finance Bank',
+  'Utkarsh Small Finance Bank', 'Suryoday Small Finance Bank', 'SBM Bank India',
+  'Citibank', 'Dhanlaxmi Bank', 'J&K Bank', 'Saraswat Bank',
+]
+const NETWORKS = ['RuPay', 'Visa', 'Mastercard', 'American Express', 'Diners Club']
+const MONTHS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12']
+
+/** A dropdown you can type into: the list narrows as you type, arrow keys
+ *  and Enter pick, and a name not in the list can still be used. */
+function SearchSelect({ id, value, options, onChange, placeholder }: {
+  id: string; value: string; options: string[]; onChange: (v: string) => void; placeholder?: string
+}) {
+  const [open, setOpen] = useState(false)
+  const [q, setQ] = useState('')
+  const [hi, setHi] = useState(0)
+  const needle = q.trim().toLowerCase()
+  const list = needle ? options.filter((o) => o.toLowerCase().includes(needle)) : options
+  const extra = needle && !options.some((o) => o.toLowerCase() === needle) ? q.trim() : null
+  const pick = (v: string) => { onChange(v); setOpen(false); setQ('') }
+  return (
+    <div className="ss" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) { setOpen(false); setQ('') } }}>
+      <input id={id} className="input ss-in" role="combobox" aria-expanded={open} aria-controls={`${id}-list`} autoComplete="off"
+        value={open ? q : value} placeholder={open ? (value || 'Type to search') : (placeholder || 'Select')}
+        onFocus={() => { setOpen(true); setHi(0) }}
+        onChange={(e) => { setQ(e.target.value); setOpen(true); setHi(0) }}
+        onKeyDown={(e) => {
+          const n = list.length + (extra ? 1 : 0)
+          if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setHi((h) => Math.min(h + 1, n - 1)) }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)) }
+          else if (e.key === 'Enter' && open && n) { e.preventDefault(); pick(hi < list.length ? list[hi] : extra!) }
+          else if (e.key === 'Escape') { setOpen(false); setQ('') }
+        }} />
+      <span className="ss-caret" aria-hidden>▾</span>
+      {open && (
+        <ul id={`${id}-list`} className="ss-list" role="listbox">
+          {list.map((o, i) => (
+            <li key={o} role="option" aria-selected={o === value} tabIndex={-1}
+              className={`${i === hi ? 'hi' : ''} ${o === value ? 'on' : ''}`}
+              onMouseDown={(e) => e.preventDefault()} onClick={() => pick(o)}>{o}</li>
+          ))}
+          {extra && <li role="option" aria-selected={false} tabIndex={-1} className={hi === list.length ? 'hi' : ''}
+            onMouseDown={(e) => e.preventDefault()} onClick={() => pick(extra)}>Use “{extra}”</li>}
+          {!list.length && !extra && <li className="ss-none">No bank matches</li>}
+        </ul>
+      )}
+    </div>
+  )
+}
 
 /** Card colours by position: [gradient, ink]. Two cards never share one
  *  while there are six or fewer. Deep enough everywhere for white text. */
@@ -145,7 +203,8 @@ function CardTable({ rows, bestId, onOpen, onPay }: { rows: Row[]; bestId?: numb
                     <span className="cd-av">{initials(c.bank || '')}</span>
                     <div>
                       <b>{c.bank || 'Card'}{c.id === bestId && <span className="cd-best">BEST TODAY</span>}</b>
-                      <small>{c.last4 ? `•• ${c.last4}` : 'No number'}{c.credit_limit ? ` · limit ${money(c.credit_limit)}` : ''}{c.estimated ? ' · bill day estimated' : ''}</small>
+                      <small>{[c.issuer_bank, c.network, c.last4 ? `•• ${c.last4}` : 'No number'].filter(Boolean).join(' · ')}{c.credit_limit ? ` · limit ${money(c.credit_limit)}` : ''}{c.estimated ? ' · bill day estimated' : ''}</small>
+                      {c.expiry && <small className={c.expired || c.expires_soon ? 'cd-exp-warn' : ''}>{c.expired ? `Expired ${c.expiry}` : `Valid thru ${c.expiry}`}{c.expires_soon ? ' · renew soon' : ''}</small>}
                     </div>
                   </div>
                 </td>
@@ -189,8 +248,9 @@ function CardGrid({ rows, bestId, onOpen, onPay }: { rows: Row[]; bestId?: numbe
               </div>
               <span className="chip" />
               <div className="r3">
-                <span className="num">•••• {c.last4 || '····'}</span>
-                <span className="dd">Bill {c.bill_day ? ordinal(c.bill_day) : '—'}<br />Due {ordinal(c.due_day)}</span>
+                <span className="num">•••• {c.last4 || '····'}
+                  {(c.issuer_bank || c.expiry) && <small className="iss">{[c.issuer_bank, c.expiry ? `${c.expired ? 'Expired' : 'Thru'} ${c.expiry}` : null].filter(Boolean).join(' · ')}</small>}</span>
+                <span className="dd">{c.network && <b className="net">{c.network}</b>}Bill {c.bill_day ? ordinal(c.bill_day) : '—'}<br />Due {ordinal(c.due_day)}</span>
               </div>
             </div>
             <div className="cd-period">
@@ -306,6 +366,25 @@ function CardForm({ initial, onSave, onDelete, onChanged, onClose }: {
 }) {
   const toast = useToast()
   const [bank, setBank] = useState(initial?.bank || '')
+  // Bank picked from the list (typed names allowed), card type, valid thru.
+  const [issuer, setIssuer] = useState(initial?.issuer_bank || '')
+  const [network, setNetwork] = useState(initial?.network || '')
+  const [expM, setExpM] = useState(initial?.expiry_month ? String(initial.expiry_month).padStart(2, '0') : '')
+  const [expY, setExpY] = useState(initial?.expiry_year ? String(initial.expiry_year) : '')
+  const thisYear = new Date().getFullYear()
+  // Cards run about five years; ten ahead covers any. A year already on the
+  // card stays offered even if it has passed, so an expired card still edits.
+  const years = Array.from(new Set([...(initial?.expiry_year ? [initial.expiry_year] : []),
+    ...Array.from({ length: 11 }, (_, i) => thisYear + i)])).sort().map(String)
+  const expiryNote = (() => {
+    if (!expM || !expY) return (expM || expY) ? { warn: true, text: 'Pick both the month and the year.' } : null
+    const now = new Date()
+    const end = new Date(Number(expY), Number(expM), 0)        // last day of that month
+    const left = Math.floor((end.getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 864e5)
+    if (left < 0) return { warn: true, text: 'This card has expired. Ask the bank for the renewed card.' }
+    if (left <= 60) return { warn: true, text: `Expires in ${left} days. The bank usually sends a new card before then.` }
+    return null
+  })()
   const [last4, setLast4] = useState(initial?.last4 || '')
   const [limit, setLimit] = useState<string>(initial?.credit_limit != null ? String(initial.credit_limit) : '')
   // Two different days: the statement (bill) is made on one, and must be
@@ -343,7 +422,7 @@ function CardForm({ initial, onSave, onDelete, onChanged, onClose }: {
     loadHistory(); onChanged(); toast('Payment undone')
   }
 
-  const valid = bank.trim() && day && billDay
+  const valid = bank.trim() && day && billDay && !(expM && !expY) && !(expY && !expM)
   function submit() {
     if (!day) return
     // Empty money boxes are sent as empty on an edit, so clearing a limit
@@ -351,6 +430,7 @@ function CardForm({ initial, onSave, onDelete, onChanged, onClose }: {
     const amt = (v: string) => (v.trim() === '' ? (initial ? '' : undefined) : Number(v))
     onSave({
       bank: bank.trim(), last4, credit_limit: amt(limit) as number, billing_day: billDay, due_date: nextDueISO(day), statement_amount: amt(billAmt) as number,
+      issuer_bank: issuer.trim(), network, expiry_month: expM ? Number(expM) : '', expiry_year: expY ? Number(expY) : '',
       ...(showDates ? { ...dates, cycle_auto: auto ? 1 : 0 } : {}),
     } as Partial<Card>)
   }
@@ -368,14 +448,36 @@ function CardForm({ initial, onSave, onDelete, onChanged, onClose }: {
 
   return (
     <Sheet title={initial ? 'Edit card' : 'Add credit card'} onClose={onClose}>
-      <Field label="Bank / issuer">
-        <input className="input" value={bank} onChange={(e) => setBank(e.target.value)} placeholder="HDFC Millennia" />
+      <Field label="Card name">
+        <input id="cd-name" className="input" value={bank} onChange={(e) => setBank(e.target.value)} placeholder="HDFC Swiggy" />
       </Field>
-      <div className="chips" style={{ marginTop: -6, marginBottom: 14 }}>
-        {BANKS.map((b) => (
-          <button key={b} type="button" className={`chip ${bank === b ? 'on' : ''}`} onClick={() => setBank(b)}>{b}</button>
-        ))}
+      <div className="row2">
+        <Field label="Bank">
+          <SearchSelect id="cd-issuer" value={issuer} options={ISSUERS} onChange={setIssuer} placeholder="Select bank" />
+        </Field>
+        <Field label="Valid thru">
+          <div className="cd-exp">
+            <select id="cd-exp-m" className="input" value={expM} onChange={(e) => setExpM(e.target.value)} aria-label="Valid thru month">
+              <option value="">MM</option>
+              {MONTHS.map((m) => <option key={m} value={m}>{m}</option>)}
+            </select>
+            <span>/</span>
+            <select id="cd-exp-y" className="input" value={expY} onChange={(e) => setExpY(e.target.value)} aria-label="Valid thru year">
+              <option value="">YYYY</option>
+              {years.map((y) => <option key={y} value={y}>{y}</option>)}
+            </select>
+          </div>
+        </Field>
       </div>
+      {expiryNote && <p className={`form-hint ${expiryNote.warn ? 'warn' : ''}`} style={{ marginTop: -6 }}>{expiryNote.text}</p>}
+      <Field label="Card type">
+        <div className="chips" role="group" aria-label="Card type">
+          {NETWORKS.map((n) => (
+            <button key={n} type="button" className={`chip ${network === n ? 'on' : ''}`} aria-pressed={network === n}
+              onClick={() => setNetwork(network === n ? '' : n)}>{n}</button>
+          ))}
+        </div>
+      </Field>
 
       <div className="row2">
         <Field label="Last 4 digits">
@@ -451,7 +553,7 @@ function CardForm({ initial, onSave, onDelete, onChanged, onClose }: {
 
       {!valid && (
         <p className="form-hint warn">
-          {!bank.trim() ? 'Enter the bank name' : !billDay ? 'Pick the bill date' : 'Pick the payment due date'}
+          {!bank.trim() ? 'Enter a name for the card' : !billDay ? 'Pick the bill date' : 'Pick the payment due date'}
         </p>
       )}
       <button className="btn block" onClick={submit} disabled={!valid || !!dateErr}>{initial ? 'Save changes' : 'Add card'}</button>

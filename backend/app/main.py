@@ -792,6 +792,20 @@ def _on_startup() -> None:
         _migrate()
     except Exception as e:  # never block boot on a migration hiccup
         print(f"[migrate] skipped: {e}")
+    # Cards added before the bank picker (17 Dec 2026) had only a name: fill
+    # in the bank from it ("HDFC SWIGGY" -> HDFC Bank). Only empty ones.
+    try:
+        from .database import SessionLocal as _S
+        from .routers.cards import backfill_issuers
+        _db = _S()
+        try:
+            n = backfill_issuers(_db)
+            if n:
+                print(f"[cards] bank filled in for {n} card(s) from their names")
+        finally:
+            _db.close()
+    except Exception as e:
+        print(f"[cards] bank backfill skipped: {e}")
     try:
         _adopt_build_branding()
     except Exception as e:

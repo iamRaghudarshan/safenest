@@ -186,7 +186,16 @@ class CreditCard(Base):
     __tablename__ = "credit_cards"
     id = Column(Integer, primary_key=True)
     user_id = Column(Integer)
+    # The card's own name ("HDFC Swiggy"), shown everywhere a card is named.
+    # Called `bank` for history: it was the only name field, and every screen,
+    # alert and older phone reads it. The API also returns it as `card_name`.
     bank = Column(String(120))
+    # The issuing bank, picked from a list (cards.ISSUERS); filled in for older
+    # cards from their name (cards.backfill_issuers).
+    issuer_bank = Column(String(120))
+    network = Column(String(20))          # RuPay, Visa, Mastercard, American Express, Diners Club
+    expiry_month = Column(Integer)        # valid thru, 1-12
+    expiry_year = Column(Integer)         # four digits
     last4 = Column(String(4))
     credit_limit = Column(DECIMAL(14, 2), default=0)
     billing_day = Column(Integer)
