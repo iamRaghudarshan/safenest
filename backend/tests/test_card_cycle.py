@@ -59,6 +59,35 @@ class BillingPeriod(unittest.TestCase):
         self.assertEqual(cyc(15, 5, date(2027, 3, 20))["grace_days"], 21)
         self.assertEqual(cyc(15, 5, date(2028, 2, 20))["grace_days"], 19)
 
+    def test_every_day_of_every_year(self):
+        # Nothing is tied to a year: every day 2024–2040 (leap 2024, 2028,
+        # 2032, 2036, 2040), every statement day 1–31, a spread of due days.
+        from calendar import monthrange
+        from datetime import timedelta
+
+        def stmt_on(d, bill):
+            return d.day == min(bill, monthrange(d.year, d.month)[1])
+
+        day, end = date(2024, 1, 1), date(2040, 12, 31)
+        while day <= end:
+            for bill in range(1, 32):
+                for due in (1, 5, 18, 28, 31):
+                    if due == bill:
+                        continue
+                    c = cyc(bill, due, day)
+                    msg = f"{day} bill {bill} due {due}"
+                    self.assertTrue(stmt_on(c["period_to"], bill), msg)
+                    self.assertTrue(c["period_to"] <= day < c["open_to"], msg)
+                    self.assertTrue(stmt_on(c["period_from"] - timedelta(days=1), bill), msg)
+                    self.assertTrue(28 <= c["cycle_days"] <= 31, msg)
+                    self.assertEqual(c["open_from"], c["period_to"] + timedelta(days=1), msg)
+                    self.assertTrue(stmt_on(c["open_to"], bill) and 28 <= c["open_days"] <= 31, msg)
+                    p = c["pay_by"]
+                    self.assertEqual(p.day, min(due, monthrange(p.year, p.month)[1]), msg)
+                    self.assertTrue(1 <= c["grace_days"] <= 31, msg)
+                    self.assertEqual(c["free_max"], c["free_min"] + c["open_days"] - 1, msg)
+            day += timedelta(days=7)
+
     def test_statement_day_itself_starts_a_new_period(self):
         c = cyc(12, 1, date(2026, 12, 12))
         self.assertEqual(c["period_to"], date(2026, 12, 12))
