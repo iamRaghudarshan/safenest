@@ -2898,7 +2898,17 @@ html.on-auth .auth-bg { opacity: 0.3; }
   text-transform: uppercase; color: var(--muted); margin-bottom: 8px;
   display: flex; justify-content: space-between; align-items: baseline;
 }
-.sugg-head .col-link { text-transform: none; letter-spacing: 0; }
+/* Collections shows ONE suggestion, as a warm banner (design B). */
+.sugg.compact { margin-bottom: 18px; }
+.sugg.compact .sugg-card { margin: 0; border: 0; border-radius: 16px; padding: 12px 14px;
+  background: linear-gradient(120deg, #fef3c7, #fde68a); color: #78350f; }
+.sugg.compact .sugg-ic { background: #fff; color: #b45309; }
+.sugg.compact .sugg-title { color: #78350f; } .sugg.compact .sugg-detail { color: #92400e; }
+.sugg.compact .sugg-acts { align-items: center; gap: 8px; }
+.sugg.compact .sugg-acts .btn.ghost { background: transparent; border-color: rgba(120,53,15,.25); color: #78350f; }
+.sugg.compact .sugg-acts .btn:not(.ghost) { background: #78350f; border-color: #78350f; color: #fff; }
+.sugg-more { border: 0; background: none; font: inherit; font-size: 12px; font-weight: 800; color: #92400e; cursor: pointer; text-decoration: underline; }
+@media (max-width: 560px) { .sugg.compact .sugg-card { flex-wrap: wrap; } .sugg.compact .sugg-acts { width: 100%; justify-content: flex-end; } }
 .sugg-card {
   display: flex; align-items: center; gap: 12px;
   padding: 11px 12px; margin-bottom: 8px;

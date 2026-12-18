@@ -2483,12 +2483,8 @@ function Suggestions({ onMade, limit, onMore }: {
 
   if (!items || !items.length) return null
   return (
-    <div className="sugg">
-      <div className="sugg-head">Suggestions
-        {limit != null && items.length > limit && onMore && (
-          <button className="col-link" onClick={onMore}>{items.length - limit} more</button>
-        )}
-      </div>
+    <div className={`sugg${limit != null ? ' compact' : ''}`}>
+      {limit == null && <div className="sugg-head">Suggestions</div>}
       {(limit != null ? items.slice(0, limit) : items).map((s) => (
         <div key={s.key} className="sugg-card">
           <div className="sugg-ic">
@@ -2499,6 +2495,9 @@ function Suggestions({ onMade, limit, onMore }: {
             <div className="sugg-detail">{s.detail}</div>
           </div>
           <div className="sugg-acts">
+            {limit != null && items.length > limit && onMore && (
+              <button className="sugg-more" onClick={onMore}>{items.length - limit} more ideas</button>
+            )}
             <button className="btn ghost sm" onClick={() => no(s)}>No thanks</button>
             {s.kind === 'file_documents' ? (
               // Filing lives in the documents screen; offering it here and
