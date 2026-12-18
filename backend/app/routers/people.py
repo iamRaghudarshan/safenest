@@ -639,43 +639,30 @@ def regroup(body: dict = Body(default={}),
     before = len(people)
     named = {p.id: p for p in people if not _looks_unnamed(p.name)}
 
-    vecs = {f.id: vision.unpack(f.embedding, vision.FACE_DIM) for f in faces}
+    # Every face is placed again by indexer.group_faces — named faces first,
+    # as anchors, but free to leave a name they were wrongly filed under —
+    # with one person at most once per photo. New groups come back as
+    # negative keys so they cannot collide with a real person id.
+    keys = indexer.group_faces(
+        [vision.unpack(f.embedding, vision.FACE_DIM) for f in faces],
+        [f.photo_id for f in faces],
+        [f.person_id if f.person_id in named else None for f in faces])
+    assigned = {f.id: k for f, k in zip(faces, keys)}
+    groups: dict = {}
+    for f, k in zip(faces, keys):
+        groups.setdefault(k, []).append(f.id)
 
-    # Anchors first: every named person keeps the faces that still match them.
-    groups: dict = {pid: [] for pid in named}
-    for f in faces:
-        if f.person_id in named:
-            groups[f.person_id].append(f.id)
-
-    # Then every face is placed again — including the ones already sitting
-    # under a name, because a face that was wrongly filed there should be
-    # allowed to leave.
-    assigned: dict = {}
-    order = sorted(faces, key=lambda f: (f.person_id not in named, f.id))
-    for f in order:
-        vec = vecs[f.id]
-        best_id, best_score, runner_up = _score_groups(vec, groups, vecs)
-        if (best_id is not None
-                and best_score >= indexer.FACE_MATCH
-                and best_score - runner_up >= indexer.FACE_MARGIN):
-            assigned[f.id] = best_id
-            if f.id not in groups[best_id]:
-                groups[best_id].append(f.id)
-        else:
-            # A new group, keyed by a negative number so it cannot collide
-            # with a real person id while the pass is running.
-            new_key = -(len([k for k in groups if isinstance(k, int) and k < 0]) + 1)
-            groups[new_key] = [f.id]
-            assigned[f.id] = new_key
-
-    moved = sum(1 for f in faces
-                if (assigned.get(f.id) if assigned.get(f.id, 0) > 0 else None)
-                != f.person_id)
-    after = len([k for k, v in groups.items() if v])
+    moved = sum(1 for f, k in zip(faces, keys)
+                if not (k > 0 and k == f.person_id))
+    after = len(groups) + sum(1 for pid in named if pid not in groups)
 
     if dry:
+        kept = {named[pid].name: f"{sum(1 for f, k in zip(faces, keys) if f.person_id == pid and k == pid)}"
+                                 f"/{sum(1 for f in faces if f.person_id == pid)}"
+                for pid in named}
         return {"faces": len(faces), "people_before": before,
-                "people_after": after, "moved": moved, "dry_run": True}
+                "people_after": after, "moved": moved, "dry_run": True,
+                "named_kept": kept}
 
     # ---- write it -------------------------------------------------------
     now = ist.now()
@@ -739,27 +726,6 @@ def regroup(body: dict = Body(default={}),
 def _looks_unnamed(name: str | None) -> bool:
     """A name the clustering made up, rather than one a person chose."""
     return bool(re.match(r"^person\s*\d+$", (name or "").strip(), re.I))
-
-
-def _score_groups(vec, groups: dict, vecs: dict) -> tuple:
-    """Best group for this face, its score, and the runner-up's.
-
-    Scored the same way the indexer scores: the mean of a group's best few
-    matches, so one outlier cannot carry a decision. Both must agree, or a
-    re-group would immediately undo what the indexer does next.
-    """
-    scored = []
-    for key, ids in groups.items():
-        if not ids:
-            continue
-        sims = sorted((vision.cosine(vec, vecs[i]) for i in ids), reverse=True)
-        top = sims[:indexer.FACE_TOP_K]
-        if top:
-            scored.append((sum(top) / len(top), key))
-    if not scored:
-        return None, 0.0, 0.0
-    scored.sort(reverse=True)
-    return scored[0][1], scored[0][0], (scored[1][0] if len(scored) > 1 else 0.0)
 
 
 @router.put("/{id}")

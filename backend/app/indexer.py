@@ -280,51 +280,40 @@ def invalidate_people(user_id: int | None = None) -> None:
 
 
 def person_score(vec, faces: list) -> float:
-    """How well one face matches one person: the better of two readings.
+    """How well one face matches one person: the mean of its best FACE_TOP_K.
 
-    TWO READINGS, BECAUSE THE TWO FAILURES NEED OPPOSITE MEDICINE, and this is
-    the correction to a first attempt that only had one of them.
-
-    A TOP-K MEAN is stricter than the old nearest-face rule — and it can only
-    ever be stricter, because a mean is never larger than the maximum it is
-    taken over. That fixes wrong MERGES, where a single outlier under
-    somebody's name dragged strangers in. It cannot fix wrong splits, and
-    believing it did was simply an error.
-
-    A CENTROID can be LOOSER, and that is the point. Take a person
-    photographed from the left and from the right: a new photo taken
-    head-on sits between the two, resembling each only moderately, so a
-    nearest-face rule starts a new person. The mean of those two embeddings
-    points straight at the middle — exactly where the new face is — and scores
-    it higher than either stored face does. That is what fixes wrong SPLITS.
-
-    The larger of the two is used, so a person can be recognised either by
-    resembling several of their photographs or by sitting in the middle of
-    them. A face that does neither is somebody else.
+    A TOP-K MEAN is stricter than a nearest-face rule — a mean is never larger
+    than the maximum it is taken over — so a single outlier under somebody's
+    name cannot drag strangers in after it.
     """
+    # CORRECTION, 18 December 2026: the centroid half is GONE. On the real
+    # library it was the cause of "faces are grouped wrongly": once a group is
+    # large its centre drifts towards the average face, and every stranger
+    # sits close to the average face — so one group swallowed everybody
+    # (1,584 faces in 827 photos, 480 photos holding "the same person" twice).
+    # Replayed over the stored embeddings, top-3 alone with one-person-per-
+    # photo kept both named people whole (538/557 and 532/532) and left no
+    # photo with a repeat. Splits are now the cheaper mistake: merging two
+    # groups is one tap, untangling a merged one is a face at a time.
     if not faces:
         return 0.0
     sims = sorted((vision.cosine(vec, f) for f in faces), reverse=True)
     top = sims[:FACE_TOP_K]
-    by_top = sum(top) / len(top)
-
-    # numpy rather than a loop over 512 dimensions: this runs for every face
-    # in every photo against every person in the library.
-    mean = np.mean(np.asarray(faces, dtype=np.float32), axis=0)
-    norm = float(np.linalg.norm(mean))
-    if norm <= 0:
-        return by_top
-    by_centre = float(vision.cosine(vec, mean / norm))
-    return by_top if by_top > by_centre else by_centre
+    return sum(top) / len(top)
 
 
-def _best_person(vec, known) -> tuple:
+def _best_person(vec, known, exclude=()) -> tuple:
     """Which person this face belongs to, how well, and by how much.
+
+    `exclude` is the people already found elsewhere in the SAME photo: one
+    person cannot appear twice in one picture, so they are not candidates.
 
     Returns (person_id, score, runner_up_score).
     """
     per: dict = {}
     for pid, other in known:
+        if pid in exclude:
+            continue
         per.setdefault(pid, []).append(other)
 
     scored = [(person_score(vec, faces), pid) for pid, faces in per.items()]
@@ -334,6 +323,61 @@ def _best_person(vec, known) -> tuple:
     best_score, best_id = scored[0]
     runner_up = scored[1][0] if len(scored) > 1 else 0.0
     return best_id, best_score, runner_up
+
+
+def group_faces(vecs, photos, anchors) -> list:
+    """Group every face again, by the same rule the indexer uses. Pure.
+
+    vecs     (N, D) embeddings, any scale.
+    photos   the photo id of each face.
+    anchors  the NAMED person each face starts under, or None.
+
+    Returns one key per face: a named person's id (> 0), or a negative number
+    for a new group. Named faces are placed first, so names act as anchors;
+    every face, named ones included, may still move if it fits elsewhere.
+    A face never votes for itself, and no two faces of one photo end up in
+    one group.
+    """
+    n = len(photos)
+    if n == 0:
+        return []
+    E = np.asarray(vecs, dtype=np.float32)
+    E = E / np.maximum(np.linalg.norm(E, axis=1, keepdims=True), 1e-9)
+    member = np.array([a or 0 for a in anchors], dtype=np.int64)  # 0 = not counted
+    out = [0] * n
+    used: dict = {}
+    fresh = 0
+    for i in sorted(range(n), key=lambda j: (not anchors[j], j)):
+        member[i] = 0
+        idx = np.nonzero(member)[0]
+        best, best_s, runner = None, 0.0, 0.0
+        if len(idx):
+            sims = E[idx] @ E[i]
+            labs = member[idx]
+            o = np.lexsort((-sims, labs))
+            labs, sims = labs[o], sims[o]
+            starts = np.r_[0, np.nonzero(np.diff(labs))[0] + 1]
+            ends = np.r_[starts[1:], len(labs)]
+            cnt = np.minimum(ends - starts, FACE_TOP_K)
+            cs = np.r_[0.0, np.cumsum(sims)]
+            score = (cs[starts + cnt] - cs[starts]) / cnt
+            keys = labs[starts]
+            bad = used.get(photos[i])
+            if bad:
+                score = np.where(np.isin(keys, list(bad)), -9.0, score)
+            o = np.argsort(-score)
+            if score[o[0]] > -9.0:
+                best, best_s = int(keys[o[0]]), float(score[o[0]])
+                runner = float(score[o[1]]) if len(o) > 1 and score[o[1]] > -9.0 else 0.0
+        if best is not None and best_s >= FACE_MATCH and best_s - runner >= FACE_MARGIN:
+            key = best
+        else:
+            fresh += 1
+            key = -fresh
+        out[i] = key
+        member[i] = key
+        used.setdefault(photos[i], set()).add(key)
+    return out
 
 
 def _known_faces(db, user_id: int) -> list:
@@ -400,7 +444,7 @@ def index_faces(db, photo: GalleryPhoto) -> int:
 
     for face in faces:
         vec = face["embedding"]
-        best_id, best_score, runner_up = _best_person(vec, known)
+        best_id, best_score, runner_up = _best_person(vec, known, exclude=linked)
 
         # Both tests. The score has to clear the bar AND be clearly ahead of
         # whoever came second — see FACE_MARGIN.

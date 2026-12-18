@@ -31,7 +31,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from app.indexer import FACE_MARGIN, FACE_MATCH, FACE_TOP_K, _best_person  # noqa: E402
+from app.indexer import FACE_MARGIN, FACE_MATCH, FACE_TOP_K, _best_person, group_faces  # noqa: E402
 
 FAIL = []
 
@@ -105,39 +105,26 @@ check(not (new_id == 1 and new_score >= FACE_MATCH),
       'score %.3f, under %.2f' % (new_score, FACE_MATCH))
 
 
-print('\n  --- the variation that split one person ---')
-# Bob has four stored faces. Each one, on its own, is a MIDDLING match to a
-# new photo of him — 0.35, below the 0.40 bar — so the old rule looked at each
-# in turn, found nothing good enough, and started a new person.
-#
-# But they are spread out among THEMSELVES, and their centre sits much closer
-# to the new face than any single one of them does. That is the whole reason
-# a centroid can be looser than a nearest-face rule, and it is the realistic
-# shape of a wrong split: not two wildly different angles, but several
-# ordinary photographs none of which is a standout match.
-#
-# Built exactly: each stored face is 0.35 of the new one plus a direction
-# orthogonal to it and to the others, so cos(new, stored) is 0.35 by
-# construction rather than by luck.
-SIM = 0.35
-rest = math.sqrt(1 - SIM * SIM)
-head_on = basis(0)
-bob = []
-for k in range(4):
-    off = basis(3 + k)
-    bob.append((2, unit([head_on[i] * SIM + off[i] * rest for i in range(DIM)])))
+print('\n  --- one person cannot appear twice in one photo ---')
+# Two faces in one group photo, both close to Dan. The first is his; the
+# second must NOT be filed under him as well. This is what "the same person
+# twice in one picture" (480 photos on the real library) looked like.
+dan = [(8, A), (8, blend(A, C, 0.04)), (8, blend(A, C, 0.08))]
+bid, bscore, run = _best_person(blend(A, B, 0.05), dan, exclude={8})
+check(bid != 8, 'a person already in this photo is not offered again')
 
-old_id, old_score = old_rule(head_on, bob)
-check(old_id is None,
-      'the OLD rule starts a new person for the same man',
-      'best single match %.3f, under %.2f' % (old_score, FACE_MATCH))
-
-new_id, new_score, _runner = _best_person(head_on, bob)
-check(new_id == 2 and new_score >= FACE_MATCH,
-      'the CENTROID keeps him as one person',
-      'centre scores %.3f where no single face reached %.2f'
-      % (new_score, FACE_MATCH))
-
+print('\n  --- regrouping the whole library ---')
+# Three faces of one man across three photos, two of a woman, and a group
+# photo holding a face near each. Names are anchors.
+V = [A, blend(A, C, 0.04), blend(A, C, 0.08), B, blend(B, C, 0.05),
+     blend(A, C, 0.02), blend(A, C, 0.06)]
+P = [1, 2, 3, 4, 5, 6, 6]          # the last two share photo 6
+anchors = [10, 10, None, None, None, None, None]
+keys = group_faces(V, P, anchors)
+check(keys[0] == keys[1] == keys[2] == 10, 'the named man keeps his faces', str(keys))
+check(keys[3] == keys[4] and keys[3] < 0, 'the unnamed woman becomes one new group', str(keys))
+check(keys[5] != keys[6], 'two faces of one photo never share a group', str(keys))
+check(group_faces([], [], []) == [], 'an empty library regroups to nothing')
 
 print('\n  --- when it genuinely cannot tell ---')
 # Two people equidistant from this face. Starting a new group is the

@@ -71,6 +71,8 @@ CLIP_TEXT = CLIP_DIR / "text_model_quantized.onnx"
 
 # SFace produces 128 floats; CLIP ViT-B/32 produces 512.
 FACE_DIM, CLIP_DIM = 128, 512
+# Faces are detected on a copy no larger than this; see detect_faces.
+DETECT_MAX_SIDE = 1920
 
 # CLIP's published preprocessing constants — the model is only accurate on input
 # normalised exactly the way it was trained.
@@ -121,16 +123,31 @@ def detect_faces(bgr: "np.ndarray") -> list[dict]:
     """
     if not faces_available() or bgr is None or bgr.size == 0:
         return []
+    import cv2
     det, rec = _face_models()
     height, width = bgr.shape[:2]
+    # DETECT ON A COPY NO LARGER THAN 1920px, then map the boxes back. YuNet's
+    # anchors stop at faces a few hundred pixels wide, so on a 12 MP original
+    # a close-up face (1000px+) was simply not found: measured on 250 real
+    # photos, the widest face detected at full size was 513px, and only 1 of
+    # 970 faces was over 500px; at 1920px it found 37. Small faces are
+    # unaffected (980 vs 970 found). Alignment and the embedding still use
+    # the ORIGINAL pixels, so identity quality does not drop.
+    scale = min(1.0, DETECT_MAX_SIDE / float(max(height, width)))
+    small = bgr if scale >= 1.0 else cv2.resize(
+        bgr, (max(1, int(width * scale)), max(1, int(height * scale))),
+        interpolation=cv2.INTER_AREA)
     # YuNet needs the exact frame size before every detect() call.
-    det.setInputSize((width, height))
+    det.setInputSize((small.shape[1], small.shape[0]))
     try:
-        _, found = det.detect(bgr)
+        _, found = det.detect(small)
     except Exception:
         return []
     if found is None:
         return []
+    if scale < 1.0:
+        found = found.copy()
+        found[:, :14] /= scale   # box (4) + five landmarks (10); not the score
 
     out = []
     for row in found:
