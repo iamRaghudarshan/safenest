@@ -6,7 +6,7 @@ import { useAttention } from '../attention'
 import { money, fmtDate } from '../format'
 import { Sheet, Field, Money } from '../ui'
 import { HistoryLink, ModuleScreen } from './Scaffold'
-import type { Card, CardPayment } from '../types'
+import type { Card, CardPayment, MasterItem } from '../types'
 import { useOpenTarget } from '../openTarget'
 
 /** Banks that issue credit cards in India. Same list as the server's
@@ -24,6 +24,18 @@ const ISSUERS = [
   'Utkarsh Small Finance Bank', 'Suryoday Small Finance Bank', 'SBM Bank India',
   'Citibank', 'Dhanlaxmi Bank', 'J&K Bank', 'Saraswat Bank',
 ]
+
+/** A fixed list with the person's own entries after it (A to Z): only those
+ *  it lacks, nothing twice, case ignored. The fixed list keeps its order. */
+export function mergeChoices(fixed: string[], own: string[]): string[] {
+  const seen = new Set(fixed.map((c) => c.trim().toLowerCase()))
+  const extra: string[] = []
+  for (const o of own) {
+    const t = o.trim()
+    if (t && !seen.has(t.toLowerCase())) { seen.add(t.toLowerCase()); extra.push(t) }
+  }
+  return [...fixed, ...extra.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))]
+}
 const NETWORKS = ['RuPay', 'Visa', 'Mastercard', 'American Express', 'Diners Club']
 const MONTHS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12']
 
@@ -620,6 +632,15 @@ function CardForm({ initial, onSave, onDelete, onChanged, onClose }: {
   const [bank, setBank] = useState(initial?.bank || '')
   // Bank picked from the list (typed names allowed), card type, valid thru.
   const [issuer, setIssuer] = useState(initial?.issuer_bank || '')
+  // The fixed list plus the person's own Banks list from Masters, after it
+  // (18 Dec 2026: "Slice is added in master but not in the bank list").
+  const [ownBanks, setOwnBanks] = useState<string[]>([])
+  useEffect(() => {
+    api<{ items: MasterItem[] }>('/api/masters?type=bank&active=1')
+      .then((d) => setOwnBanks(d.items.map((m) => m.label)))
+      .catch(() => { /* the fixed list still offers the usual banks */ })
+  }, [])
+  const issuers = mergeChoices(ISSUERS, ownBanks)
   const [network, setNetwork] = useState(initial?.network || '')
   const [expM, setExpM] = useState(initial?.expiry_month ? String(initial.expiry_month).padStart(2, '0') : '')
   const [expY, setExpY] = useState(initial?.expiry_year ? String(initial.expiry_year) : '')
@@ -705,7 +726,7 @@ function CardForm({ initial, onSave, onDelete, onChanged, onClose }: {
       </Field>
       <div className="row2">
         <Field label="Bank">
-          <SearchSelect id="cd-issuer" value={issuer} options={ISSUERS} onChange={setIssuer} placeholder="Select bank" />
+          <SearchSelect id="cd-issuer" value={issuer} options={issuers} onChange={setIssuer} placeholder="Select bank" />
         </Field>
         <Field label="Valid thru">
           <div className="cd-exp">
