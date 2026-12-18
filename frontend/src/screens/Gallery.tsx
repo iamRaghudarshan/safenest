@@ -2430,6 +2430,8 @@ type Suggestion = {
   title: string; detail: string
   photo_ids?: number[]
   groups?: { kind: string; count: number }[]
+  /** Up to three thumbnails of the photos it is about (server-signed). */
+  covers?: string[]
 }
 
 /** Things the library implies, offered rather than done.
@@ -2487,9 +2489,16 @@ function Suggestions({ onMade, limit, onMore }: {
       {limit == null && <div className="sugg-head">Suggestions</div>}
       {(limit != null ? items.slice(0, limit) : items).map((s) => (
         <div key={s.key} className="sugg-card">
-          <div className="sugg-ic">
-            {s.kind === 'reel' ? '🎞' : s.kind === 'collage' ? '🖼' : '🗂'}
-          </div>
+          {s.covers && s.covers.length > 0 ? (
+            <div className={`sugg-prev n${Math.min(3, s.covers.length)}`}>
+              {s.covers.slice(0, 3).map((u) => <img key={u} src={u} loading="lazy" alt="" />)}
+              <span className="sugg-kind" aria-hidden="true">{s.kind === 'reel' ? '▶' : '▦'}</span>
+            </div>
+          ) : (
+            <div className="sugg-ic">
+              {s.kind === 'reel' ? '🎞' : s.kind === 'collage' ? '🖼' : '🗂'}
+            </div>
+          )}
           <div className="sugg-main">
             <div className="sugg-title">{s.title}</div>
             <div className="sugg-detail">{s.detail}</div>
