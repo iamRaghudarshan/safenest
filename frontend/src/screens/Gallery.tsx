@@ -681,7 +681,7 @@ export default function Gallery() {
       {searchable && !smart && !!query && <PeopleSuggestions query={query} onOpen={setPerson} />}
 
       {tab === 'home' ? <>
-          {canEdit && <Suggestions onMade={() => { refresh(); setAlbumsRev(n => n + 1) }} />}
+          {canEdit && <Suggestions limit={1} onMore={() => setTab('albums')} onMade={() => { refresh(); setAlbumsRev(n => n + 1) }} />}
           <GalleryCollections rev={albumsRev} canEdit={canEdit} faceStyle={faceCrop}
             onTab={openCollection} onPerson={setPerson} onAlbum={setAlbum}
             onTrash={() => setTrashOpen(true)} onDuplicates={() => { setDupMode('exact'); setDupOpen(true) }}
@@ -2439,7 +2439,11 @@ type Suggestion = {
  *  that comes back tomorrow is how people learn to ignore the whole panel —
  *  so "No thanks" is a real button and it means never again.
  */
-function Suggestions({ onMade }: { onMade: () => void }) {
+function Suggestions({ onMade, limit, onMore }: {
+  onMade: () => void
+  /** Show only the first few, with a link to the rest (Collections shows one). */
+  limit?: number; onMore?: () => void
+}) {
   const toast = useToast()
   const [items, setItems] = useState<Suggestion[] | null>(null)
   const [busy, setBusy] = useState('')
@@ -2480,8 +2484,12 @@ function Suggestions({ onMade }: { onMade: () => void }) {
   if (!items || !items.length) return null
   return (
     <div className="sugg">
-      <div className="sugg-head">Suggestions</div>
-      {items.map((s) => (
+      <div className="sugg-head">Suggestions
+        {limit != null && items.length > limit && onMore && (
+          <button className="col-link" onClick={onMore}>{items.length - limit} more</button>
+        )}
+      </div>
+      {(limit != null ? items.slice(0, limit) : items).map((s) => (
         <div key={s.key} className="sugg-card">
           <div className="sugg-ic">
             {s.kind === 'reel' ? '🎞' : s.kind === 'collage' ? '🖼' : '🗂'}

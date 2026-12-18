@@ -2896,7 +2896,9 @@ html.on-auth .auth-bg { opacity: 0.3; }
 .sugg-head {
   font-size: 12px; font-weight: 700; letter-spacing: .04em;
   text-transform: uppercase; color: var(--muted); margin-bottom: 8px;
+  display: flex; justify-content: space-between; align-items: baseline;
 }
+.sugg-head .col-link { text-transform: none; letter-spacing: 0; }
 .sugg-card {
   display: flex; align-items: center; gap: 12px;
   padding: 11px 12px; margin-bottom: 8px;
