@@ -21,9 +21,12 @@ import type {
   AlbumRule, PhotoEdit, PhotoMark, IndexStatus,
 } from '../types'
 import { appName } from '../branding'
+import { GalleryCollections, type CollectionTarget } from './GalleryCollections'
 import { clearOpenTarget, openTargetQuery } from '../openTarget'
 
-type Tab = 'all' | 'fav' | 'albums' | 'people' | 'places' | 'memories' | 'archive'
+type Tab = 'home' | 'all' | 'fav' | 'albums' | 'people' | 'places' | 'memories' | 'archive'
+  // Reached from Collections only, so they carry no chip of their own.
+  | 'videos' | 'shots' | 'recent'
 
 // Both buttons are <label for> pointing here, so the tap opens the picker as the
 // click's own default action rather than through a scripted .click().
@@ -88,7 +91,8 @@ export default function Gallery() {
   }
   const [loading, setLoading] = useState(true)
   const [more, setMore] = useState(false)
-  const [tab, setTab] = useState<Tab>('all')
+  const [tab, setTab] = useState<Tab>('home')
+  const [newAlbum, setNewAlbum] = useState(false)
   // Bumped when a suggested album is accepted. AlbumsGrid loads its own list, so
   // changing its key is the honest way to make it refetch without threading a
   // callback down through it.
@@ -180,6 +184,9 @@ export default function Gallery() {
       // archiving hides a photo from the timeline, it does not hide it from
       // somebody looking for it.
       if (isArchive) p.set('archived', '1')
+      if (tab === 'videos') p.set('kind', 'videos')
+      if (tab === 'shots') p.set('kind', 'screenshots')
+      if (tab === 'recent') p.set('sort', 'added')
       if (cat) p.set('label', cat)
       if (query) p.set('q', query)
       if (query && smart) p.set('smart', '1')
@@ -194,7 +201,7 @@ export default function Gallery() {
     finally {
       if (gen === genRef.current) { setLoading(false); setMore(false); busyRef.current = false }
     }
-  }, [isFav, isArchive, cat, query, smart])
+  }, [isFav, isArchive, tab, cat, query, smart])
 
   // (re)load page 0 whenever the tab (all ↔ fav) or the search term changes
   useEffect(() => { offsetRef.current = 0; doneRef.current = false; load(true) }, [load])
@@ -411,7 +418,7 @@ export default function Gallery() {
   const headerRight = (
     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
       {/* "Photos not read yet" lives up here, so the toolbar below stays one line. */}
-      {(tab === 'all' || tab === 'fav' || tab === 'archive') && <span className="ph-idx band-idx"><PhotoIndexCard onStatus={setIndex} /></span>}
+      {(tab === 'all' || tab === 'fav' || tab === 'archive' || tab === 'home') && <span className="ph-idx band-idx"><PhotoIndexCard onStatus={setIndex} /></span>}
       {/* Order, as on Files: bin, ⋯, then the main action last. */}
       <Dropdown tone="#7c3aed" className="new-menu"
         trigger={(open, toggle) => (
@@ -454,6 +461,12 @@ export default function Gallery() {
       ? `${total} favourite${total === 1 ? '' : 's'}`
       : mediaCount(total, videos)
   const searchable = tab === 'all' || tab === 'fav' || tab === 'archive'
+    || tab === 'videos' || tab === 'shots' || tab === 'recent'
+  const extraTab = HIDDEN_TABS.find((t) => t.k === tab)
+  function openCollection(t: CollectionTarget) {
+    if (t === 'smart') { setSmart(true); setTab('all'); return }
+    setSmart(false); setTab(t)
+  }
 
   return (
     <div className="screen mod-screen media-screen" style={{ '--mod': 'var(--c-gallery)' } as React.CSSProperties}>
@@ -618,7 +631,7 @@ export default function Gallery() {
           search, the search mode and the layout on the right. */}
       <div className="fb-chips">
         <div className="fb-chip-row" role="tablist" aria-label="Section">
-          {PH_TABS.map((t) => (
+          {[...PH_TABS, ...(extraTab ? [extraTab] : [])].map((t) => (
             <button key={t.k} role="tab" aria-selected={tab === t.k}
               className={`fb-chip${tab === t.k ? ' on' : ''}`} style={{ '--cc': t.c } as React.CSSProperties}
               onClick={() => setTab(t.k)}>
@@ -667,7 +680,22 @@ export default function Gallery() {
           Amma" is a place you go, not a filter you sit in. */}
       {searchable && !smart && !!query && <PeopleSuggestions query={query} onOpen={setPerson} />}
 
-      {tab === 'albums' ? <><Suggestions onMade={() => { refresh(); setAlbumsRev(n => n + 1) }} /><SmartAlbums onCreated={() => setAlbumsRev(n => n + 1)} /><AlbumsGrid key={albumsRev} onOpen={setAlbum} canEdit={canEdit} /></>
+      {tab === 'home' ? <>
+          {canEdit && <Suggestions onMade={() => { refresh(); setAlbumsRev(n => n + 1) }} />}
+          <GalleryCollections rev={albumsRev} canEdit={canEdit} faceStyle={faceCrop}
+            onTab={openCollection} onPerson={setPerson} onAlbum={setAlbum}
+            onTrash={() => setTrashOpen(true)} onDuplicates={() => { setDupMode('exact'); setDupOpen(true) }}
+            onNewAlbum={() => setNewAlbum(true)} />
+          {newAlbum && <NameSheet title="New album" label="Album name" cta="Create"
+            placeholder="Goa 2025, Receipts, Family…" onClose={() => setNewAlbum(false)}
+            onSave={async (name) => {
+              try {
+                await api('/api/gallery/albums', { method: 'POST', body: { name } })
+                setNewAlbum(false); setAlbumsRev((n) => n + 1); toast(`Album “${name}” created`)
+              } catch (e) { toast(errorMessage(e, 'Could not create the album')) }
+            }} />}
+        </>
+        : tab === 'albums' ? <><Suggestions onMade={() => { refresh(); setAlbumsRev(n => n + 1) }} /><SmartAlbums onCreated={() => setAlbumsRev(n => n + 1)} /><AlbumsGrid key={albumsRev} onOpen={setAlbum} canEdit={canEdit} /></>
         : tab === 'people' ? <PeopleGrid onOpen={setPerson} />
         : tab === 'places' ? <PlacesGrid onOpen={(near, label) => setPlace({ near, label })} />
         : tab === 'memories' ? <Memories onOpen={setView} />
@@ -880,10 +908,17 @@ function GroupSwitch() {
 
 /** Media's sections, each in its own colour. */
 const PH_TABS: { k: Tab; label: string; c: string }[] = [
+  { k: 'home', label: 'Collections', c: '#0d9488' },
   { k: 'all', label: 'All', c: '#2563eb' }, { k: 'fav', label: 'Favourites', c: '#d97706' },
   { k: 'albums', label: 'Albums', c: '#7c3aed' }, { k: 'people', label: 'People', c: '#db2777' },
   { k: 'places', label: 'Places', c: '#0d9488' }, { k: 'memories', label: 'Memories', c: '#ea580c' },
   { k: 'archive', label: 'Archive', c: '#475569' },
+]
+
+/** Opened from Collections; a chip appears for them only while open. */
+const HIDDEN_TABS: { k: Tab; label: string; c: string }[] = [
+  { k: 'videos', label: 'Videos', c: '#be123c' }, { k: 'shots', label: 'Screenshots', c: '#8b5cf6' },
+  { k: 'recent', label: 'Recently added', c: '#2563eb' },
 ]
 
 /** Photo size as a compact menu rather than a row of icon buttons. */
