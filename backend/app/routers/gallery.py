@@ -2000,6 +2000,9 @@ def _attach_covers(db: Session, user_id: int, items: list) -> None:
     for it in items:
         for pid in (it.get("photo_ids") or [])[:3]:
             wanted.add(int(pid))
+        # The editor shows every usable photo of the day to pick from.
+        for pid in (it.get("pool") or []):
+            wanted.add(int(pid))
     if not wanted:
         return
     rows = (db.query(GalleryPhoto)
@@ -2020,6 +2023,16 @@ def _attach_covers(db: Session, user_id: int, items: list) -> None:
                 continue
         it["covers"] = covers
         it["count"] = len(it.get("photo_ids") or [])
+        thumbs = {}
+        for pid in (it.get("pool") or []):
+            photo = by_id.get(int(pid))
+            if photo:
+                try:
+                    thumbs[str(pid)] = media_url(photo.user_id, storage.THUMB, thumb_name(photo))
+                except Exception:
+                    pass
+        if thumbs:
+            it["thumbs"] = thumbs
 
 
 @router.get("/suggestions")
@@ -2100,7 +2113,9 @@ def make_creation(body: dict = Body(...),
             out = creations.collage(blobs)
             ext, mime = "jpg", "image/jpeg"
         else:
-            out = creations.reel(blobs)
+            # Speed is the editor's choice: 600 fast, 900 normal, 1500 slow.
+            ms = int(body.get("ms") or creations.REEL_MS)
+            out = creations.reel(blobs, ms=max(300, min(3000, ms)))
             ext, mime = "webp", "image/webp"
     except creations.CreationError as exc:
         raise HTTPException(422, str(exc))
