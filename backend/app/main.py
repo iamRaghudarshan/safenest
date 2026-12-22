@@ -220,6 +220,26 @@ def _ensure_indexes() -> None:
                 print(f"[migrate] index {name} on {table} NOT created: {exc}")
 
 
+def _security_expiry_to_double(conn) -> bool:
+    """Make security_state.expires_at a DOUBLE on MySQL. True if it changed.
+
+    It was FLOAT, and MySQL returns a FLOAT rounded to six significant digits,
+    so unix seconds came back up to 5000 s out (1797953891 read as 1797950000).
+    Pairing and sign-in codes, lockouts and rate limits were then forgotten the
+    moment they were written, or kept up to 83 minutes too long. Found when
+    "Connect my phone" said every code had expired. Only a column that is still
+    FLOAT is changed, so this runs once per install.
+    """
+    kind = conn.execute(text(
+        "SELECT DATA_TYPE FROM information_schema.columns "
+        "WHERE table_schema = DATABASE() AND table_name = 'security_state' "
+        "AND column_name = 'expires_at'")).scalar()
+    if not kind or kind.lower() != "float":
+        return False
+    conn.execute(text("ALTER TABLE security_state MODIFY COLUMN expires_at DOUBLE NOT NULL"))
+    return True
+
+
 def _migrate() -> None:
     """Idempotent schema top-ups for tables created before a column existed.
 
@@ -443,6 +463,13 @@ def _migrate() -> None:
             ), {"t": table, "c": column}).scalar()
             if kind and kind.lower() == "int":
                 conn.execute(text(f"ALTER TABLE {table} MODIFY COLUMN {column} BIGINT NULL DEFAULT 0"))
+    # Its own block, so a refusal is reported and cannot stop the steps below.
+    try:
+        with engine.begin() as conn:
+            if _security_expiry_to_double(conn):
+                print("[migrate] security_state.expires_at is DOUBLE now (was FLOAT)")
+    except Exception as exc:
+        print(f"[migrate] security_state.expires_at NOT changed to DOUBLE: {exc}")
     # Lookup indexes: see _ensure_indexes (it used to be a loop here that put
     # every index on gallery_photos, whatever table it was meant for).
     _ensure_indexes()

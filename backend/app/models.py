@@ -1,8 +1,8 @@
 from datetime import date as _date, datetime as _datetime
 
 from sqlalchemy import (
-    DECIMAL, TIMESTAMP, BigInteger, Column, Date, DateTime, Float, ForeignKey, Integer, LargeBinary,
-    Float, Index, String, Text, UniqueConstraint, text,
+    DECIMAL, TIMESTAMP, BigInteger, Column, Date, DateTime, Double, Float, ForeignKey, Integer,
+    LargeBinary, Index, String, Text, UniqueConstraint, text,
 )
 from sqlalchemy.orm import deferred
 from sqlalchemy.types import TypeDecorator
@@ -1132,7 +1132,12 @@ class SecurityState(Base):
     __tablename__ = "security_state"
     key = Column(String(190), primary_key=True)
     value = Column(Text, nullable=False)
-    expires_at = Column(Float, nullable=False, index=True)    # unix seconds
+    # Unix seconds, so it needs ten significant digits. DOUBLE, never Float:
+    # Float is MySQL's FLOAT, which MySQL hands back rounded to six digits
+    # (1797953891 reads as 1797950000), so every entry looked expired the moment
+    # it was written, or lived up to 83 minutes too long (main.py corrects old
+    # tables; test_security_state_precision.py pins it).
+    expires_at = Column(Double, nullable=False, index=True)
 
 
 class SiteStat(Base):
