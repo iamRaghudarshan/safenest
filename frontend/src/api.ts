@@ -26,6 +26,16 @@ type Options = { method?: string; body?: unknown; auth?: boolean }
 // Fired when any call returns 401 so the app can drop back to the login screen.
 export const onUnauthorized = { handler: null as null | (() => void) }
 
+// Set when the 401 said this browser was removed from Profile › Connect devices
+// (backend signins.REMOVED), so the sign-in screen can say why it is showing
+// instead of looking like an ordinary expired session. Read once.
+const REMOVED_KEY = 'finmate.removed'
+export function takeRemovedNotice(): boolean {
+  const had = sessionStorage.getItem(REMOVED_KEY) === '1'
+  sessionStorage.removeItem(REMOVED_KEY)
+  return had
+}
+
 /** What the backend sends alongside a 402 when the licence gate is closed. */
 export type LicenceBlock = {
   state?: string
@@ -98,15 +108,17 @@ export async function api<T = unknown>(path: string, opts: Options = {}): Promis
     throw new ApiError(0, isOffline ? OFFLINE_MSG : UNREACHABLE_MSG, true)
   }
 
-  if (res.status === 401 && auth) {
-    tokenStore.clear()
-    onUnauthorized.handler?.()
-  }
-
   let data: unknown = null
   const text = await res.text()
   if (text) {
     try { data = JSON.parse(text) } catch { data = text }
+  }
+
+  if (res.status === 401 && auth) {
+    const why = data && typeof data === 'object' ? String((data as { detail?: unknown }).detail || '') : ''
+    if (why.includes('removed from your signed-in devices')) sessionStorage.setItem(REMOVED_KEY, '1')
+    tokenStore.clear()
+    onUnauthorized.handler?.()
   }
 
   // The service worker answers 503 {offline:true} when it has no cached copy.

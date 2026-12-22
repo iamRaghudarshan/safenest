@@ -2375,6 +2375,7 @@ html.on-auth { background: #EEF0FA; }
 .ln-btn:focus-visible { outline: 3px solid #A5B4FC; outline-offset: 2px; }
 .ln-btn:disabled { opacity: .6; cursor: default; }
 .ln-err { background: #FEE2E2; color: #991B1B; font-weight: 650; font-size: 14px; text-align: center; padding: 10px; border-radius: 10px; }
+.ln-note { background: #FFF4E5; color: #7C2D12; border: 1px solid #F5D3A3; font-size: 13.5px; line-height: 1.45; padding: 10px 12px; border-radius: 10px; }
 .ln-card-band { background: var(--brand); color: #fff; padding: 20px 22px; display: flex; align-items: center; gap: 14px; }
 .ln-band-ic { width: 46px; height: 46px; border-radius: 13px; background: rgba(255, 255, 255, .2); display: grid; place-items: center; flex: none; }
 .ln-band-t { font-size: 21px; font-weight: 800; color: #fff; }
@@ -3112,4 +3113,50 @@ html[data-sbcollapsed='1'] .sidebar .sb-sec .snav { justify-content: center; pad
     --cp-new-row: rgba(217, 119, 6, .1); --cp-new: rgba(217, 119, 6, .3);
   }
   :root:not([data-theme='light']) .fa-tile.green { background: rgba(22, 163, 74, .22); color: #86EFAC; }
+}
+
+/* ---- Profile › Connect devices › Signed-in devices (SignedInDevices.tsx) ---- */
+.sd { --sd-pc-bg: #EEF2FF; --sd-pc-ink: #4338CA; --sd-ph-bg: #E0F2FE; --sd-ph-ink: #0369A1;
+  --sd-ok-bg: #DCFCE7; --sd-ok-ink: #166534; --sd-live: #15803D; --sd-red: #B91C1C; --sd-red-line: #F1C9C9;
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; margin-bottom: 14px; }
+.sd-head { display: flex; flex-direction: column; gap: 4px; padding: 16px 18px 14px; }
+.sd-head h2 { margin: 0; font-size: 15px; font-weight: 750; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+.sd-head p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink-soft); }
+.sd-count { font-size: 12px; font-weight: 650; color: var(--brand); background: var(--sd-pc-bg); border-radius: 10px; padding: 2px 8px; }
+.sd-empty { margin: 0; padding: 12px 18px 16px; font-size: 13px; color: var(--ink-faint); border-top: 1px solid var(--line); }
+.sd-row { display: flex; align-items: center; gap: 14px; padding: 12px 18px; border-top: 1px solid var(--line); }
+.sd-ic { flex: none; width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: var(--sd-pc-bg); color: var(--sd-pc-ink); }
+.sd-ic.phone { background: var(--sd-ph-bg); color: var(--sd-ph-ink); }
+.sd-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sd-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sd-name b { font-size: 14px; font-weight: 650; color: var(--ink); overflow-wrap: anywhere; }
+.sd-this { font-size: 11.5px; font-weight: 650; color: var(--sd-ok-ink); background: var(--sd-ok-bg); border-radius: 10px; padding: 2px 8px; }
+.sd-how, .sd-seen { font-size: 12.5px; color: var(--ink-soft); line-height: 1.4; }
+.sd-seen { display: flex; align-items: center; gap: 6px; }
+.sd-seen i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ink-faint); }
+.sd-seen.on { color: var(--sd-live); }
+.sd-seen.on i { background: var(--sd-live); }
+.sd-remove { flex: none; height: 34px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--sd-red-line); background: var(--card);
+  color: var(--sd-red); font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+.sd-remove:hover { background: rgba(185, 28, 28, .06); }
+.sd-remove:focus-visible { outline: 2px solid var(--sd-red); outline-offset: 2px; }
+.sd-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 12px 18px; border-top: 1px solid var(--line); background: var(--bg); }
+.sd-foot span { flex: 1 1 260px; font-size: 12.5px; color: var(--ink-soft); }
+.sd-foot .sd-remove { border-color: var(--sd-red); }
+.sd-alert { display: flex; align-items: center; gap: 16px; padding: 14px 18px; }
+.sd-alert .sd-text b { font-size: 14px; font-weight: 650; color: var(--ink); }
+.sd-alert .sd-text span { font-size: 12.5px; color: var(--ink-soft); line-height: 1.4; }
+.sd-alert .switch { flex: none; }
+.sd-confirm { display: flex; flex-direction: column; gap: 14px; padding: 4px 18px 18px; }
+.sd-confirm p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--ink-soft); }
+.sd-confirm-box { display: flex; flex-direction: column; gap: 4px; background: var(--bg); border: 1px solid var(--line);
+  border-radius: 10px; padding: 10px 12px; font-size: 12.5px; color: var(--ink-soft); }
+.sd-confirm-act { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 420px) { .sd-row { gap: 10px; padding: 12px 14px; } .sd-head, .sd-foot, .sd-alert { padding-left: 14px; padding-right: 14px; } }
+:root[data-theme='dark'] .sd { --sd-pc-bg: rgba(99, 102, 241, .2); --sd-pc-ink: #C7D2FE; --sd-ph-bg: rgba(14, 165, 233, .18); --sd-ph-ink: #7DD3FC;
+  --sd-ok-bg: rgba(22, 163, 74, .2); --sd-ok-ink: #86EFAC; --sd-live: #4ADE80; --sd-red: #FCA5A5; --sd-red-line: rgba(248, 113, 113, .4); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .sd { --sd-pc-bg: rgba(99, 102, 241, .2); --sd-pc-ink: #C7D2FE; --sd-ph-bg: rgba(14, 165, 233, .18); --sd-ph-ink: #7DD3FC;
+    --sd-ok-bg: rgba(22, 163, 74, .2); --sd-ok-ink: #86EFAC; --sd-live: #4ADE80; --sd-red: #FCA5A5; --sd-red-line: rgba(248, 113, 113, .4); }
 }

@@ -3,7 +3,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 # PyJWT rather than python-jose. python-jose pulls in `ecdsa`, which carries an
 # unfixed Minerva timing vulnerability (PYSEC-2026-1325) that its maintainers
@@ -71,7 +71,11 @@ def session_minutes() -> int:
                       MAX_SESSION_MINUTES))
 
 
-def create_token(user: User) -> str:
+def create_token(user: User, sid: str | None = None) -> str:
+    """A session token. `sid` names the device's row in user_sessions
+    (signins.py); when it is not given, the one get_current_user found for this
+    request is kept, so a refresh or a password change re-issues the SAME
+    device's session rather than starting a new one."""
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user.id),
@@ -80,6 +84,9 @@ def create_token(user: User) -> str:
         "iat": now,
         "exp": now + timedelta(minutes=session_minutes()),
     }
+    sid = sid or getattr(user, "_session_id", None)
+    if sid:
+        payload["sid"] = sid
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
@@ -223,7 +230,8 @@ def _lifetime_ok(payload: dict) -> bool:
     return now - issued <= timedelta(minutes=MAX_SESSION_MINUTES + 1)
 
 
-def get_current_user(token: str = Depends(oauth2), db: Session = Depends(get_db)) -> User:
+def get_current_user(token: str = Depends(oauth2), db: Session = Depends(get_db),
+                     request: Request = None) -> User:
     cred_exc = HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
     if not token:
         raise cred_exc
@@ -243,9 +251,16 @@ def get_current_user(token: str = Depends(oauth2), db: Session = Depends(get_db)
     user = db.query(User).get(uid)
     if not user or user.status != "active":
         raise cred_exc
+    # The device this token belongs to: refused if it was removed from Profile >
+    # Connect devices, and its "last used" kept current (signins.py). Before the
+    # version check below, so a device signed out by "Sign out all other
+    # devices" is told it was removed rather than just "not authenticated".
+    from . import signins
+    sid = signins.check(db, user, payload, request)
     # A password change / admin reset bumps token_version, retiring every older token.
     if ver != int(user.token_version or 0):
         raise cred_exc
+    user._session_id = sid
     # The role is re-read from the database on every request, so a demotion takes
     # effect immediately instead of lingering until the token expires.
     return user

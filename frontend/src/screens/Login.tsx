@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../auth'
-import { ApiError, api } from '../api'
+import { ApiError, api, takeRemovedNotice } from '../api'
 import type { EmailCodeSent, TwoFactorChallenge, TwoFactorMethod } from '../types'
 import { useBranding } from '../branding'
 import { FullLogo, isStockBrand } from '../brandLogo'
@@ -185,6 +185,8 @@ export default function Login() {
   const [show, setShow] = useState(false)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+  // This browser was removed from another device's Profile › Connect devices.
+  const [removed] = useState(takeRemovedNotice)
   // Set when the password was right and the account wants its second factor.
   // Holding the challenge here, rather than a "signed in but not really" flag,
   // is what keeps the half-finished state impossible to mistake for a session.
@@ -386,6 +388,9 @@ export default function Login() {
                     </button>
                   </div>
                 </div>
+                {removed && !err && <div className="ln-note" role="status">
+                  This browser was removed from your signed-in devices, so it was signed out. Sign in again to use it here.
+                </div>}
                 {err && <div className="ln-err" role="alert">{err}</div>}
                 <button className="ln-btn" disabled={busy}>
                   {busy ? 'Signing in…' : <>Sign in <Svg d={Ic.arrow} size={18} /></>}

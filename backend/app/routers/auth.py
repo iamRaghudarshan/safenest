@@ -15,7 +15,7 @@ from PIL import Image
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from .. import crypto, email_mfa, ist, shared_state, totp
+from .. import crypto, email_mfa, ist, shared_state, signins, totp
 from .. import storage
 from ..database import get_db
 from ..helpers import audit
@@ -189,7 +189,9 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     user.last_login_at = ist.now()
     db.commit()
     audit(db, user.id, "login", "user", user.id, request=request)
-    return {"token": create_token(user), "user": public_user(user), "modules": modules_for(user, db)}
+    sid = signins.start(db, user, request, "password")
+    return {"token": create_token(user, sid=sid), "user": public_user(user),
+            "modules": modules_for(user, db)}
 
 
 @router.post("/login/2fa")
@@ -245,7 +247,8 @@ def login_2fa(body: dict = Body(...), request: Request = None,
         user.failed_logins = 0
         db.commit()
         audit(db, user.id, "login", "user", user.id, request=request)
-        return {"token": create_token(user), "user": public_user(user),
+        sid = signins.start(db, user, request, "2fa")
+        return {"token": create_token(user, sid=sid), "user": public_user(user),
                 "modules": modules_for(user, db)}
 
     # A wrong code counts towards the same lockout the password uses. Otherwise
@@ -470,6 +473,21 @@ def refresh(request: Request, user: User = Depends(get_current_user)):
     return {"token": create_token(user), "expires_in": session_minutes() * 60}
 
 
+@router.post("/logout")
+def logout(request: Request, user: User = Depends(get_current_user),
+           db: Session = Depends(get_db)):
+    """This device is signing out. Ends its session, so the token stops working
+    at once and the device leaves Profile > Connect devices, instead of
+    lingering there as "last used 3 days ago" until the token runs out.
+
+    The client forgets the token whatever this answers: signing out has to
+    work offline, so this is the courtesy, not the mechanism.
+    """
+    if signins.end(db, user, getattr(user, "_session_id", None)):
+        audit(db, user.id, "logout", "user", user.id, request=request)
+    return {"ok": True}
+
+
 # ---------------------------------------------------------------------------
 # Handing a signed-in session to a web view, without a second sign-in.
 #
@@ -499,7 +517,10 @@ def handoff(request: Request, user: User = Depends(get_current_user)):
     """A one-time code that becomes this session in another browser."""
     rate_limit(request, "handoff", limit=30, window=300)
     code = secrets.token_urlsafe(32)
-    entry = [user.id, int(user.token_version or 0)]
+    # The device's sid travels with the code, so the web view's session IS that
+    # device's session: it is not listed as a second device, and removing the
+    # phone signs its web view out with it (signins.py).
+    entry = [user.id, int(user.token_version or 0), getattr(user, "_session_id", None)]
     shared_state.update(_handoff_key(code), lambda _c: (entry, None), ttl=HANDOFF_SECONDS)
     return {"code": code, "expires_in": HANDOFF_SECONDS}
 
@@ -516,14 +537,18 @@ def redeem_handoff(body: dict = Body(...), request: Request = None,
                             "That link has expired. Open it again from the app.")
     if not entry:
         raise expired
-    uid, ver = entry
+    uid, ver = entry[0], entry[1]
+    parent = entry[2] if len(entry) > 2 else None
     user = db.query(User).filter(User.id == uid).first()
     # A password change bumps token_version; a code minted before it must die
     # with the session it came from, like everything else keyed to it.
     if not user or user.status != "active" or int(user.token_version or 0) != ver:
         raise expired
+    # And so must a code whose device was removed in the ninety seconds since.
+    if parent and signins.live_row(db, user, parent) is None:
+        raise expired
     audit(db, user.id, "login_handoff", "user", user.id, request=request)
-    return {"token": create_token(user), "user": public_user(user),
+    return {"token": create_token(user, sid=parent), "user": public_user(user),
             "modules": modules_for(user, db)}
 
 
@@ -622,7 +647,8 @@ def pair_redeem(body: dict = Body(...), request: Request = None,
         lambda _c: ({"uid": user.id, "device": device, "at": ist.fmt(ist.now())}, None),
         ttl=PAIR_DONE_SECONDS)
     audit(db, user.id, "login_pair", "user", user.id, {"label": device}, request=request)
-    return {"token": create_token(user), "user": public_user(user),
+    sid = signins.start(db, user, request, "qr", device=device)
+    return {"token": create_token(user, sid=sid), "user": public_user(user),
             "modules": modules_for(user, db)}
 
 

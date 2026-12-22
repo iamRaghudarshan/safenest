@@ -24,7 +24,8 @@ from .models import (Album, AlbumPhoto, AuditLog, AutoImport, CardCycleEdit, Car
                      Notification, NotificationPref, Person, PhotoFace, PhotoLabel,
                      PhotoPerson, PhotoVector, PushSubscription, Reminder, SearchOpen,
                      Suggestion,
-                     SyncOp, Todo, TrackPlace, TrackPoint, UserModule, VaultItem)
+                     SyncOp, Todo, TrackPlace, TrackPoint, UserModule, UserSession,
+                     VaultItem)
 from . import storage
 
 # Every table keyed directly by user_id. Deleting an account has to leave nothing
@@ -47,6 +48,7 @@ OWNED_MODELS = [
     ("photo labels", PhotoLabel), ("photo search vectors", PhotoVector),
     ("suggestions", Suggestion), ("auto-imports", AutoImport),
     ("device tokens", DeviceToken), ("sync records", SyncOp),
+    ("signed-in devices", UserSession),
     ("memories", Memory), ("memory facts", MemoryFact),
     ("location points", TrackPoint), ("places", TrackPlace),
     ("search history", SearchOpen),
@@ -225,6 +227,8 @@ def ensure_security_columns(engine) -> list[str]:
     wanted = [("users", "totp_last_step", "INT NULL"),
               # Email codes as a second factor (email_mfa.py).
               ("users", "mfa_email_enabled", "INT NULL DEFAULT 0"),
+              # "Email me when a new device signs in" (signins.py). NULL = on.
+              ("users", "new_device_alerts", "INT NULL"),
               # Who gets the website alerts, and CC/BCC on queued mail (mailer.py).
               ("mail_settings", "alert_to", "VARCHAR(500) NULL"),
               ("mail_settings", "alert_cc", "VARCHAR(500) NULL"),

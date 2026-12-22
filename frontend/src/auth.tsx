@@ -126,6 +126,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   function logout() {
+    // End this browser's session on the computer too, so it leaves Profile ›
+    // Connect devices at once (backend signins.py). Fire and forget: signing out
+    // has to work with the computer off, so the token is dropped regardless.
+    const t = tokenStore.get()
+    if (t) fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${t}` } }).catch(() => { })
     tokenStore.clear()
     setUser(null)
     setModules([])

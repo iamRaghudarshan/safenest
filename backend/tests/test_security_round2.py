@@ -157,6 +157,10 @@ def _seed_every_owned_table(db, uid: int) -> None:
                 continue
             if not col.nullable and col.default is None and col.server_default is None:
                 kw[col.name] = _dummy(col)
+                # A unique column (user_sessions.sid) needs a value per user, or
+                # seeding the second account collides with the first.
+                if col.unique and isinstance(kw[col.name], str):
+                    kw[col.name] = f"{kw[col.name]}-{uid}"
         db.add(model(**kw))
         db.commit()
 

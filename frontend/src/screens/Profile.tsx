@@ -1,5 +1,6 @@
 import { FreeChoice, FreeLive, type FreeInfo } from './FreeAddress'
 import ConnectPhone, { PhoneIcon } from './ConnectPhone'
+import SignedInDevices from './SignedInDevices'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { TimeField } from '../DatePicker'
 import { backdropPref, setBackdropPref } from '../NatureBackdrop'
@@ -186,6 +187,9 @@ export default function Profile() {
         {open.id === 'notify' && <NotificationSettings onOpenHistory={() => go('notifications')} />}
 
         {open.id === 'devices' && <>
+          {/* What is signed in, first: it is the part a person comes here to
+              check after losing a phone. devKey reloads it once a phone connects. */}
+          <SignedInDevices refreshKey={devKey} />
           <AccessSection key={devKey} onOpenWeb={() => setWebOpen(true)} onConnectPhone={() => setPhoneOpen(true)} />
           {/* Photos are uploaded from the Photos screen and the phone app backs
               itself up; this is the one route for an iPhone WITHOUT the app. */}

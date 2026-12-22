@@ -37,6 +37,10 @@ ACTIONS = {
     "login_suspended": ("Blocked sign-in (suspended)", "danger"),
     "login_pair": ("Signed in on a phone (QR code)", "info"),
     "login_pair_refused": ("Refused a phone's QR code", "warn"),
+    "logout": ("Signed out", "info"),
+    "device_removed": ("Removed a signed-in device", "warn"),
+    "devices_signed_out": ("Signed out all other devices", "warn"),
+    "device_alerts": ("Changed new-device emails", "info"),
     "password_change": ("Changed password", "warn"),
     "password_change_failed": ("Failed password change", "danger"),
     "profile_update": ("Updated profile", "info"),
@@ -56,7 +60,8 @@ SECURITY_ACTIONS = {
     "login", "login_failed", "login_locked", "login_suspended", "password_change",
     "password_change_failed", "permission_change", "reveal", "user_create",
     "user_update", "user_delete", "export_bundle", "purge_cdn", "profile_update",
-    "avatar_update", "login_pair", "login_pair_refused",
+    "avatar_update", "login_pair", "login_pair_refused", "logout", "device_removed",
+    "devices_signed_out", "device_alerts",
 }
 
 # Which entities belong to which part of the app. A module is what a person thinks
@@ -109,7 +114,8 @@ def _pretty_field(name: str) -> str:
 # again would read as "Signed in user Rahul" — the actor is already shown.
 SELF_ACTIONS = {"login", "login_failed", "login_locked", "login_suspended",
                 "password_change", "password_change_failed", "profile_update",
-                "avatar_update", "push_subscribe", "login_pair", "login_pair_refused"}
+                "avatar_update", "push_subscribe", "login_pair", "login_pair_refused",
+                "logout", "device_removed", "devices_signed_out", "device_alerts"}
 
 # Actions whose verb is already a complete sentence ("Created a user", "Signed in").
 # Appending the entity noun to these produces "Created a user user".

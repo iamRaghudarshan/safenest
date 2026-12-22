@@ -127,6 +127,12 @@ class User(Base):
     # same reason as totp_last_step — read through email_mfa.enabled(), which
     # treats a not-yet-migrated database as "off" instead of failing.
     mfa_email_enabled = deferred(Column(Integer, nullable=True, default=0))
+    # "Email me when a new device signs in" (signins.py). NULL means on: the
+    # account never chose, and a new phone on somebody's records is worth an
+    # email by default. Deferred like the two above, and read through
+    # signins.alerts_on(), so a database that has not been migrated yet reads
+    # as "on" instead of failing every User query.
+    new_device_alerts = deferred(Column(Integer, nullable=True))
     vault_recovery_hash = Column(String(255))
     # Bumped whenever every existing session must die (password change, admin reset).
     # Tokens carry the value they were minted with and are rejected once it moves on.
@@ -1328,6 +1334,45 @@ class DeviceToken(Base):
     # Revoking keeps the row: "this phone stopped working on Tuesday" is worth
     # being able to answer, and a deleted row answers nothing.
     revoked_at = Column(FlexDateTime)
+
+
+class UserSession(Base):
+    """One signed-in device: a phone, a browser, the desktop app.
+
+    A session token is a JWT, and a JWT cannot be withdrawn on its own. The only
+    lever there was, users.token_version, retires EVERY token of the account at
+    once, so "this phone was stolen" meant signing out everything. Every token
+    now carries a `sid` naming one row here, and security.get_current_user
+    reads the row on each request: Remove sets revoked_at and that one device is
+    out on its next request, while the rest carry on.
+
+    The row is also the only record of where an account is signed in at all, which
+    is what Profile > Connect devices lists. It lives as long as the device keeps
+    renewing its token; refresh and every other re-issue keep the same sid.
+    Ended rows are kept a while (signins.purge) so "that phone was removed on
+    Tuesday" can still be answered.
+    """
+    __tablename__ = "user_sessions"
+    id = Column(Integer, primary_key=True)
+    sid = Column(String(40), nullable=False, unique=True)
+    user_id = Column(Integer, nullable=False, index=True)
+    # password | 2fa | qr | earlier (a token issued before this table existed)
+    via = Column(String(16))
+    # The newest User-Agent seen. A phone app sends "SafeNest/<ver> (<OS>; <model>)".
+    user_agent = Column(String(255))
+    # What a phone called itself when it scanned the QR code, for apps that send
+    # no User-Agent of their own.
+    device = Column(String(60))
+    ip = Column(String(64))                 # the last address it was seen from
+    # users.token_version of the newest token this device holds. A password change
+    # moves the account's version on, and a row left behind has ended even though
+    # nobody removed it.
+    token_ver = Column(Integer)
+    created_at = Column(FlexDateTime)
+    last_seen_at = Column(FlexDateTime)
+    revoked_at = Column(FlexDateTime)
+    # removed (from the list) | others ("sign out all other devices") | signed_out
+    revoked_why = Column(String(16))
 
 
 class BroadcastReceipt(Base):

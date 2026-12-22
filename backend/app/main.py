@@ -20,6 +20,7 @@ from .models import (Album, AlbumPhoto, AppHost, Branding, Broadcast, AutoImport
                      UserModule, User)
 from .routers import (activity, admin, alerts, auth, branding, autoimports, connect, dashboard, devices, documents, habits, hosting, household, masters, briefing, cards, releases,
                       expenses, gallery, licences, loans, mail, memories, notes, notifications, people, reminders,
+                      signins,
                       track,
                       resources, search, sheets, docs, mobile, storage, storefront, support, sync, system, todos, vault)
 from . import autoimport, autostart, backup, errorlog, hosts, indexer, ist, keepawake, licensing, mailer, scheduler, tunnelrun
@@ -321,6 +322,10 @@ def _migrate() -> None:
         # Session-invalidation counter: bumped on password change so old JWTs die.
         ("users", "token_version",
          "ALTER TABLE users ADD COLUMN token_version INT NOT NULL DEFAULT 0"),
+        # "Email me when a new device signs in" (signins.py, December 2026).
+        # NULL on every existing account, which reads as on.
+        ("users", "new_device_alerts",
+         "ALTER TABLE users ADD COLUMN new_device_alerts INT NULL"),
         # Document recycle bin + multi-page scans.
         ("documents", "is_trashed",
          "ALTER TABLE documents ADD COLUMN is_trashed TINYINT NOT NULL DEFAULT 0"),
@@ -1446,7 +1451,7 @@ app.add_middleware(
 from .https_guard import HttpsRedirectMiddleware  # noqa: E402
 app.add_middleware(HttpsRedirectMiddleware)
 
-for r in (alerts, auth, dashboard, briefing, loans, cards, resources, expenses, reminders, todos, habits, notes, memories, track, vault, gallery, people, documents, sheets, docs, masters, notifications, system, activity, admin, licences, search, branding, hosting, household, releases, devices, autoimports, sync):
+for r in (alerts, auth, dashboard, briefing, loans, cards, resources, expenses, reminders, todos, habits, notes, memories, track, vault, gallery, people, documents, sheets, docs, masters, notifications, system, activity, admin, licences, search, branding, hosting, household, releases, devices, signins, autoimports, sync):
     app.include_router(r.router)
 app.include_router(licences.public)   # /api/licence/... — customer-facing, separate prefix
 app.include_router(alerts.public)     # /api/public/card-paid — the bill email's signed link
