@@ -91,7 +91,7 @@ NATIVE_DEPS = [
     "dotenv", "multipart", "python_multipart",
     "sqlalchemy", "pymysql", "jwt", "passlib", "bcrypt", "cryptography",
     "PIL", "PIL.Image", "pillow_heif", "numpy", "cv2",
-    "requests", "pywebpush", "py_vapid", "transformers", "rapidocr",
+    "requests", "pywebpush", "py_vapid", "tokenizers", "rapidocr",
     "anyio", "h11", "click", "certifi", "charset_normalizer", "idna", "urllib3",
     # The spreadsheet editor's file round trip (app/sheetfile.py). et_xmlfile is
     # openpyxl's writer and is imported lazily, which is exactly what a packager
@@ -101,7 +101,7 @@ NATIVE_DEPS = [
 
 # Packages whose submodules we import by path rather than through their __init__.
 # Every one of these must be collected whole in a native build -- see the note in
-# the spec. Deliberately excludes numpy/cv2/PIL/transformers, which carry their
+# the spec. Deliberately excludes numpy/cv2/PIL, which carry their
 # own PyInstaller hooks.
 _FRAMEWORKS = [
     "fastapi", "starlette", "uvicorn", "pydantic", "pydantic_settings",
@@ -118,7 +118,10 @@ _DATA_PKGS = ["rapidocr", "certifi", "onnxruntime"]
 # Weight with no purpose in a packaged desktop app.
 # tkinter stays IN: the packaged app shows its first-run window with it.
 EXCLUDE = ["matplotlib", "pytest", "IPython", "notebook",
-           "torch", "tensorflow", "jax", "scipy"]
+           "torch", "tensorflow", "jax", "scipy",
+           # Not used since search moved to `tokenizers`; kept out even if a
+           # build venv still has it installed (CVE-2026-145808, ~98 MB).
+           "transformers"]
 
 
 def check_prerequisites(with_models: bool) -> None:
@@ -377,9 +380,8 @@ block_cipher = None
 # working. With `app` excluded there is nothing left to discover these by
 # following, so every submodule of the frameworks is collected explicitly.
 #
-# Only the frameworks. numpy, cv2, PIL and transformers ship PyInstaller hooks of
-# their own that already do this correctly, and collecting transformers' submodule
-# tree by hand takes minutes and pulls in optional ML backends we exclude.
+# Only the frameworks. numpy, cv2 and PIL ship PyInstaller hooks of their own
+# that already do this correctly.
 _FRAMEWORKS = {_FRAMEWORKS!r}
 _hidden = {((HIDDEN + NATIVE_DEPS) if native else HIDDEN + app_modules())!r}
 for _pkg in _FRAMEWORKS:

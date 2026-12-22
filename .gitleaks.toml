@@ -10,3 +10,13 @@ description = """The backend test suite builds throwaway keys and tokens on
 purpose (rotation, licence signing, forged-token tests). They are generated or
 obviously fake, and conftest.py refuses to run against the real database."""
 paths = ['''^backend/tests/''']
+
+[[allowlists]]
+description = """Placeholder demo values for the throwaway screenshot instance,
+committed once in 4f460b9 (18 Sep 2026) and removed in 0ae2399 (S-02), which
+made the scripts generate random keys at first use instead. Checked 22 Dec
+2026: none of these values is, or ever was, used by the live server. AND means
+it covers only that one commit in those two files: a NEW key there still fails."""
+condition = "AND"
+commits = ["4f460b9e0868e90f54bacdc84dd0bfcfa525cc54"]
+paths = ['''^backend/tools/screenshots/(demo_env|mkdemo)\.bat$''']

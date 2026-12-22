@@ -19,6 +19,8 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+from .sysexe import sysexe
+
 RELEASES = "https://github.com/cloudflare/cloudflared/releases/latest/download/"
 
 
@@ -62,16 +64,16 @@ def signed_by_cloudflare(path: Path) -> bool:
             ps = ("$s = Get-AuthenticodeSignature -LiteralPath $env:SN_FILE; "
                   "Write-Output $s.Status; Write-Output $s.SignerCertificate.Subject")
             out = subprocess.run(
-                ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                [sysexe("powershell"), "-NoProfile", "-NonInteractive", "-Command", ps],
                 capture_output=True, text=True, timeout=60,
                 env={**os.environ, "SN_FILE": str(path)},
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
             lines = [x.strip() for x in out.splitlines() if x.strip()]
             return len(lines) >= 2 and lines[0] == "Valid" and "cloudflare" in lines[1].lower()
         if platform.system() == "Darwin":
-            ok = subprocess.run(["codesign", "--verify", "--strict", str(path)],
+            ok = subprocess.run([sysexe("codesign"), "--verify", "--strict", str(path)],
                                 capture_output=True, timeout=60).returncode == 0
-            info = subprocess.run(["codesign", "-dv", "--verbose=2", str(path)],
+            info = subprocess.run([sysexe("codesign"), "-dv", "--verbose=2", str(path)],
                                   capture_output=True, text=True, timeout=60).stderr
             return ok and "Authority=Developer ID Application: Cloudflare" in info
     except Exception:
