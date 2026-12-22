@@ -91,12 +91,23 @@ NATIVE_DEPS = [
     "dotenv", "multipart", "python_multipart",
     "sqlalchemy", "pymysql", "jwt", "passlib", "bcrypt", "cryptography",
     "PIL", "PIL.Image", "pillow_heif", "numpy", "cv2",
+    # Every PIL submodule app/ imports, by name. They used to arrive only because
+    # transformers imported them; with it gone (22 Dec 2026) the 3.46 build
+    # crashed at launch on `ImageEnhance`. Never rely on another package for these.
+    "PIL.ImageOps", "PIL.ImageEnhance", "PIL.ImageFilter", "PIL.ImageDraw",
+    "PIL.ImageFont", "PIL.ImageFile",
     "requests", "pywebpush", "py_vapid", "tokenizers", "rapidocr",
     "anyio", "h11", "click", "certifi", "charset_normalizer", "idna", "urllib3",
     # The spreadsheet editor's file round trip (app/sheetfile.py). et_xmlfile is
     # openpyxl's writer and is imported lazily, which is exactly what a packager
     # misses.
     "openpyxl", "et_xmlfile",
+    # Imported lazily (docfile.py for Word documents, ocr.py for a PDF's text),
+    # so a native build never saw them: 3.45 and earlier shipped WITHOUT both,
+    # found by checking every import of app/ against the 3.46 build. lxml is
+    # python-docx's XML engine. imageio_ffmpeg stays out on purpose (GPL binary,
+    # see app/videofx.py); without it those video effects are simply not offered.
+    "docx", "lxml", "pypdf",
 ]
 
 # Packages whose submodules we import by path rather than through their __init__.
@@ -109,11 +120,13 @@ _FRAMEWORKS = [
     "pywebpush", "py_vapid", "rapidocr", "multipart", "dotenv", "requests",
     "h11", "click", "certifi", "charset_normalizer", "idna", "urllib3",
     "bcrypt", "pillow_heif", "onnxruntime", "email", "encodings",
+    "docx", "pypdf",
 ]
 
 # Packages that load data files from beside their own code. Anything added here
 # is collected whole -- see the note in the spec about rapidocr's missing yaml.
-_DATA_PKGS = ["rapidocr", "certifi", "onnxruntime"]
+_DATA_PKGS = ["rapidocr", "certifi", "onnxruntime",
+              "docx"]          # its blank-document templates live beside the code
 
 # Weight with no purpose in a packaged desktop app.
 # tkinter stays IN: the packaged app shows its first-run window with it.
