@@ -1242,7 +1242,8 @@ def _licensed_readme(dest: Path, app_name: str, launcher: str, token: str,
 
 def build_licensed(platform: str, licence_token: str, out_root: Path | None = None,
                    progress=lambda step, pct: None, folder_suffix: str = "",
-                   hosting: dict | None = None) -> dict:
+                   hosting: dict | None = None, source: Path | None = None,
+                   tarball: Path | None = None) -> dict:
     """A customer's copy: the compiled app plus their licence, and no source.
 
     This is the delivery path for someone who bought a licence. It copies the
@@ -1256,6 +1257,10 @@ def build_licensed(platform: str, licence_token: str, out_root: Path | None = No
     """
     if platform not in TEMPLATES:
         raise ValueError(f"platform must be one of {sorted(TEMPLATES)}")
+    # `source` (a compiled Windows folder) and `tarball` (a Mac archive) let the
+    # caller hand in a RELEASED build instead of whatever dist-app holds now, which
+    # may be a newer, untested one (personal downloads, routers/storefront.py).
+    tar = Path(tarball) if tarball else mac_tarball()
     # Judged on whether THIS platform's binaries are present, not on what this
     # machine can compile. Both can sit here at once, so one laptop issues both.
     #
@@ -1266,7 +1271,7 @@ def build_licensed(platform: str, licence_token: str, out_root: Path | None = No
     # the Python.framework symlinks become copies and macOS refuses to load the
     # library at all. There is no way to represent them on this filesystem, so
     # there is no half-measure to fall back to.
-    if platform == MAC and host_platform() != MAC and not mac_tarball().is_file():
+    if platform == MAC and host_platform() != MAC and not tar.is_file():
         raise FileNotFoundError(
             f"The Mac build here cannot be packaged on {host_platform().title()}.\n\n"
             f"macOS builds contain symlinks inside Python.framework, and the code "
@@ -1277,8 +1282,7 @@ def build_licensed(platform: str, licence_token: str, out_root: Path | None = No
             f"that keeps them — and put it at:\n"
             f"    {mac_tarball()}")
 
-    if not compiled_available(platform) and not (
-            platform == MAC and mac_tarball().is_file()):
+    if not (source and Path(source).is_dir()) and not compiled_available(platform)             and not (platform == MAC and tar.is_file()):
         where = compiled_dir(platform)
         if platform == host_platform():
             raise FileNotFoundError(
@@ -1299,7 +1303,7 @@ def build_licensed(platform: str, licence_token: str, out_root: Path | None = No
             f"After that this computer issues {platform.title()} copies like any "
             f"other — the source, the licences and the signing key all stay here.")
 
-    source = compiled_dir(platform)
+    source = Path(source) if source else compiled_dir(platform)
 
     out_root = Path(out_root) if out_root else default_output_root()
     app_name = current_app_name()
@@ -1386,7 +1390,7 @@ def build_licensed(platform: str, licence_token: str, out_root: Path | None = No
         tpath = dest.parent / (dest.name + ".tar.gz")
         if tpath.exists():
             tpath.unlink()
-        links = _mac_from_tar(mac_tarball(), dest.name, data_dir,
+        links = _mac_from_tar(tar, dest.name, data_dir,
                               dest / "README.txt", wanted, tpath, progress)
         shutil.rmtree(dest, ignore_errors=True)   # the folder would be misleading
         result["zip"] = str(tpath)

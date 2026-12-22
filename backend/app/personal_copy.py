@@ -1,0 +1,207 @@
+"""A customer's own download: the released app with their licence already inside.
+
+WHY THIS EXISTS
+The approval email used to carry a long licence key to copy into the app, and that
+paste is where new customers slipped up. Now the email carries a personal link
+instead. It serves the CURRENT RELEASE with that customer's `licence.key` added,
+so the copy opens already activated and there is nothing to type.
+
+WHAT IT IS BUILT FROM
+The released files (the Release row's archive), never dist-app. dist-app may hold a
+newer build that is still being tested; handing that to a customer because they
+happened to be approved that afternoon is exactly the mistake this avoids.
+
+HOW IT IS SERVED
+Building a copy takes a minute or two, longer than Cloudflare holds a request open,
+so copies are made on a background thread: started at approval time, and again on
+demand if the release has moved on since. Until it is ready the link answers with a
+page that refreshes itself.
+
+THE LINK
+`<kid>.<expiry>.<signature>`, an HMAC under a key derived from jwt_secret with its
+own label, so it can never be mistaken for a sign-in token or the reverse. It
+grants nothing the emailed licence key did not already grant, and it is refused
+once the licence is revoked or suspended.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import shutil
+import tempfile
+import threading
+import time
+import zipfile
+from pathlib import Path
+
+from . import bundler
+from .config import settings
+
+LINK_DAYS = 30
+#: Built copies older than this are deleted; a link after that rebuilds on demand.
+KEEP_DAYS = 14
+
+_jobs: dict[tuple, str] = {}        # (kid, platform, version) -> "building" | error text
+_lock = threading.Lock()
+_queue: list[tuple] = []
+_worker: threading.Thread | None = None
+
+
+# ---------------------------------------------------------------- the link
+def _key() -> bytes:
+    return hashlib.sha256(b"safenest/personal-download/v1|" +
+                          settings.jwt_secret.encode()).digest()
+
+
+def _sig(msg: str) -> str:
+    mac = hmac.new(_key(), msg.encode(), hashlib.sha256).digest()[:18]
+    return base64.urlsafe_b64encode(mac).decode().rstrip("=")
+
+
+def make_link_token(kid: str, days: int = LINK_DAYS, now: float | None = None) -> str:
+    exp = int((now or time.time()) + days * 86400)
+    body = f"{kid}.{exp}"
+    return f"{body}.{_sig(body)}"
+
+
+def read_link_token(token: str, now: float | None = None) -> str | None:
+    """The licence key id the link is for, or None if it is forged or expired."""
+    parts = (token or "").strip().split(".")
+    if len(parts) != 3 or not parts[0] or not parts[1].isdigit():
+        return None
+    kid, exp, sig = parts
+    if not hmac.compare_digest(sig, _sig(f"{kid}.{exp}")):
+        return None
+    if int(exp) < (now or time.time()):
+        return None
+    return kid
+
+
+# ---------------------------------------------------------------- the files
+def _root() -> Path:
+    d = bundler.PROJECT_ROOT / "releases" / "personal"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _safe(kid: str) -> str:
+    return "".join(c for c in kid if c.isalnum() or c in "-_")[:40] or "x"
+
+
+def copy_path(kid: str, platform: str, version: str) -> Path:
+    ext = ".tar.gz" if platform == bundler.MAC else ".zip"
+    return _root() / _safe(kid) / f"{platform}-{version}{ext}"
+
+
+def download_name(platform: str) -> str:
+    brand = bundler._display_name(bundler.current_app_name())
+    return (f"{brand}-for-Mac.tar.gz" if platform == bundler.MAC
+            else f"{brand}-for-Windows.zip")
+
+
+def status(kid: str, platform: str, version: str) -> str:
+    """"ready", "building", or an error sentence."""
+    if copy_path(kid, platform, version).is_file():
+        return "ready"
+    return _jobs.get((kid, platform, version)) or "missing"
+
+
+# ---------------------------------------------------------------- building
+def _build(kid: str, platform: str, version: str, release_path: Path,
+           licence_token: str) -> Path:
+    target = copy_path(kid, platform, version)
+    tmp = Path(tempfile.mkdtemp(prefix="personal-copy-"))
+    try:
+        if platform == bundler.MAC:
+            res = bundler.build_licensed(platform, licence_token, out_root=tmp / "out",
+                                         tarball=release_path)
+        else:
+            # The released Windows archive is the compiled folder zipped with
+            # `App/` at the top (releases.publish), so it unpacks straight into
+            # a source build_licensed can copy from.
+            with zipfile.ZipFile(release_path) as z:
+                for name in z.namelist():
+                    if name.startswith("/") or ".." in Path(name).parts:
+                        raise ValueError(f"unsafe entry in release archive: {name}")
+                z.extractall(tmp / "src")
+            src = next((p for p in (tmp / "src").iterdir() if p.is_dir()), None)
+            if src is None:
+                raise FileNotFoundError("the release archive holds no app folder")
+            res = bundler.build_licensed(platform, licence_token, out_root=tmp / "out",
+                                         source=src)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        part = target.with_name(target.name + ".part")
+        shutil.move(res["zip"], part)
+        part.replace(target)            # appears whole or not at all
+        return target
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _cleanup(keep: set[Path]) -> None:
+    """Old versions and old copies go; the one just built stays."""
+    cutoff = time.time() - KEEP_DAYS * 86400
+    for f in _root().glob("*/*"):
+        if f in keep:
+            continue
+        try:
+            if f.name.endswith(".part") or f.stat().st_mtime < cutoff:
+                f.unlink()
+        except OSError:
+            pass
+
+
+def _run() -> None:
+    global _worker
+    from .database import SessionLocal
+    from .models import License, Release
+    while True:
+        with _lock:
+            if not _queue:
+                _worker = None
+                return
+            kid, platform, version = _queue.pop(0)
+        key = (kid, platform, version)
+        db = SessionLocal()
+        try:
+            lic = db.query(License).filter(License.key_id == kid).first()
+            rel = (db.query(Release)
+                   .filter(Release.platform == platform, Release.version == version)
+                   .order_by(Release.id.desc()).first())
+            if not lic or not lic.token:
+                raise ValueError("No licence with that key")
+            if not rel or not rel.path or not Path(rel.path).is_file():
+                raise FileNotFoundError("That release's file is missing")
+            token, rpath = lic.token, Path(rel.path)
+        except Exception as exc:
+            _jobs[key] = str(exc)[:200]
+            db.close()
+            continue
+        db.close()
+        try:
+            built = _build(kid, platform, version, rpath, token)
+            _jobs.pop(key, None)
+            print(f"[personal-copy] ready: {built.name} for {kid}")
+            _cleanup({built})
+        except Exception as exc:
+            _jobs[key] = f"Could not prepare the download: {exc}"[:200]
+            print(f"[personal-copy] {kid} {platform} failed: {exc}")
+
+
+def ensure(kid: str, platform: str, version: str) -> str:
+    """Start building this copy if it is neither built nor being built."""
+    global _worker
+    st = status(kid, platform, version)
+    if st == "ready":
+        return st
+    key = (kid, platform, version)
+    with _lock:
+        if _jobs.get(key) == "building":
+            return "building"
+        _jobs[key] = "building"
+        _queue.append(key)
+        if _worker is None or not _worker.is_alive():
+            _worker = threading.Thread(target=_run, daemon=True, name="personal-copy")
+            _worker.start()
+    return "building"

@@ -18,7 +18,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from sqlalchemy.orm import Session
 
-from .. import bundler, ist, licensing, mailer, weburl
+from .. import bundler, ist, licensing, mailer, personal_copy, weburl
 from ..config import settings
 from ..database import get_db, release
 from ..helpers import audit
@@ -104,6 +104,84 @@ def public_download(request: Request, platform: str = "", db: Session = Depends(
     # A Mac release is a tar.gz — a zip cannot carry the Python.framework symlinks.
     kind = ("application/gzip" if filename.endswith(".tar.gz") else "application/zip")
     return FileResponse(str(path), filename=filename, media_type=kind)
+
+
+def _platforms_for(choice: str, db: Session) -> list[str]:
+    """The desktop platforms a customer's personal download is offered for."""
+    from .releases import _current_for
+    live = [p for p in bundler.TEMPLATES
+            if (r := _current_for(p, db)) is not None and r.path and Path(r.path).is_file()]
+    choice = (choice or "").strip().lower()
+    return [choice] if choice in live else live
+
+
+def personal_links(db: Session, kid: str, platforms: list[str]) -> dict:
+    base = weburl.public_url(db).rstrip("/")
+    tok = personal_copy.make_link_token(kid)
+    return {p: f"{base}/api/public/my-copy/{tok}/{p}" for p in platforms}
+
+
+def _page(title: str, body: str, refresh: int = 0) -> HTMLResponse:
+    """A small self-contained page; the storefront CSP allows no inline script."""
+    import html as _h
+    meta = f'<meta http-equiv="refresh" content="{refresh}">' if refresh else ""
+    return HTMLResponse(
+        f'<!doctype html><html><head><meta charset="utf-8">'
+        f'<meta name="viewport" content="width=device-width,initial-scale=1">{meta}'
+        f'<title>{_h.escape(title)}</title><style>'
+        'body{font:16px/1.5 system-ui,Segoe UI,sans-serif;background:#F4F7FD;color:#0F172A;'
+        'display:grid;place-items:center;min-height:100vh;margin:0;padding:16px}'
+        '.c{background:#fff;border-radius:18px;padding:28px 26px;max-width:440px;'
+        'box-shadow:0 10px 30px rgba(22,86,198,.12)}h1{font-size:21px;margin:0 0 8px;color:#1656C6}'
+        'p{margin:6px 0;color:#334155}.s{width:34px;height:34px;border:4px solid #DBE6FB;'
+        'border-top-color:#1656C6;border-radius:50%;animation:r 1s linear infinite;margin-bottom:14px}'
+        '@keyframes r{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.s{animation:none}}'
+        f'</style></head><body><div class="c">{body}</div></body></html>',
+        headers={"Cache-Control": "no-store"})
+
+
+# HEAD too, for the same reason as /download above.
+@public.api_route("/my-copy/{token}/{platform}", methods=["GET", "HEAD"])
+def personal_download(token: str, platform: str, request: Request,
+                      db: Session = Depends(get_db)):
+    """A customer's own copy: the current release with their licence inside.
+
+    See app/personal_copy.py. The link is the only credential; it is refused once
+    the licence is revoked or suspended, and it expires after 30 days.
+    """
+    from ..models import License
+    from .releases import _current_for
+    rate_limit(request, "my-copy", limit=40, window=3600)
+    brand = app_name(db)
+    kid = personal_copy.read_link_token(token[:200])
+    platform = (platform or "").strip().lower()
+    if not kid or platform not in bundler.TEMPLATES:
+        return _page("Link expired", f"<h1>This link has expired</h1><p>Download links "
+                     f"work for 30 days. Reply to your licence email and we will send a "
+                     f"new one.</p>")
+    lic = db.query(License).filter(License.key_id == kid).first()
+    if not lic or lic.revoked_at or lic.suspended_at:
+        return _page("Link not active", "<h1>This download is not available</h1>"
+                     "<p>The licence it belongs to is no longer active.</p>")
+    rel = _current_for(platform, db)
+    if not rel or not (rel.path and Path(rel.path).is_file()):
+        return _page("Not available", f"<h1>Not available yet</h1><p>{brand} for "
+                     f"{platform.title()} is not ready to download. Please try again later.</p>")
+    version = rel.version
+    release(db)
+    st = personal_copy.ensure(kid, platform, version)
+    if st == "ready":
+        path = personal_copy.copy_path(kid, platform, version)
+        kind = "application/gzip" if path.name.endswith(".tar.gz") else "application/zip"
+        return FileResponse(str(path), filename=personal_copy.download_name(platform),
+                            media_type=kind, headers={"Cache-Control": "no-store"})
+    if st != "building":
+        return _page("Please try again", f"<h1>Something went wrong</h1><p>{st}</p>"
+                     f"<p>Please try the link again in a few minutes.</p>")
+    return _page(f"Preparing {brand}", f'<div class="s"></div><h1>Preparing your {brand}</h1>'
+                 f"<p>We are setting up your copy with your licence already inside, so "
+                 f"there is nothing to type in.</p><p>This takes a minute or two. The "
+                 f"download starts by itself; keep this page open.</p>", refresh=15)
 
 
 @public.get("/download/meta")
@@ -208,19 +286,40 @@ def approve_request(req_id: int, request: Request, body: dict = Body(default={})
           {"label": f"{req.name} ({lic.key_id})", "email": req.email,
            "via": "storefront", "days": days, "seats": seats}, request=request)
 
-    # Email the customer their key + download link, if SMTP is configured. Never
-    # let a mail failure undo an already-issued licence.
+    # Their own copy, with the licence inside, is prepared now so it is usually
+    # ready before they open the email (personal_copy.py).
+    plats = _platforms_for(req.platform or "", db)
+    links = personal_links(db, lic.key_id, plats)
+    try:
+        from .releases import _current_for
+        for p in plats:
+            personal_copy.ensure(lic.key_id, p, _current_for(p, db).version)
+    except Exception as exc:        # never undo an issued licence over this
+        print(f"[personal-copy] could not start for {lic.key_id}: {exc}")
+
+    # Email the customer their download link, if SMTP is configured. Never let a
+    # mail failure undo an already-issued licence.
     emailed = False
     if mailer.is_configured(db):
+        brand = app_name(db)
+        names = {bundler.WINDOWS: "Windows", bundler.MAC: "Mac"}
+        dl = "".join(f"  {names.get(p, p.title())}: {u}\n" for p, u in links.items())
         base = weburl.public_url(db).rstrip("/")
-        mailer.enqueue(db, req.email, f"Your {app_name(db)} licence",
-            f"Hi {req.name},\n\nYour licence is ready.\n\n"
-            f"Licence key:\n{token}\n\n"
-            f"1. Download the app: {base}/get\n"
-            f"2. Open it, choose Activate, and paste the key above.\n\n"
+        mailer.enqueue(db, req.email, f"Your {brand} is ready to download",
+            f"Hi {req.name},\n\nYour {brand} licence is approved, and your copy is "
+            f"set up with it already, so there is no key to type in.\n\n"
+            + (f"1. Download your copy (this link is just for you, and works for "
+               f"30 days):\n{dl}\n" if links else
+               f"1. Download the app: {base}/get\n\n")
+            + f"2. Open the download and follow the README inside: one double-click "
+              f"installs it.\n"
+            f"3. Create your account in the window that opens. That's it.\n\n"
+            f"On your phone: install the {brand} app and tap \"Find my computer\" "
+            f"while on the same Wi-Fi.\n\n"
+            f"If you are ever asked for a licence key, use this one:\n{token}\n\n"
             f"Thank you.", kind="licence")
         emailed = True
-    return {**_row(lic), "token": token, "emailed": emailed}
+    return {**_row(lic), "token": token, "emailed": emailed, "download_links": links}
 
 
 @admin_r.post("/{req_id}/reject")
