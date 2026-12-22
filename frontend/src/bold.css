@@ -2505,19 +2505,21 @@ html .appbar:has(.dd-pop), html[data-menu] .topnav:has(.dd-pop) { z-index: 100; 
    no numbers, no rails. --sbt is still set per group but no longer drawn. */
 @media (min-width: 1024px) {
   html:not([data-sidebar='colour']) .sidebar { background: #f7f8fb; }
+  /* Room for 15px labels beside a 32px tile. */
+  html:not([data-sbcollapsed='1']):not([data-menu='top']) .sidebar { width: 256px; flex-basis: 256px; }
 }
-.sidebar .sb-label { display: flex; align-items: center; gap: 8px; margin: 14px 0 4px; padding: 0 8px;
-  font-size: 12px; font-weight: 700; letter-spacing: 0; text-transform: none; color: #374151; }
+.sidebar .sb-label { display: flex; align-items: center; gap: 8px; margin: 18px 0 6px; padding: 0 10px;
+  font-size: 13.5px; font-weight: 700; letter-spacing: 0; text-transform: none; color: #374151; }
 .sidebar .sb-sec:first-child .sb-label { margin-top: 6px; }
 .sidebar .sb-label::before { display: none !important; }
 .sidebar .sb-label::after { content: '' !important; display: block !important; flex: 1; height: 1px; background: #e3e6ee; }
 .sidebar .sb-num { display: none; }
-.sidebar .sb-group { margin-left: 0; padding-left: 0; border-left: 0; gap: 1px; }
+.sidebar .sb-group { margin-left: 0; padding-left: 0; border-left: 0; gap: 2px; }
 .sidebar .sb-group .snav-row { border-bottom: 0; padding: 0; }
-.sidebar .sb-sec .snav { height: 38px; padding: 0 8px; gap: 11px; border-radius: 10px; font-size: 13.5px; font-weight: 500; color: #1f2937; }
-.sidebar .sb-sec .snav-ic { width: 28px; height: 28px; flex: 0 0 28px; border-radius: 8px; display: grid; place-items: center;
+.sidebar .sb-sec .snav { height: 42px; padding: 0 10px 0 8px; gap: 12px; border-radius: 11px; font-size: 15px; font-weight: 500; color: #1f2937; }
+.sidebar .sb-sec .snav-ic { width: 32px; height: 32px; flex: 0 0 32px; border-radius: 9px; display: grid; place-items: center;
   background: color-mix(in srgb, var(--nc) 12%, transparent) !important; color: var(--nc); }
-.sidebar .sb-sec .snav-ic svg { width: 16px; height: 16px; stroke-width: 2; }
+.sidebar .sb-sec .snav-ic svg { width: 18px; height: 18px; stroke-width: 2; }
 .sidebar .sb-sec .snav:hover { background: color-mix(in srgb, #fff 70%, transparent); color: #0f172a; }
 .sidebar .sb-sec .snav.on, .sidebar .sb-sec .snav.on:hover { background: #fff; color: #0f172a; font-weight: 600;
   box-shadow: 0 1px 3px rgba(16, 24, 40, .10); }
