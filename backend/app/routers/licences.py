@@ -970,3 +970,138 @@ def activate(request: Request, body: dict = Body(...),
         "perpetual": bool(state.get("perpetual")),
         "blocked": licensing.is_blocked(state.get("state", "")),
     }
+
+
+# ------------------------------------------------ a free address, chosen by them
+# A licensed copy can ask for `<name>.<licence domain>` itself, from its Web
+# address screen, instead of buying a domain and setting Cloudflare up. Same
+# tunnel machinery as the publisher's own issue screen (cftunnel); the
+# difference is who asks. Their records never pass through this server: the
+# tunnel runs from Cloudflare straight to their computer, and this server only
+# holds the DNS record and the tunnel's name.
+
+def _public_key_hex() -> str:
+    pub = settings.license_public_key_hex
+    if not pub and settings.license_signing_key_hex:
+        from cryptography.hazmat.primitives import serialization
+        pub = licensing._private_key(settings.license_signing_key_hex).public_key() \
+            .public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
+    return pub
+
+
+def _address_owner(body: dict, db: Session) -> License:
+    """The licence asking, proven: the signed licence itself (not just its id),
+    live, and bound to the very machine that is asking. An activated copy is
+    always bound (see /bind), so an unbound licence is refused rather than
+    letting a copied key claim an address before its owner activates."""
+    pub = _public_key_hex()
+    seen = licensing.parse(str(body.get("licence") or "")[:8192], pub) if pub \
+        else {"state": licensing.INVALID}
+    mid = (body.get("machine_id") or "").strip()[:64]
+    lic = None
+    if seen.get("state") == licensing.OK and mid:
+        lic = db.query(License).filter(License.key_id == seen.get("kid")).first()
+    # One answer for every refusal, so this cannot be used to probe licences.
+    if not lic or lic.revoked_at or lic.suspended_at or lic.machine_id != mid:
+        raise HTTPException(403, "This copy cannot have a free address. Check its "
+                                 "licence is active on this computer.")
+    return lic
+
+
+def _hosting_ready():
+    if not settings.licence_hosting_enabled:
+        raise HTTPException(503, "Free addresses are not available right now.")
+
+
+@public.get("/address/check")
+def address_check(request: Request, name: str = "", db: Session = Depends(get_db)):
+    """Is this name free? Public, so the screen can answer as they type."""
+    rate_limit(request, "address-check", limit=60, window=300)
+    _hosting_ready()
+    label = (name or "").strip().lower()
+    problem = cftunnel.free_label_problem(label)
+    host = cftunnel.hostname_for(label) if not problem else ""
+    if not problem:
+        taken = db.query(License).filter(License.hostname == host).first()
+        try:
+            if taken or cftunnel.dns_exists(host):
+                problem = f"{host} is taken. Try another name."
+        except cftunnel.CloudflareError:
+            raise HTTPException(502, "Could not check that name right now. Try again.")
+    return {"ok": not problem, "hostname": host, "reason": problem,
+            "domain": settings.licence_domain}
+
+
+@public.post("/address")
+def address_claim(request: Request, body: dict = Body(...), db: Session = Depends(get_db)):
+    """Give this licence its free address (or move it to a new name).
+
+    Returns the connector token the copy runs its tunnel with. The new address
+    is made BEFORE the old one is removed, so a rename that fails leaves the
+    working address alone.
+    """
+    rate_limit(request, "address-claim", limit=10, window=600)
+    _hosting_ready()
+    lic = _address_owner(body, db)
+    label = (body.get("name") or "").strip().lower()
+    try:
+        port = int(body.get("port") or 8080)
+    except (TypeError, ValueError):
+        port = 8080
+    if not 1 <= port <= 65535:
+        raise HTTPException(422, "Invalid port.")
+    problem = cftunnel.free_label_problem(label)
+    if problem:
+        raise HTTPException(422, problem)
+    host = cftunnel.hostname_for(label)
+
+    try:
+        if lic.hostname == host and lic.tunnel_id:
+            # The same name again: a reinstall, or the app moved port. Repoint
+            # the tunnel and hand the token back; nothing new is created.
+            cftunnel.set_ingress(lic.tunnel_id, host, port)
+            token = lic.tunnel_token or cftunnel.tunnel_token(lic.tunnel_id)
+            made = {"hostname": host, "tunnel_id": lic.tunnel_id, "token": token}
+        else:
+            if db.query(License).filter(License.hostname == host,
+                                        License.id != lic.id).first():
+                raise HTTPException(409, f"{host} is taken. Try another name.")
+            made = cftunnel.provision_free(label, f"safenest-{lic.key_id}-{label}", port)
+            old_host, old_tunnel = lic.hostname, lic.tunnel_id
+            if old_host or old_tunnel:
+                cftunnel.deprovision(old_host or "", old_tunnel or "")
+    except cftunnel.NameTaken as exc:
+        raise HTTPException(409, str(exc))
+    except cftunnel.CloudflareError as exc:
+        raise HTTPException(502, f"Could not set the address up: {exc}")
+
+    lic.hostname = made["hostname"]
+    lic.tunnel_id = made["tunnel_id"]
+    lic.tunnel_token = made["token"]
+    lic.updated_at = ist.now()
+    db.commit()
+    audit(db, None, "licence_address", "licence", lic.id,
+          {"label": f"{lic.name} ({lic.key_id})", "hostname": lic.hostname,
+           "port": port})
+    return {"ok": True, "hostname": lic.hostname, "url": f"https://{lic.hostname}",
+            "tunnel_id": lic.tunnel_id, "tunnel_token": lic.tunnel_token}
+
+
+@public.post("/address/release")
+def address_release(request: Request, body: dict = Body(...), db: Session = Depends(get_db)):
+    """Give the free address up (they moved to their own domain, or turned it off)."""
+    rate_limit(request, "address-claim", limit=10, window=600)
+    _hosting_ready()
+    lic = _address_owner(body, db)
+    if lic.hostname or lic.tunnel_id:
+        try:
+            cftunnel.deprovision(lic.hostname or "", lic.tunnel_id or "")
+        except cftunnel.CloudflareError as exc:
+            raise HTTPException(502, f"Could not remove the address: {exc}")
+    was = lic.hostname
+    lic.hostname = lic.tunnel_id = lic.tunnel_token = None
+    lic.updated_at = ist.now()
+    db.commit()
+    audit(db, None, "licence_address_release", "licence", lic.id,
+          {"label": f"{lic.name} ({lic.key_id})", "hostname": was})
+    return {"ok": True}

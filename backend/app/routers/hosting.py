@@ -332,6 +332,14 @@ def auto_setup(request: Request, body: dict = Body(...),
 
     row = weburl._row(db)
     previous = weburl.public_url(db)
+    # Moving from the free address to their own domain gives the free one back,
+    # so the name can be reused. Only after the new domain is set up, and never
+    # fatal: their own domain already works either way.
+    if _is_free(row.tunnel_hostname or ""):
+        try:
+            release_free(db)
+        except Exception:
+            pass
     row.public_url = url
     row.tunnel_hostname = host
     row.tunnel_id = result["tunnel_id"]
@@ -571,3 +579,172 @@ def disable_always_on(request: Request, admin: User = Depends(_manager),
     audit(db, admin.id, "autostart_off", "hosting", 1, {"label": "disabled"},
           request=request)
     return {"startup": st, "tunnel": tunnelrun.status()}
+
+
+# ------------------------------------------------- a free address from the supplier
+# The no-domain choice: `<name>.<supplier's domain>` (e.g. meera.safenesthub.in),
+# asked for from this screen. The supplier's server makes the tunnel and the DNS
+# record; this copy only runs the connector. Records never pass through the
+# supplier: the tunnel runs from Cloudflare straight to this computer.
+
+def _licence_ctx() -> dict:
+    """What this copy sends to prove it may have an address: its signed licence
+    and this machine's id, and where to send them (the licence's issuer)."""
+    from .. import licensing
+    if not settings.licensed_mode:
+        raise HTTPException(409, "Free addresses are for licensed copies. On this "
+                                 "server, use your own domain.")
+    token = licensing.read_token(settings.license_path)
+    seen = licensing.parse(token, settings.license_public_key_hex)
+    if seen.get("state") != licensing.OK or not seen.get("issuer"):
+        raise HTTPException(409, "Activate this copy's licence first.")
+    return {"licence": token, "machine_id": licensing.machine_id(),
+            "issuer": str(seen["issuer"]).rstrip("/")}
+
+
+def _ask_supplier(method: str, path: str, **kw) -> dict:
+    import requests
+    ctx = kw.pop("ctx")
+    try:
+        r = requests.request(method, f"{ctx['issuer']}{path}", timeout=60, **kw)
+    except requests.RequestException:
+        raise HTTPException(502, "Could not reach the address service. Check the "
+                                 "internet connection and try again.")
+    try:
+        body = r.json()
+    except ValueError:
+        body = {}
+    if r.status_code != 200:
+        raise HTTPException(r.status_code if r.status_code in (403, 409, 422, 503) else 502,
+                            body.get("detail") or "The address service refused that.")
+    return body
+
+
+def free_domain() -> str:
+    """The domain free addresses hang off, read from this copy's licence issuer
+    (app.safenesthub.in -> safenesthub.in). "" on an unlicensed server."""
+    if not settings.licensed_mode:
+        return ""
+    try:
+        from .. import cfsetup
+        return cfsetup.apex_of(weburl.hostname_of(_licence_ctx()["issuer"]))
+    except Exception:
+        return ""
+
+
+def _is_free(host: str) -> bool:
+    d = free_domain()
+    return bool(d and host and host.endswith("." + d))
+
+
+@router.get("/free")
+def free_info(user: User = Depends(_manager), db: Session = Depends(get_db)):
+    """Is a free address on offer here, and is this copy using one?"""
+    row = weburl._row(db)
+    host = row.tunnel_hostname or ""
+    return {"available": bool(free_domain()), "domain": free_domain(),
+            "active": _is_free(host), "hostname": host if _is_free(host) else "",
+            "connector": tunnelrun.status()}
+
+
+@router.get("/free/check")
+def free_check(name: str = "", user: User = Depends(_manager)):
+    ctx = _licence_ctx()
+    return _ask_supplier("GET", "/api/licence/address/check",
+                         params={"name": (name or "")[:40]}, ctx=ctx)
+
+
+@router.post("/free")
+def free_claim(request: Request, body: dict = Body(...),
+               user: User = Depends(_manager), db: Session = Depends(get_db)):
+    """Take (or rename) the free address and start answering on it."""
+    from .. import cfbinary
+    ctx = _licence_ctx()
+    # The connector first: if it cannot be had, nothing is claimed for nothing.
+    try:
+        cfbinary.ensure()
+    except cfbinary.ConnectorError as exc:
+        raise HTTPException(422, str(exc))
+    got = _ask_supplier("POST", "/api/licence/address", ctx=ctx, json={
+        "licence": ctx["licence"], "machine_id": ctx["machine_id"],
+        "name": (body.get("name") or "").strip().lower()[:40],
+        "port": _request_port(request)})
+    row = weburl._row(db)
+    previous = weburl.public_url(db)
+    row.public_url = got["url"]
+    row.tunnel_hostname = got["hostname"]
+    row.tunnel_id = got["tunnel_id"]
+    row.tunnel_token = got["tunnel_token"]
+    row.updated_at = ist.now()
+    row.updated_by = user.id
+    db.commit()
+    try:
+        tunnelrun.restart()
+    except Exception:
+        pass
+    audit(db, user.id, "hosting_free", "hosting", 1,
+          {"label": got["hostname"], "was": previous}, request=request)
+    return {**_state(db), "free": True, "connector": tunnelrun.status(),
+            "dns_ready": _wait_public_dns(got["hostname"])}
+
+
+def _wait_public_dns(host: str, budget: float = 30) -> bool:
+    """Hold the answer until public DNS knows the new name.
+
+    Found by the end-to-end check: a request sent a second after the record
+    was made got "no such name", and the router then cached that answer for up
+    to 30 minutes, so the address looked broken long after it worked. Asking
+    Cloudflare's resolver directly (DNS over HTTPS) caches nothing locally, and
+    the screen only says "ready" once it answers.
+    """
+    import time
+
+    import requests
+    end = time.time() + budget
+    while time.time() < end:
+        try:
+            ans = requests.get("https://1.1.1.1/dns-query", params={"name": host, "type": "A"},
+                               headers={"accept": "application/dns-json"},
+                               timeout=8).json().get("Answer") or []
+            if any(a.get("type") == 1 for a in ans):
+                return True
+        except Exception:
+            pass
+        time.sleep(3)
+    return False
+
+
+def release_free(db: Session) -> bool:
+    """Give a free address back to the supplier. Best effort: True when done."""
+    row = weburl._row(db)
+    if not _is_free(row.tunnel_hostname or ""):
+        return False
+    ctx = _licence_ctx()
+    _ask_supplier("POST", "/api/licence/address/release", ctx=ctx,
+                  json={"licence": ctx["licence"], "machine_id": ctx["machine_id"]})
+    return True
+
+
+@router.delete("/free")
+def free_release(request: Request, user: User = Depends(_manager),
+                 db: Session = Depends(get_db)):
+    """Stop using the free address. Wi-Fi access at home is unaffected."""
+    row = weburl._row(db)
+    host = row.tunnel_hostname or ""
+    if not _is_free(host):
+        raise HTTPException(409, "This copy is not using a free address.")
+    release_free(db)
+    row.public_url = ""
+    row.tunnel_hostname = ""
+    row.tunnel_id = ""
+    row.tunnel_token = None
+    row.updated_at = ist.now()
+    row.updated_by = user.id
+    db.commit()
+    try:
+        tunnelrun.restart()
+    except Exception:
+        pass
+    audit(db, user.id, "hosting_free_release", "hosting", 1, {"label": host},
+          request=request)
+    return {**_state(db), "free": False}

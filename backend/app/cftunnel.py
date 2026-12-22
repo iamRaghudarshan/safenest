@@ -86,6 +86,43 @@ def valid_label(label: str) -> bool:
     return bool(LABEL.match((label or "").strip().lower()))
 
 
+#: Names a customer may never take: our own hosts, and words that would let a
+#: page under our domain pass for us ("login.safenesthub.in").
+RESERVED = frozenset("""
+app www api admin mail smtp imap pop ftp ns ns1 ns2 dns mx cdn static assets
+img media files download downloads get update updates releases status help
+support docs blog shop store pay billing account accounts login signin signup
+auth sso secure security safenest safenesthub finmate aibit ai-bit test dev
+staging beta demo root system official team
+""".split())
+
+#: A free address is a word people type on a phone: keep it short.
+FREE_MIN, FREE_MAX = 3, 30
+
+
+def free_label_problem(label: str) -> str:
+    """Why this name cannot be a free address, or "" when it can.
+
+    Stricter than `valid_label` (which also serves the publisher's own issue
+    screen): a self-chosen name must be short, not reserved, and not look like a
+    tunnel or internal record.
+    """
+    v = (label or "").strip().lower()
+    if not v:
+        return "Choose a name."
+    if len(v) < FREE_MIN:
+        return f"Use at least {FREE_MIN} letters."
+    if len(v) > FREE_MAX:
+        return f"Use at most {FREE_MAX} letters."
+    if not valid_label(v):
+        return "Use letters, numbers and hyphens only, not starting or ending with a hyphen."
+    if "--" in v:
+        return "Do not use two hyphens in a row."
+    if v in RESERVED or v.startswith(("safenest", "xn--", "_")):
+        return "That name is reserved. Try another."
+    return ""
+
+
 def hostname_for(label: str) -> str:
     return f"{label.strip().lower()}.{settings.licence_domain}"
 
@@ -123,6 +160,22 @@ def delete_tunnel(tunnel_id: str) -> None:
         pass
 
 
+def set_ingress(tunnel_id: str, hostname: str, port: int) -> None:
+    """Point an existing tunnel at a hostname and local port (a reinstall may have
+    moved the app to another port)."""
+    _call("PUT",
+          f"/accounts/{settings.cf_account_id}/cfd_tunnel/{tunnel_id}/configurations",
+          json={"config": {"ingress": [
+              {"hostname": hostname, "service": f"http://localhost:{int(port)}"},
+              {"service": "http_status:404"},
+          ]}})
+
+
+def tunnel_token(tunnel_id: str) -> str:
+    tok = _call("GET", f"/accounts/{settings.cf_account_id}/cfd_tunnel/{tunnel_id}/token")
+    return tok if isinstance(tok, str) else ""
+
+
 # ----------------------------------------------------------------------- DNS
 def route_dns(hostname: str, tunnel_id: str) -> str:
     """Point a hostname at a tunnel. Returns the DNS record id."""
@@ -148,6 +201,13 @@ def find_dns(hostname: str) -> str:
     if isinstance(rows, list) and rows:
         return rows[0].get("id", "")
     return ""
+
+
+def dns_exists(hostname: str) -> bool:
+    """Any record of any type at this name. Unlike `find_dns` this does NOT turn a
+    Cloudflare error into "no", because here "no" means "you may have it"."""
+    rows = _call("GET", f"/zones/{settings.cf_zone_id}/dns_records?name={hostname}")
+    return bool(isinstance(rows, list) and rows)
 
 
 def delete_dns(hostname: str) -> bool:
@@ -176,6 +236,31 @@ def provision(label: str, port: int = 8080) -> dict:
             "Use letters, numbers and hyphens only — no spaces or dots.")
     hostname = hostname_for(label)
     made = create_tunnel(f"finmate-{label}", port=port, hostname=hostname)
+    try:
+        route_dns(hostname, made["tunnel_id"])
+    except CloudflareError:
+        delete_tunnel(made["tunnel_id"])
+        raise
+    return {"hostname": hostname, "url": f"https://{hostname}", **made}
+
+
+class NameTaken(CloudflareError):
+    """The hostname already has a DNS record that is not this licence's."""
+
+
+def provision_free(label: str, tunnel_name: str, port: int = 8080) -> dict:
+    """A customer-chosen free address. Unlike `provision`, it REFUSES a name that
+    already has any DNS record: `route_dns` overwrites, which is right for the
+    publisher's own screen and would let a customer claim `app.` or another
+    customer's name here."""
+    label = (label or "").strip().lower()
+    problem = free_label_problem(label)
+    if problem:
+        raise CloudflareError(problem)
+    hostname = hostname_for(label)
+    if dns_exists(hostname):
+        raise NameTaken(f"{hostname} is taken. Try another name.")
+    made = create_tunnel(tunnel_name, port=port, hostname=hostname)
     try:
         route_dns(hostname, made["tunnel_id"])
     except CloudflareError:

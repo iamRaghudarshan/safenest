@@ -20,7 +20,7 @@ import shutil
 import subprocess
 import threading
 import time
-from pathlib import Path
+from pathlib import Path
 from .sysexe import sysexe
 
 _proc: subprocess.Popen | None = None
@@ -44,6 +44,10 @@ def binary() -> str:
     for path in _CANDIDATES:
         if Path(path).is_file():
             return path
+    # The copy the app fetched itself for a free address (cfbinary.ensure).
+    from .cfbinary import local_binary
+    if local_binary().is_file():
+        return str(local_binary())
     return ""
 
 
