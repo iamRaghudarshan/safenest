@@ -14,7 +14,11 @@ timeline, in the count, trashable. A creation that lives in a table of its own
 is a second kind of object every screen has to learn about, and the screens
 that were not told show a library that is missing things.
 
-Runs against the throwaway instance on 8099.
+Runs against the throwaway instance on 8099, WITH ITS PHOTO INDEXER IDLE.
+The pictures made here are flat colour, which CLIP reads — correctly — as
+near-identical charts, and the picker drops look-alikes and documents. Those
+two filters need real photographs and were measured on a real library
+instead (see suggest._pick_day); what is pinned here is everything else.
 """
 import io
 import json
@@ -123,6 +127,12 @@ for i in range(12):
     ids.append((r.get('item') or r)['id'])
 print('  %d photos uploaded on one day' % len(ids))
 
+# A screenshot from the same day. It is in the library and must stay out of
+# the suggestion: taking "the day's first twelve uploads" is how a collage
+# came to be offered out of chat screenshots and receipts.
+r = upload('Screenshot_2026-05-01-%s.jpg' % uuid.uuid4().hex[:5], shot(40), TOK)
+SHOT_ID = (r.get('item') or r)['id']
+
 
 print('\n  --- it notices ---')
 st, d = call('/api/gallery/suggestions', tok=TOK)
@@ -141,6 +151,15 @@ check('1 May 2026' in (s0.get('title') or ''),
       'and a title a person would say out loud', s0.get('title'))
 check(len(s0.get('photo_ids') or []) >= 10, 'carrying the photos it means',
       len(s0.get('photo_ids') or []))
+pool = s0.get('pool') or []
+check(SHOT_ID not in pool and SHOT_ID not in (s0.get('photo_ids') or []),
+      'a screenshot from that day is left out')
+check(bool(pool) and set(s0.get('photo_ids') or []) <= set(pool),
+      'the editor is offered every photo it could use', len(pool))
+check(all(str(i) in (s0.get('thumbs') or {}) for i in pool),
+      'each with a picture to show', len(s0.get('thumbs') or {}))
+check(sorted(s0.get('ranked') or []) == sorted(pool),
+      'and the same photos best first, for "best only"')
 
 
 print('\n  --- no means never again ---')
@@ -149,6 +168,11 @@ check(st == 200, 'a suggestion can be refused', st)
 st, d = call('/api/gallery/suggestions', tok=TOK)
 again = [x for x in d.get('items', []) if x.get('key') == s0['key']]
 check(not again, 'and it does not come back', [x.get('key') for x in d.get('items', [])])
+# The editor can turn a highlight into a collage, so the answer belongs to
+# the DAY: refusing one must not bring the same photos back as the other.
+check(not [x for x in d.get('items', []) if x.get('day') == DAY],
+      'nor is that day offered again as the other kind',
+      [x.get('key') for x in d.get('items', [])])
 
 # Saying no twice must not fail, and must not un-say it.
 st, d = call('/api/gallery/suggestions/dismiss', {'key': s0['key']}, tok=TOK)
@@ -180,8 +204,15 @@ check(png.width > png.height,
 st, lib = call('/api/gallery?limit=500', tok=TOK)
 in_list = [x for x in lib.get('items', []) if x['id'] == item['id']]
 check(bool(in_list), 'and it is an ORDINARY photo in the timeline')
-check(lib.get('total') == len(ids) + 1,
-      'counted like any other', (lib.get('total'), len(ids) + 1))
+# The twelve, the screenshot, and the collage.
+check(lib.get('total') == len(ids) + 2,
+      'counted like any other', (lib.get('total'), len(ids) + 2))
+# The title is the person's own, so nothing in the NAME says what it is. The
+# mark is what keeps it out of the next suggestion for its day.
+st, info = call('/api/gallery/%d/info' % item['id'], tok=TOK)
+check((info.get('photo') or {}).get('camera') == 'Collage',
+      'and marked as something made here, whatever it is called',
+      (info.get('photo') or {}).get('camera'))
 
 
 print('\n  --- making a moving highlight ---')
@@ -196,6 +227,21 @@ anim = Image.open(io.BytesIO(raw))
 check(getattr(anim, 'n_frames', 1) == len(ids),
       'with one frame per photo', getattr(anim, 'n_frames', 1))
 check(anim.width == anim.height, 'and square frames', anim.size)
+
+# Different photos each time: two highlights that open on the same picture
+# are the same upload to the duplicate check, which hands back the first.
+for ms, some in ((1500, ids[4:8]), (600, ids[8:12])):
+    st, d = call('/api/gallery/creations',
+                 {'kind': 'reel', 'photo_ids': some, 'title': 'Speed %d' % ms,
+                  'ms': ms}, tok=TOK)
+    anim = Image.open(io.BytesIO(fetch((d.get('item') or {}).get('url', ''), TOK)))
+    held = set()
+    for f in range(getattr(anim, 'n_frames', 1)):
+        anim.seek(f)
+        anim.load()
+        held.add(anim.info.get('duration'))
+    check(st == 200 and held == {ms},
+          'a highlight asked for at %d ms holds each photo that long' % ms, held)
 
 
 print('\n  --- what it refuses ---')

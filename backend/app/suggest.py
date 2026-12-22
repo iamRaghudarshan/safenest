@@ -82,6 +82,18 @@ def _day_words(day) -> str:
         return str(day)
 
 
+#: What a creation's `camera` field says, so it is never mistaken for a
+#: photograph again whatever it was titled. (A collage has no camera.)
+CREATION_MARKS = ("Collage", "Highlight")
+
+#: Labels that say a picture is of writing or a screen rather than of a moment.
+DOC_LABELS = ("handwriting", "chart", "receipt", "computer", "whiteboard",
+              "phone", "screenshot", "map", "book")
+
+#: A day needs this many DIFFERENT real photos to be worth a creation: four
+#: fill a 2x2 collage, three do not make one.
+MIN_GOOD = 4
+
 #: Two pictures this alike (CLIP cosine) are the same moment twice — a burst,
 #: a retake. A collage holding both looks like a mistake.
 SAME_SHOT = 0.93
@@ -102,7 +114,7 @@ def _pick_day(db: Session, user_id: int, day) -> dict:
     editor), "people": names seen}.
     """
     import numpy as np
-    from .models import PhotoFace, PhotoVector, Person
+    from .models import PhotoFace, PhotoLabel, PhotoVector, Person
     from . import vision
 
     rows = (db.query(GalleryPhoto)
@@ -116,30 +128,46 @@ def _pick_day(db: Session, user_id: int, day) -> dict:
     def not_a_photo(p) -> bool:
         name = f"{p.orig_name or ''} {p.caption or ''}".lower()
         return ("screenshot" in name or "screen shot" in name
-                or name.lstrip().startswith(("collage ", "highlight "))
-                or (p.caption or "").startswith(("Collage", "Highlight")))
+                # Something this module made: marked on the row since the
+                # editor (the title is the person's own now), and by name for
+                # the ones made before that.
+                or (p.camera or "") in CREATION_MARKS
+                or "collage from" in name or "highlight from" in name
+                or name.lstrip().startswith(("collage", "highlight")))
 
     rows = [p for p in rows if not not_a_photo(p)]
     if not rows:
         return {"ids": [], "pool": [], "people": []}
     ids = [p.id for p in rows]
 
+    faces: dict[int, set] = {}
+    for pid, person in (db.query(PhotoFace.photo_id, PhotoFace.person_id)
+                        .filter(PhotoFace.photo_id.in_(ids),
+                                PhotoFace.person_id.isnot(None))):
+        faces.setdefault(pid, set()).add(person)
+
+    # A DOCUMENT NEEDS TWO WITNESSES. vision.looks_like_document compares
+    # "a photo of a person" with "a document", which is the right question
+    # for the face indexer and the wrong one here: a temple, a plate of food
+    # or a mountain is not a person either. Measured on a real library of
+    # 1,824 photos it flagged 123, of which 22 carried no document-type label
+    # at all (temple, child, restaurant, mountain) and 15 held a recognised
+    # face. So the CLIP test must be backed by a label that says the same,
+    # and a recognised face overrules both.
     docs = {pid for (pid,) in db.query(PhotoFace.photo_id)
             .filter(PhotoFace.photo_id.in_(ids), PhotoFace.bbox == "document")}
+    labelled_doc = {pid for (pid,) in db.query(PhotoLabel.photo_id)
+                    .filter(PhotoLabel.photo_id.in_(ids),
+                            PhotoLabel.label.in_(DOC_LABELS))}
     vecs = {}
     for pid, blob in db.query(PhotoVector.photo_id, PhotoVector.vec).filter(PhotoVector.photo_id.in_(ids)):
         v = vision.unpack(blob)
         if v.any():
             vecs[pid] = v / (np.linalg.norm(v) or 1.0)
-            if vision.looks_like_document(v):
+            if (pid in labelled_doc and pid not in faces
+                    and vision.looks_like_document(v)):
                 docs.add(pid)
     rows = [p for p in rows if p.id not in docs]
-
-    faces: dict[int, set] = {}
-    for pid, person in (db.query(PhotoFace.photo_id, PhotoFace.person_id)
-                        .filter(PhotoFace.photo_id.in_([p.id for p in rows]),
-                                PhotoFace.person_id.isnot(None))):
-        faces.setdefault(pid, set()).add(person)
     named = {pid: name for pid, name in db.query(Person.id, Person.name)
              .filter(Person.user_id == user_id,
                      (Person.is_hidden.is_(None)) | (Person.is_hidden != 1))
@@ -189,13 +217,17 @@ def build(db: Session, user_id: int) -> list[dict]:
             continue        # said no (or made it) for this day already
         picked = _pick_day(db, user_id, day)
         good = len(picked["pool"])
-        if good < COLLAGE_MIN_PHOTOS:
+        if good < MIN_GOOD:
             continue        # a busy day of screenshots is not a memory
         kind = "reel" if good >= REEL_MIN_PHOTOS else "collage"
         key = f"{kind}:{day.isoformat()}"
         # The best photos, shown in the order they were taken.
         best = set(picked["ranked"][:9 if kind == "collage" else 20])
         chosen = [pid for pid in picked["pool"] if pid in best]
+        # What the editor offers to swap in: the 60 best of the day, in the
+        # order taken. Cut by RANK, not by time — the first sixty of a
+        # 180-photo day would leave out most of the ones just chosen.
+        offer = set(picked["ranked"][:60])
         out.append({
             "key": key,
             "kind": kind,
@@ -205,8 +237,10 @@ def build(db: Session, user_id: int) -> list[dict]:
                        else f"The best {len(chosen)} of {good} photos"),
             "day": day.isoformat(),
             "photo_ids": chosen,
-            # Everything usable that day, so the editor can swap photos in.
-            "pool": picked["pool"][:60],
+            "pool": [pid for pid in picked["pool"] if pid in offer],
+            # Best first, so the editor can fall back to "the best N" when
+            # the kind (and with it the number that fits) is changed.
+            "ranked": picked["ranked"][:60],
         })
         if len(out) >= MAX_SUGGESTIONS:
             return out

@@ -22,6 +22,7 @@ import type {
 } from '../types'
 import { appName } from '../branding'
 import { GalleryCollections, type CollectionTarget } from './GalleryCollections'
+import { SuggestionEditor, canEdit as canEditSuggestion, type Suggestion } from './SuggestionEditor'
 import { clearOpenTarget, openTargetQuery } from '../openTarget'
 
 type Tab = 'home' | 'all' | 'fav' | 'albums' | 'people' | 'places' | 'memories' | 'archive'
@@ -2425,14 +2426,6 @@ function RenameSheet({ initial, onClose, onSave }: { initial: string; onClose: (
 
 /* ---------- Albums ---------- */
 
-type Suggestion = {
-  key: string; kind: 'collage' | 'reel' | 'file_documents'
-  title: string; detail: string
-  photo_ids?: number[]
-  groups?: { kind: string; count: number }[]
-  /** Up to three thumbnails of the photos it is about (server-signed). */
-  covers?: string[]
-}
 
 /** Things the library implies, offered rather than done.
  *
@@ -2449,6 +2442,8 @@ function Suggestions({ onMade, limit, onMore }: {
   const toast = useToast()
   const [items, setItems] = useState<Suggestion[] | null>(null)
   const [busy, setBusy] = useState('')
+  // The suggestion open in the editor. Nothing is made until it says Save.
+  const [editing, setEditing] = useState<Suggestion | null>(null)
 
   const load = useCallback(() => {
     api<{ items: Suggestion[] }>('/api/gallery/suggestions')
@@ -2488,7 +2483,10 @@ function Suggestions({ onMade, limit, onMore }: {
     <div className={`sugg${limit != null ? ' compact' : ''}`}>
       {limit == null && <div className="sugg-head">Suggestions</div>}
       {(limit != null ? items.slice(0, limit) : items).map((s) => (
-        <div key={s.key} className="sugg-card">
+        <div key={s.key} className={`sugg-card${canEditSuggestion(s) ? ' tap' : ''}`}
+          // The card itself opens the preview; the buttons inside stop the
+          // click so "No thanks" does not open what it is dismissing.
+          onClick={canEditSuggestion(s) ? () => setEditing(s) : undefined}>
           {s.covers && s.covers.length > 0 ? (
             <div className={`sugg-prev n${Math.min(3, s.covers.length)}`}>
               {s.covers.slice(0, 3).map((u) => <img key={u} src={u} loading="lazy" alt="" />)}
@@ -2503,7 +2501,7 @@ function Suggestions({ onMade, limit, onMore }: {
             <div className="sugg-title">{s.title}</div>
             <div className="sugg-detail">{s.detail}</div>
           </div>
-          <div className="sugg-acts">
+          <div className="sugg-acts" onClick={(e) => e.stopPropagation()}>
             {limit != null && items.length > limit && onMore && (
               <button className="sugg-more" onClick={onMore}>{items.length - limit} more ideas</button>
             )}
@@ -2513,14 +2511,24 @@ function Suggestions({ onMade, limit, onMore }: {
               // doing it there would be two places to keep in step.
               <button className="btn sm" onClick={() => no(s)}>Not here</button>
             ) : (
-              <button className="btn sm" disabled={busy === s.key}
-                onClick={() => make(s)}>
-                {busy === s.key ? 'Making…' : 'Make it'}
-              </button>
+              canEditSuggestion(s) ? (
+                <button className="btn sm" onClick={() => setEditing(s)}>Preview</button>
+              ) : (
+                // An older server sends no thumbnails to preview with.
+                <button className="btn sm" disabled={busy === s.key}
+                  onClick={() => make(s)}>
+                  {busy === s.key ? 'Making…' : 'Make it'}
+                </button>
+              )
             )}
           </div>
         </div>
       ))}
+      {editing && (
+        <SuggestionEditor s={editing} onClose={() => setEditing(null)}
+          onSaved={() => { drop(editing.key); setEditing(null); onMade() }}
+          onNo={() => { void no(editing); setEditing(null) }} />
+      )}
     </div>
   )
 }

@@ -2127,6 +2127,18 @@ def make_creation(body: dict = Body(...),
     if not label:
         label = "Collage" if kind == "collage" else "Highlight"
     res = store_photo(db, user, out, f"{label}.{ext}")
+    # Mark it as something made here. The title is the person's own now, so
+    # nothing in the NAME says "collage" any more, and an unmarked creation
+    # comes back as a photo of the day in the next suggestion.
+    try:
+        made_id = int((res.get("item") or res).get("id") or 0)
+        row = db.query(GalleryPhoto).filter(GalleryPhoto.id == made_id,
+                                            GalleryPhoto.user_id == user.id).first()
+        if row is not None and not row.camera:
+            row.camera = "Collage" if kind == "collage" else "Highlight"
+            db.commit()
+    except Exception as exc:
+        print(f"[creations] could not mark the creation: {exc}")
     if body.get("key"):
         # Made, so never offer it again — the same table a "no" goes in,
         # because from the panel's side both mean "done with this one".
