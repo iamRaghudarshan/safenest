@@ -12,12 +12,18 @@ import { TopBar, Spinner, Empty, Sheet } from '../ui'
 import { PullToRefresh } from '../PullToRefresh'
 import { fmtDateTime, fmtTime, istDayISO, todayISO } from '../format'
 import type { InboxItem } from '../types'
+import { AlertCard, AlertSummary, useAlerts, type Alert } from './AlertCards'
 
 const KIND: Record<string, { icon: string; tint: string }> = {
   digest: { icon: '🔔', tint: 'var(--c-reminders)' },
   export: { icon: '💾', tint: 'var(--c-investments)' },
   system: { icon: 'ⓘ', tint: 'var(--c-insurance)' },
+  reminder: { icon: '⏰', tint: 'var(--c-reminders)' },
+  card: { icon: '💳', tint: 'var(--c-cards, #db2777)' },
 }
+const kindOf = (k: string) => KIND[k] || KIND[k.split(':')[0]] || KIND.system
+
+type Filter = 'all' | 'card' | 'reminder'
 
 function dayLabel(iso: string | null): string {
   if (!iso) return 'Earlier'
@@ -33,6 +39,12 @@ export default function Notifications() {
   const [items, setItems] = useState<InboxItem[] | null>(null)
   const [unread, setUnread] = useState(0)
   const [confirmClear, setConfirmClear] = useState(false)
+  // Live bills and reminders (design 2A): worked out now, above the history.
+  const alerts = useAlerts()
+  const [filter, setFilter] = useState<Filter>('all')
+  const pick = (xs: Alert[]) => xs.filter((a) => filter === 'all' || a.type === filter)
+  const ad = alerts.data
+  const count = (t: Filter) => ad ? [...ad.needs, ...ad.upcoming].filter((a) => t === 'all' || a.type === t).length : 0
 
   const load = useCallback(async () => {
     try {
@@ -100,17 +112,37 @@ export default function Notifications() {
           </div>
         ) : undefined} />
 
-      <PullToRefresh onRefresh={load}>
+      <PullToRefresh onRefresh={async () => { alerts.load(); await load() }}>
+        {ad && (ad.needs.length + ad.upcoming.length > 0) && (
+          <div className="al-wrap">
+            <div className="al-filters" role="group" aria-label="Show">
+              {([['all', 'All'], ['card', 'Bills'], ['reminder', 'Reminders']] as [Filter, string][]).map(([k, label]) => (
+                <button key={k} className={filter === k ? 'on' : ''} aria-pressed={filter === k}
+                  onClick={() => setFilter(k)}>{label} · {count(k)}</button>
+              ))}
+            </div>
+            {filter !== 'reminder' && <AlertSummary d={ad} />}
+            {pick(ad.needs).length > 0 && <>
+              <div className="al-h">Needs action</div>
+              {pick(ad.needs).map((a) => <AlertCard key={a.type + a.id} a={a} act={alerts.act} busy={alerts.busy} />)}
+            </>}
+            {pick(ad.upcoming).length > 0 && <>
+              <div className="al-h">Coming up</div>
+              {pick(ad.upcoming).map((a) => <AlertCard key={a.type + a.id} a={a} act={alerts.act} busy={alerts.busy} />)}
+            </>}
+          </div>
+        )}
         {!items ? <Spinner />
           : items.length === 0
-            ? <Empty icon="🔔" title="No notifications"
-                hint="Daily reminders and finished exports will appear here." />
+            ? (ad && ad.needs.length + ad.upcoming.length > 0 ? null
+              : <Empty icon="🔔" title="No notifications"
+                hint="Card bills, reminders and finished exports will appear here." />)
             : groups.map((g) => (
               <div key={g.day}>
-                <div className="section-title">{g.day}</div>
+                <div className="section-title">{g.day === 'Today' && ad && ad.needs.length + ad.upcoming.length ? 'Earlier today' : g.day}</div>
                 <div className="list">
                   {g.rows.map((n) => {
-                    const k = KIND[n.kind] || KIND.system
+                    const k = kindOf(n.kind)
                     return (
                       <div key={n.id} className={`card notif-item${n.read ? '' : ' unread'}`}>
                         <button className="notif-main" onClick={() => open(n)}>

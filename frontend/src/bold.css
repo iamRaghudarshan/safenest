@@ -2747,3 +2747,62 @@ html[data-sbcollapsed='1'] .sidebar .sb-sec .snav { justify-content: center; pad
   .hg > .hc.hc-due { height: 0; min-height: 100%; }
   .hc-due > .hc-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 }
+
+/* ======================================================= BILL & REMINDER ALERTS
+   Design 2A "action cards" (22 Dec 2026): one card per bill or reminder that
+   needs doing, tinted by urgency, with the buttons that settle it. Shared by
+   the Notifications page and the bell panel (screens/AlertCards.tsx). */
+.al-card { --a: #2563eb; --a-bg: #dbeafe; --a-ink: #1d4ed8;
+  background: var(--card, #fff); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 10px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, .06), inset 0 0 0 1px color-mix(in srgb, var(--line) 70%, transparent); }
+.al-card.t-late { --a: #dc2626; --a-bg: #fee2e2; --a-ink: #b91c1c; }
+.al-card.t-today { --a: #d97706; --a-bg: #fef3c7; --a-ink: #b45309; }
+.al-card.t-remind { --a: #7c3aed; --a-bg: #ede9fe; --a-ink: #6d28d9; }
+.al-top { display: flex; gap: 11px; align-items: flex-start; }
+.al-tile { width: 36px; height: 36px; flex: none; border-radius: 10px; display: grid; place-items: center; background: var(--a-bg); color: var(--a); }
+.al-tile svg { width: 17px; height: 17px; }
+.al-text { all: unset; cursor: pointer; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.al-text b { font-size: 14px; font-weight: 700; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-text span { font-size: 12.5px; color: var(--ink-soft); }
+.al-text:focus-visible { outline: 2px solid var(--a); outline-offset: 2px; border-radius: 6px; }
+.al-chip { flex: none; font-size: 11.5px; font-weight: 700; border-radius: 99px; padding: 3px 9px; color: var(--a-ink); background: var(--a-bg); white-space: nowrap; }
+.al-acts { display: flex; gap: 6px; padding-left: 47px; flex-wrap: wrap; }
+.al-btn { border: 1px solid var(--line); background: var(--card, #fff); color: var(--ink); font: inherit; font-size: 12.5px; font-weight: 700;
+  border-radius: 9px; height: 32px; padding: 0 12px; cursor: pointer; }
+.al-btn.main { border-color: var(--a); background: var(--a); color: #fff; }
+.al-btn:disabled { opacity: .6; cursor: default; }
+.al-btn:hover:not(:disabled) { filter: brightness(.96); }
+.al-card.compact { box-shadow: none; border-radius: 12px; padding: 10px; background: color-mix(in srgb, var(--a-bg) 35%, var(--card, #fff)); }
+.al-card.compact .al-tile { width: 32px; height: 32px; }
+.al-card.compact .al-acts { padding-left: 43px; }
+.al-card.compact .al-btn { height: 28px; font-size: 12px; padding: 0 10px; }
+.al-wrap { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.al-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+.al-filters button { border: 1px solid var(--line); background: var(--card, #fff); color: var(--ink-soft); font: inherit; font-size: 13px; font-weight: 600;
+  border-radius: 99px; height: 34px; padding: 0 14px; cursor: pointer; }
+.al-filters button.on { background: var(--ink); border-color: var(--ink); color: var(--bg, #fff); font-weight: 700; }
+.al-h { font-size: 12.5px; font-weight: 700; color: var(--ink-soft); padding: 6px 4px 0; }
+.al-sum { background: var(--card, #fff); border-radius: 14px; padding: 11px 14px; display: flex; align-items: center; gap: 8px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, .06), inset 0 0 0 1px color-mix(in srgb, var(--line) 70%, transparent); }
+.al-sum-n { flex: 1; display: flex; flex-direction: column; gap: 1px; }
+.al-sum-n span { font-size: 12px; font-weight: 600; color: var(--ink-soft); }
+.al-sum-n b { font-size: 19px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+.al-pill { font-size: 12px; font-weight: 700; border-radius: 99px; padding: 3px 10px; }
+.al-pill.late { color: #b91c1c; background: #fee2e2; }
+.al-pill.today { color: #b45309; background: #fef3c7; }
+.nm-alerts { display: flex; flex-direction: column; gap: 6px; padding: 4px 12px 8px; }
+.nm-alerts .al-sum { box-shadow: none; background: color-mix(in srgb, var(--line) 35%, var(--card, #fff)); padding: 9px 12px; }
+.nm-alerts .al-sum-n b { font-size: 16px; }
+.nm-sep { font-size: 11.5px; font-weight: 700; color: var(--ink-soft); padding: 6px 2px 0; }
+.nm-new { font-size: 11px; font-weight: 800; color: #fff; background: #dc2626; border-radius: 99px; padding: 1px 8px; }
+.nm-head { gap: 8px; }
+.nm-head .nm-link { margin-left: auto; }
+/* Dark: the tints become deep washes and the chip text lightens. */
+:root[data-theme='dark'] .al-card { --a-bg: color-mix(in srgb, var(--a) 22%, transparent); --a-ink: color-mix(in srgb, var(--a) 55%, #fff); }
+:root[data-theme='dark'] .al-pill.late { color: #fca5a5; background: rgba(239, 68, 68, .18); }
+:root[data-theme='dark'] .al-pill.today { color: #fcd34d; background: rgba(245, 158, 11, .18); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .al-card { --a-bg: color-mix(in srgb, var(--a) 22%, transparent); --a-ink: color-mix(in srgb, var(--a) 55%, #fff); }
+  :root:not([data-theme='light']) .al-pill.late { color: #fca5a5; background: rgba(239, 68, 68, .18); }
+  :root:not([data-theme='light']) .al-pill.today { color: #fcd34d; background: rgba(245, 158, 11, .18); }
+}

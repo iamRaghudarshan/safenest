@@ -36,6 +36,8 @@ def _present(pref: NotificationPref, devices: int) -> dict:
         "includeBills": bool(pref.include_bills),
         "includeReminders": bool(pref.include_reminders),
         "includeExpiry": bool(pref.include_expiry),
+        # NULL on rows from before the column: on, as the default says.
+        "emailBills": pref.email_bills is None or bool(pref.email_bills),
         "devices": devices,
         "lastSentOn": pref.last_sent_on.isoformat() if pref.last_sent_on else None,
     }
@@ -71,7 +73,7 @@ def write_settings(body: dict = Body(...), user: User = Depends(get_current_user
             raise HTTPException(422, "Send minute must be between 0 and 59")
         pref.send_minute = m
     for key, col in (("includeBills", "include_bills"), ("includeReminders", "include_reminders"),
-                     ("includeExpiry", "include_expiry")):
+                     ("includeExpiry", "include_expiry"), ("emailBills", "email_bills")):
         if key in body:
             setattr(pref, col, 1 if body[key] else 0)
     pref.updated_at = ist.now()

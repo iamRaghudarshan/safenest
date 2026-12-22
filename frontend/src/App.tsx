@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
+import { AlertCard, AlertSummary, useAlerts } from './screens/AlertCards'
 import { ScreenBoundary } from './errors'
 import { createPortal } from 'react-dom'
 import { useAuth } from './auth'
@@ -194,6 +195,9 @@ function NotifMenu() {
   const { go } = useNav()
   const [unread, setUnread] = useState(0)
   const [items, setItems] = useState<InboxItem[] | null>(null)
+  // Bills and reminders that need doing now, with their buttons, above the
+  // history (design 2A). Fetched when the panel opens, not polled.
+  const alerts = useAlerts()
   const refresh = () => {
     api<{ unread: number }>('/api/notifications/unread').then((d) => setUnread(d.unread)).catch(() => { })
   }
@@ -224,7 +228,7 @@ function NotifMenu() {
       .then(() => { setItems((xs) => xs?.map((x) => ({ ...x, read: true })) ?? null); setUnread(0) }).catch(() => { })
   }
   return (
-    <Dropdown tone="#db2777" className="tb-menu" onOpen={loadList}
+    <Dropdown tone="#db2777" className="tb-menu" onOpen={() => { loadList(); alerts.load() }}
       trigger={(isOpen, toggle) => (
         <button className={`bell${isOpen ? ' open' : ''}`} onClick={toggle} aria-expanded={isOpen}
           aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'}>
@@ -238,11 +242,21 @@ function NotifMenu() {
         <div className="nm">
           <div className="nm-head">
             <b>Notifications</b>
+            {unread > 0 && <span className="nm-new">{unread} new</span>}
             {unread > 0 && <button className="nm-link" onClick={readAll}>Mark all read</button>}
           </div>
           <div className="nm-list">
+            {alerts.data && alerts.data.needs.length > 0 && (
+              <div className="nm-alerts">
+                <AlertSummary d={alerts.data} />
+                {alerts.data.needs.slice(0, 4).map((a) => (
+                  <AlertCard key={a.type + a.id} a={a} act={alerts.act} busy={alerts.busy} compact onOpen={close} />
+                ))}
+                {items && items.length > 0 && <div className="nm-sep">Earlier</div>}
+              </div>
+            )}
             {items === null ? <div className="nm-empty">Loading…</div>
-              : items.length === 0 ? <div className="nm-empty">You're all caught up.</div>
+              : items.length === 0 ? (alerts.data?.needs.length ? null : <div className="nm-empty">You're all caught up.</div>)
               : items.map((n) => (
                 <button key={n.id} className={`nm-item${n.read ? '' : ' unread'}`} onClick={() => open(n, close)}>
                   <span className="nm-dot" aria-hidden="true" />
@@ -251,7 +265,7 @@ function NotifMenu() {
                 </button>
               ))}
           </div>
-          <NavLink to="notifications" onNavigate={close} className="nm-all">See all notifications</NavLink>
+          <NavLink to="notifications" onNavigate={close} className="nm-all">See all alerts</NavLink>
         </div>
       )}
     </Dropdown>

@@ -18,11 +18,14 @@ from datetime import date, datetime
 from sqlalchemy import or_
 
 from . import ist
-from . import backup, digest, mailer, push
+from . import alerts, backup, digest, mailer, push
 from .routers import documents, gallery
 from .config import settings
 from .database import SessionLocal
 from .models import NotificationPref, PushSubscription, Reminder, User
+
+import logging
+log = logging.getLogger(__name__)
 
 CHECK_SECONDS = 60
 _started = False
@@ -149,7 +152,7 @@ def run_reminders(now: datetime | None = None) -> dict:
             # never permitted.
             if r.notify_push:
                 push.notify(db, r.user_id, r.title or "Reminder",
-                            f"Due now — {when}", "/reminders", kind="reminder",
+                            alerts.reminder_body(when, r.recurrence), "/reminders", kind="reminder",
                             # Per reminder. See push.notify: one tag for every
                             # reminder makes two due at the same hour collapse
                             # into one on the phone.
@@ -167,12 +170,9 @@ def run_reminders(now: datetime | None = None) -> dict:
                     f"Reminder: {title}",
                     f"{title} — due today at {when}.",  # plain-text fallback
                     kind="reminder",
-                    html=mailer.alert_html(
-                        db,
-                        title=title,
-                        intro="This reminder is due today.",
-                        rows=[("When", f"Today at {when}")],
-                        accent="#8B5CF6", emoji="⏰"),
+                    html=_alert_email(db, chip="REMINDER", tone="remind", kicker="Reminder",
+                                      headline=title, sub=alerts.reminder_body(f"today at {when}", r.recurrence),
+                                      facts=[], url="/reminders", button="Open in SafeNest", today=today),
                 )
             r.notified_on = today
             db.commit()
@@ -180,6 +180,51 @@ def run_reminders(now: datetime | None = None) -> dict:
     finally:
         db.close()
     return summary
+
+
+def _alert_email(db, *, chip, tone, kicker, headline, sub, facts, url, button, today,
+                 paid_url: str = "", also=()) -> str:
+    from .routers.branding import app_name
+    from .weburl import public_url
+    base = public_url(db)
+    buttons = []
+    if paid_url:
+        buttons.append(("I've paid it", paid_url, True))
+    if base:
+        buttons.append((button, base + "/#" + url, not paid_url))
+    return alerts.email_html(
+        app=app_name(db), chip=chip, tone=tone, kicker=kicker,
+        date_line=today.strftime("%A, %d %B %Y").replace(" 0", " "),
+        headline=headline, sub=sub, facts=facts, buttons=buttons, also=list(also),
+        footer="You get this because email alerts are on. Turn them off in "
+               "Settings › Notifications.")
+
+
+def _card_email(db, user, c, slot, cy, title, body, amount, today):
+    """One card alert as an email, when the person has an address, mail is set
+    up, and they have not switched bill emails off."""
+    from .models import NotificationPref
+    if not (user.email or "").strip() or not mailer.is_configured(db):
+        return
+    pref = db.query(NotificationPref).get(user.id)
+    if pref is not None and pref.email_bills == 0:
+        return
+    from .weburl import public_url
+    base = public_url(db)
+    paid = ""
+    if base:
+        paid = f"{base}/api/public/card-paid?t={alerts.sign_paid(c.id, c.user_id, cy['period'])}"
+    tone, words = alerts.card_status(int(cy["days_left"]))
+    from .money import inr
+    facts = [("Bill date", alerts._fmt(cy["last_bill"])), ("Pay by", alerts._fmt(cy["pay_by"]))]
+    if c.credit_limit:
+        facts.append(("Limit", inr(float(c.credit_limit))))
+    html = _alert_email(db, chip=words.upper(), tone=tone, kicker="Card bill alert",
+                        headline=inr(amount) if amount > 0 else title,
+                        sub=f"{alerts.card_name(c)} · {body}" if amount > 0 else body,
+                        facts=facts, url="/cards", button="Open in SafeNest", today=today,
+                        paid_url=paid)
+    mailer.enqueue(db, user.email, title, f"{title}. {body}", kind="card", html=html)
 
 
 def run_card_alerts(now: datetime | None = None) -> dict:
@@ -214,9 +259,19 @@ def run_card_alerts(now: datetime | None = None) -> dict:
                 user = db.query(User).get(c.user_id)
                 if not user or user.status != "active":
                     continue
-                name = (c.bank or "Card") + (f" ••{c.last4}" if c.last4 else "")
-                push.notify(db, c.user_id, name, text, "/cards", kind=kind, tag=f"card-{c.id}")
+                name = alerts.card_name(c)
+                amount = float(c.statement_amount or 0)
+                title, body = alerts.card_text(slot, name, amount, cy["pay_by"], cy["days_left"])
+                push.notify(db, c.user_id, title, body, "/cards", kind=kind, tag=f"card-{c.id}")
                 summary["sent"] += 1
+                # And by email, for the alerts worth a message in the inbox:
+                # the bill arriving, three days before, the day itself, and the
+                # first day late. Not the 7 pm repeat or the daily late nag.
+                if slot in ("bill", "d3", "d0") or (slot == "late" and cy["days_left"] == -1):
+                    try:
+                        _card_email(db, user, c, slot, cy, title, body, amount, today)
+                    except Exception:
+                        log.exception("card alert email for card %s failed", c.id)
     finally:
         db.close()
     return summary

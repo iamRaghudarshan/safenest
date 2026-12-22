@@ -18,7 +18,7 @@ from .models import (Album, AlbumPhoto, AppHost, Branding, Broadcast, AutoImport
                      DocumentFolder, DocumentVersion, Master, MasterList, Note,
                      NoteItem, PhotoLabel, Notification, NotificationPref, PhotoVector, PushSubscription, SiteStat, SyncOp, Ticket, TicketMessage,
                      UserModule, User)
-from .routers import (activity, admin, auth, branding, autoimports, connect, dashboard, devices, documents, habits, hosting, household, masters, briefing, cards, releases,
+from .routers import (activity, admin, alerts, auth, branding, autoimports, connect, dashboard, devices, documents, habits, hosting, household, masters, briefing, cards, releases,
                       expenses, gallery, licences, loans, mail, memories, notes, notifications, people, reminders,
                       track,
                       resources, search, sheets, docs, mobile, storage, storefront, support, sync, system, todos, vault)
@@ -365,6 +365,9 @@ def _migrate() -> None:
         # with "Unknown column push_subscriptions.handles_reminders".
         ("push_subscriptions", "handles_reminders",
          "ALTER TABLE push_subscriptions ADD COLUMN handles_reminders INT NULL DEFAULT 0"),
+        # Card bill alerts by email (22 Dec 2026). On unless switched off.
+        ("notification_prefs", "email_bills",
+         "ALTER TABLE notification_prefs ADD COLUMN email_bills INT NULL DEFAULT 1"),
         # Lets a phone ask what the server already has before uploading it.
         ("gallery_photos", "source_hash",
          "ALTER TABLE gallery_photos ADD COLUMN source_hash VARCHAR(64) NULL"),
@@ -1407,9 +1410,10 @@ app.add_middleware(
 from .https_guard import HttpsRedirectMiddleware  # noqa: E402
 app.add_middleware(HttpsRedirectMiddleware)
 
-for r in (auth, dashboard, briefing, loans, cards, resources, expenses, reminders, todos, habits, notes, memories, track, vault, gallery, people, documents, sheets, docs, masters, notifications, system, activity, admin, licences, search, branding, hosting, household, releases, devices, autoimports, sync):
+for r in (alerts, auth, dashboard, briefing, loans, cards, resources, expenses, reminders, todos, habits, notes, memories, track, vault, gallery, people, documents, sheets, docs, masters, notifications, system, activity, admin, licences, search, branding, hosting, household, releases, devices, autoimports, sync):
     app.include_router(r.router)
 app.include_router(licences.public)   # /api/licence/... — customer-facing, separate prefix
+app.include_router(alerts.public)     # /api/public/card-paid — the bill email's signed link
 app.include_router(storage.router)   # /api/storage — recovery when the records folder is unreadable
 app.include_router(errorlog.router)  # /api/system/client-error — web and phone report their errors
 app.include_router(releases.public)   # /api/licence/update, /download

@@ -16,6 +16,8 @@ export interface PushSettings {
   includeBills: boolean
   includeReminders: boolean
   includeExpiry: boolean
+  /** Email a card's bill-ready, 3-days and due-today alerts. */
+  emailBills?: boolean
   devices: number
   lastSentOn: string | null
 }

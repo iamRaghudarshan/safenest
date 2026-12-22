@@ -749,6 +749,7 @@ class NotificationPref(Base):
     include_bills = Column(Integer, default=1)      # card bills + loan EMIs
     include_reminders = Column(Integer, default=1)  # reminders + todos
     include_expiry = Column(Integer, default=1)     # policies + documents expiring
+    email_bills = Column(Integer, default=1)        # card bill alerts by email too
     last_sent_on = Column(FlexDate)                     # guards against double sends
     updated_at = Column(FlexDateTime)
 

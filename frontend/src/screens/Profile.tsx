@@ -558,6 +558,13 @@ function NotificationSettings({ onOpenHistory }: { onOpenHistory: () => void }) 
         </>
       )}
 
+      <SettingsRow icon="📧" tint="var(--c-cards)" label="Email me about card bills"
+        sub="When a bill is ready, 3 days before, and on the due day"
+        right={<button className={`notif-check${s.emailBills !== false ? ' on' : ''}`} style={{ border: 0 }}
+          aria-pressed={s.emailBills !== false} aria-label="Email me about card bills" disabled={!!busy}
+          onClick={() => patch({ emailBills: s.emailBills === false })}>
+          <span className="tick">{s.emailBills !== false ? '✓' : ''}</span></button>} />
+
       <SettingsRow icon="📜" tint="var(--c-insurance)" label="Notification history"
         sub={`Everything ${appName()} has told you`} onClick={onOpenHistory} />
     </SettingsGroup>

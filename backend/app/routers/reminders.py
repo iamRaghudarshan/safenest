@@ -126,6 +126,31 @@ def toggle(id: int, user: User = Depends(guard("reminders", "edit")), db: Sessio
     return {"id": id, "is_done": r.is_done}
 
 
+@router.post("/{id}/snooze")
+def snooze(id: int, body: dict = Body(default={}), user: User = Depends(guard("reminders", "edit")),
+           db: Session = Depends(get_db)):
+    """Ring again in a while (default an hour), from the alert's Snooze button.
+
+    Only for a one-off reminder: a repeating one keeps its time in the same
+    field, so moving it would move every later occurrence too."""
+    from datetime import timedelta
+    r = db.query(Reminder).filter(Reminder.id == id, Reminder.user_id == user.id).first()
+    if not r:
+        raise HTTPException(404, "reminder not found")
+    if (r.recurrence or "none") != "none":
+        raise HTTPException(422, "A repeating reminder cannot be snoozed. Mark it done instead.")
+    try:
+        minutes = max(5, min(24 * 60, int(body.get("minutes") or 60)))
+    except (TypeError, ValueError):
+        raise HTTPException(422, "Minutes must be a number")
+    at = ist.now() + timedelta(minutes=minutes)
+    r.due_date, r.due_time, r.notified_on = at.date(), at.strftime("%H:%M"), None
+    r.is_done = 0
+    db.commit()
+    audit(db, user.id, "snooze", "reminder", id, {"label": r.title, "until": at.isoformat(timespec="minutes")})
+    return {"item": _present(r)}
+
+
 @router.delete("/{id}")
 def delete(id: int, user: User = Depends(guard("reminders", "delete")), db: Session = Depends(get_db)):
     r = db.query(Reminder).filter(Reminder.id == id, Reminder.user_id == user.id).first()
