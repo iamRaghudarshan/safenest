@@ -7,7 +7,7 @@ from app.sysexe import sysexe
 
 APP = Path(__file__).resolve().parents[1] / "app"
 TOOLS = ("schtasks", "netsh", "powershell", "tasklist", "taskkill", "cmd",
-         "ioreg", "pgrep", "tar", "launchctl", "codesign")
+         "ioreg", "pgrep", "tar", "launchctl", "codesign", "caffeinate", "pmset")
 
 
 def test_known_tools_resolve_to_absolute_paths():

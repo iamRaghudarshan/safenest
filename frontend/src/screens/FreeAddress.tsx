@@ -24,12 +24,12 @@ export function nameProblem(v: string): string {
   return ''
 }
 
-const Globe = () => (
-  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+export const Globe = ({ s = 22 }: { s?: number }) => (
+  <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
     <circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18" />
   </svg>
 )
-const House = ({ s = 22 }: { s?: number }) => (
+export const House = ({ s = 22 }: { s?: number }) => (
   <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M3 10.5 12 4l9 6.5V20H3z" /><path d="M9 20v-6h6v6" />
   </svg>
@@ -148,8 +148,10 @@ export function FreeChoice({ info, current, onDone, onOwnDomain, onCancel }: {
   )
 }
 
-/** A QR code drawn as one SVG path from the library's module grid. */
-export function Qr({ text, size = 92 }: { text: string; size?: number }) {
+/** A QR code drawn as one SVG path from the library's module grid. `label`
+ *  replaces the spoken description when the text itself must not be read out
+ *  (a one-time sign-in code). */
+export function Qr({ text, size = 92, label }: { text: string; size?: number; label?: string }) {
   const { d, n } = useMemo(() => {
     const q = qrcode(0, 'M')
     q.addData(text)
@@ -163,7 +165,7 @@ export function Qr({ text, size = 92 }: { text: string; size?: number }) {
   }, [text])
   return (
     <svg className="fa-qr" width={size} height={size} viewBox={`-2 -2 ${n + 4} ${n + 4}`}
-      role="img" aria-label={`QR code for ${text}`} shapeRendering="crispEdges">
+      role="img" aria-label={label || `QR code for ${text}`} shapeRendering="crispEdges">
       <rect x="-2" y="-2" width={n + 4} height={n + 4} fill="#fff" />
       <path d={d} fill="#1E3A8A" />
     </svg>

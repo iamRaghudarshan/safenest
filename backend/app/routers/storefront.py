@@ -314,8 +314,12 @@ def approve_request(req_id: int, request: Request, body: dict = Body(default={})
             + f"2. Open the download and follow the README inside: one double-click "
               f"installs it.\n"
             f"3. Create your account in the window that opens. That's it.\n\n"
-            f"On your phone: install the {brand} app and tap \"Find my computer\" "
-            f"while on the same Wi-Fi.\n\n"
+            f"On your phone: install the {brand} app.\n"
+            f"  Android: {base}/api/public/download?platform=android\n"
+            f"  iPhone: it installs through TestFlight.\n"
+            f"Then on your computer, click \"Connect my phone\" (Profile, Connect "
+            f"devices), tap \"Scan QR code\" in the phone app and point it at the "
+            f"code.\n\n"
             f"If you are ever asked for a licence key, use this one:\n{token}\n\n"
             f"Thank you.", kind="licence")
         emailed = True

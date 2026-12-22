@@ -1,4 +1,5 @@
 import { FreeChoice, FreeLive, type FreeInfo } from './FreeAddress'
+import ConnectPhone, { PhoneIcon } from './ConnectPhone'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { TimeField } from '../DatePicker'
 import { backdropPref, setBackdropPref } from '../NatureBackdrop'
@@ -35,6 +36,10 @@ export default function Profile() {
   const [exportScope, setExportScope] = useState<ExportScope | null>(null)
   const [brandOpen, setBrandOpen] = useState(false)
   const [webOpen, setWebOpen] = useState(false)
+  const [phoneOpen, setPhoneOpen] = useState(false)
+  // Bumped when the Connect window closes, so the addresses and switches under
+  // it are read again: the window may just have set a web address up.
+  const [devKey, setDevKey] = useState(0)
   const brand = useBranding()
 
   function changeTheme(t: Theme) { setTheme(t); applyTheme(t) }
@@ -181,7 +186,7 @@ export default function Profile() {
         {open.id === 'notify' && <NotificationSettings onOpenHistory={() => go('notifications')} />}
 
         {open.id === 'devices' && <>
-          <AccessSection onOpenWeb={() => setWebOpen(true)} />
+          <AccessSection key={devKey} onOpenWeb={() => setWebOpen(true)} onConnectPhone={() => setPhoneOpen(true)} />
           {/* Photos are uploaded from the Photos screen and the phone app backs
               itself up; this is the one route for an iPhone WITHOUT the app. */}
         </>}
@@ -250,6 +255,13 @@ export default function Profile() {
       {exportScope && <ExportBundle scope={exportScope} onClose={() => setExportScope(null)} />}
       {brandOpen && <BrandingSheet onClose={() => setBrandOpen(false)} />}
       {webOpen && <WebAddress onClose={() => setWebOpen(false)} />}
+      {phoneOpen && <ConnectPhone
+        onClose={() => { setPhoneOpen(false); setDevKey((k) => k + 1) }}
+        onKeepRunning={() => {
+          setPhoneOpen(false); setDevKey((k) => k + 1)
+          setTimeout(() => document.getElementById('keep-running')
+            ?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150)
+        }} />}
     </div>
   )
 }
@@ -261,7 +273,7 @@ const PROFILE_GROUPS: { id: GroupId; label: string; sub: string; icon: string; c
   { id: 'security', label: 'Security', sub: 'Your protections, and how SafeNest was checked', icon: '🛡️', colour: '#14a04a' },
   { id: 'look', label: 'Look & feel', sub: 'Theme, colour and bars', icon: '🎨', colour: '#7c4ddb' },
   { id: 'notify', label: 'Notifications', sub: 'Daily reminder and history', icon: '🔔', colour: '#e08a1e' },
-  { id: 'devices', label: 'Connect devices', sub: 'Web address, Wi-Fi, keep it running', icon: '📶', colour: '#1d8fc4' },
+  { id: 'devices', label: 'Connect devices', sub: 'Connect my phone, web address, keep it running', icon: '📶', colour: '#1d8fc4' },
   { id: 'storage', label: 'Storage & data', sub: 'Space used, lists, move to another computer', icon: '💾', colour: '#5a6478' },
   { id: 'licence', label: 'Licence & updates', sub: 'Licence, version and updates', icon: '🎫', colour: '#c2417a' },
   { id: 'admin', label: 'Administration', sub: 'Users, licences, app name', icon: '🛡️', colour: '#0f8a8a' },
@@ -2283,7 +2295,7 @@ function WebAddress({ onClose }: { onClose: () => void }) {
  *
  *  `/api/hosting/addresses` is public and returns only addresses.
  */
-function AccessSection({ onOpenWeb }: { onOpenWeb: () => void }) {
+function AccessSection({ onOpenWeb, onConnectPhone }: { onOpenWeb: () => void; onConnectPhone: () => void }) {
   const toast = useToast()
   const [a, setA] = useState<{ lan: string; wifi: string; public: string } | null>(null)
   useEffect(() => {
@@ -2306,9 +2318,21 @@ function AccessSection({ onOpenWeb }: { onOpenWeb: () => void }) {
     </button>
   )
 
-  return (
+  return (<>
     <SettingsGroup title="Use it on another device"
-      footer="Install the app on your phone, open it, type one of these addresses, and sign in with the same email and password you use here. This computer has to be switched on — your records live on it, not on any server.">
+      footer="Install the app on your phone, then use Connect my phone above: one QR code signs it in. You can also type one of these addresses into the app and sign in with your email and password. This computer has to be switched on, because your records live on it, not on any server.">
+      {/* The way most people should take: one QR code, nothing typed on the
+          phone. The addresses below stay for typing them by hand. */}
+      <SettingsBlock>
+        <div className="cp-entry">
+          <span className="cp-entry-ic"><PhoneIcon s={22} /></span>
+          <div className="cp-entry-t">
+            <b>Use {appName()} on your phone</b>
+            <span>Scan one QR code with the phone app. No address or password to type.</span>
+          </div>
+          <button type="button" className="cp-entry-go" onClick={onConnectPhone}>Connect my phone</button>
+        </div>
+      </SettingsBlock>
       <SettingsBlock>
         <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 8 }}>This browser</div>
         <ConnectionRow />
@@ -2332,10 +2356,11 @@ function AccessSection({ onOpenWeb }: { onOpenWeb: () => void }) {
       </SettingsBlock>
 
       <WebAddressRow onOpen={onOpenWeb} />
-      <AlwaysOnRow onOpenWeb={onOpenWeb} />
       <LocalNetworkRow />
     </SettingsGroup>
-  )
+    {/* The anchor the Connect window's "Keep it running ›" scrolls to. */}
+    <div id="keep-running"><KeepRunning onSetUp={onConnectPhone} publicUrl={a?.public || ''} /></div>
+  </>)
 }
 
 /** The "Web address" row.
@@ -2388,6 +2413,16 @@ interface AlwaysOn {
     /** The connector is alive but belongs to a service, not to this process. */
     external?: boolean
   }
+  /** "Don't sleep while plugged in" (keepawake.py). Absent on an older server. */
+  awake?: KeepAwake
+}
+
+interface KeepAwake {
+  supported: boolean; enabled: boolean
+  /** True on mains, false on battery, null when the computer cannot say. */
+  on_mains: boolean | null
+  awake_now: boolean
+  reason?: string
 }
 
 interface UpdateState {
@@ -3053,131 +3088,135 @@ function LocalNetworkRow() {
   )
 }
 
-function AlwaysOnRow({ onOpenWeb }: { onOpenWeb: () => void }) {
+/** "Keep it running" (canvas e274beec, the no-sleep board): three things a
+ *  phone needs from this computer at nine in the evening, each shown on its own
+ *  because each fails on its own.
+ *
+ *    Start with this computer      autostart.py: a restart no longer takes it down.
+ *    Don't sleep while plugged in  keepawake.py: nor does the idle timer.
+ *    Reachable from anywhere       the connector; a state, not a switch.
+ *
+ *  Open rather than a collapsed disclosure: these are the switches the Connect
+ *  window points people at, and a half-configured state (serving, but asleep
+ *  or unreachable) should be visible without a tap. */
+function KeepRunning({ onSetUp, publicUrl }: { onSetUp: () => void; publicUrl: string }) {
   const toast = useToast()
   const [st, setSt] = useState<AlwaysOn | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<'' | 'start' | 'awake'>('')
 
-  const load = useCallback(() => {
+  useEffect(() => {
     api<AlwaysOn>('/api/hosting/always-on').then(setSt).catch(() => setSt(null))
   }, [])
-  useEffect(() => { load() }, [load])
 
+  // Managers only (the server says no to anyone else), and nothing to show
+  // until it has answered.
   if (!st) return null
 
-  async function toggle() {
-    setBusy(true)
+  const on = st.startup.enabled
+  // Installed by install-services.ps1 as a SYSTEM task, or by whoever set this
+  // machine up. Either way it is not ours to switch off: a switch here would
+  // report success and change nothing.
+  const managed = !!st.startup.managed
+  const tunnelOk = st.tunnel.running
+  const aw = st.awake
+
+  async function toggleStart() {
+    setBusy('start')
     try {
-      const next = st!.startup.enabled
-        ? await api<AlwaysOn>('/api/hosting/always-on', { method: 'DELETE' })
-        : await api<AlwaysOn>('/api/hosting/always-on', { method: 'POST' })
-      setSt(next)
+      const next = await api<AlwaysOn>('/api/hosting/always-on', { method: on ? 'DELETE' : 'POST' })
+      setSt((s) => ({ ...next, awake: next.awake ?? s?.awake }))
       toast(next.startup.enabled
         ? `${appName()} will start when this computer starts`
         : 'It will no longer start on its own')
     } catch (e) { toast(errorMessage(e, 'Could not change that')) }
-    finally { setBusy(false) }
+    finally { setBusy('') }
   }
 
-  const on = st.startup.enabled
-  const tunnelOk = st.tunnel.running
-  // Installed by install-services.ps1 as a SYSTEM task, or by whoever set this
-  // machine up. Either way it is not ours to switch off, and the toggle below
-  // would report success and change nothing.
-  const managed = !!st.startup.managed
-  const external = !!st.tunnel.external
+  async function toggleAwake() {
+    if (!aw) return
+    setBusy('awake')
+    try {
+      const r = await api<{ awake: KeepAwake }>('/api/hosting/keep-awake', { method: aw.enabled ? 'DELETE' : 'POST' })
+      setSt((s) => (s ? { ...s, awake: r.awake } : s))
+      toast(r.awake.enabled
+        ? 'This computer stays awake while it is plugged in'
+        : 'This computer sleeps as usual again')
+    } catch (e) { toast(errorMessage(e, 'Could not change that')) }
+    finally { setBusy('') }
+  }
 
   return (
-    <SettingsDisclosure icon="🖥️" tint={on ? 'var(--ok)' : 'var(--ink-faint)'}
-      label="Keep it running"
-      sub={on
-        ? (tunnelOk
-            ? (managed
-                ? 'Runs as a background service, and is reachable from anywhere'
-                : 'Starts with this computer, and is reachable from anywhere')
-            : 'Starts with this computer, but nothing outside can reach it')
-        : 'Only runs while you have it open'}
-      // The half-configured case is the one that causes trouble: told to serve,
-      // and unreachable. That is a broken promise, so it badges.
-      attention={on && !tunnelOk}>
-
-      <SettingsBlock>
-        <p className="form-hint" style={{ marginTop: 0 }}>
-          {/* "No administrator rights needed" describes the per-user mechanism
-              this app can set up itself. On a machine where a SYSTEM task
-              already does the job it is a flat contradiction of the sentence
-              below it, which says the opposite. */}
-          {!st.startup.supported
-            ? st.startup.reason
-            : managed
-              ? `${appName()} is already installed to run whenever this computer is on, whether or not anybody signs in.`
-              : `With this on, ${appName()} starts by itself whenever you switch this computer on — so your records are reachable from anywhere without you opening anything. No administrator rights needed.`}
-        </p>
-        <div className="ao">
-          <div className={`ao-state${on ? ' on' : ''}`}>
-            <span className="ao-dot" aria-hidden="true" />
-            <div>
-              <b>{managed
-                ? 'Runs as a background service'
-                : on ? 'Starts with this computer' : 'Only runs when you open it'}</b>
-              <span>{on
-                ? 'Switch the computer on and it is serving.'
-                : 'Close it or restart, and your address stops answering.'}</span>
-            </div>
-          </div>
-
-          {/* No toggle when something else owns it. Turning a SYSTEM scheduled
-              task off needs administrator rights this app does not have, so the
-              button would have reported success and stopped nothing. */}
-          {managed ? (
-            <p className="form-hint" style={{ marginBottom: 0 }}>
-              This was set up outside the app and keeps running even when nobody is
-              signed in — which is what you want on a machine acting as a server.
-              To change it, use the uninstall script that installed it.
-            </p>
-          ) : (
-            <button className={on ? 'btn ghost block' : 'btn block'} disabled={busy || !st.startup.supported}
-              onClick={toggle}>
-              {busy ? 'Working…' : on ? 'Stop starting automatically' : 'Start with my computer'}
-            </button>
-          )}
-
-          {/* The second half of the promise. Starting at login is no use if the
-              connector is not running, so say which piece is missing. */}
-          <div className={`ao-state${tunnelOk ? ' on' : ''}`} style={{ marginTop: 12 }}>
-            <span className="ao-dot" aria-hidden="true" />
-            <div>
-              <b>{tunnelOk ? 'Reachable from anywhere' : 'On this network only'}</b>
-              <span>{tunnelOk
-                ? (external
-                    ? 'The connector is up, run as its own service.'
-                    : 'The connection to your web address is up.')
-                : st.tunnel.installed
-                  ? 'No web address set up yet.'
-                  : 'The Cloudflare connector is not installed on this computer.'}</span>
-            </div>
-          </div>
-          {!tunnelOk && (
-            <button className="btn ghost block" style={{ marginTop: 8 }} onClick={onOpenWeb}>
-              Set up my web address
-            </button>
-          )}
-
-          {/* "Delete that file" is true of the per-user .cmd this app writes and
-              false of a scheduled task, which is not a file and needs admin
-              rights to remove. Saying it anyway would send somebody looking for
-              a file that is not there. */}
-          {on && st.startup.path && (
-            <p className="form-hint" style={{ marginBottom: 0 }}>
-              {managed
-                ? <>Registered as <code>{st.startup.path}</code>.</>
-                : <>Recorded in <code>{st.startup.path}</code> — you can delete that
-                   file yourself at any time.</>}
-            </p>
-          )}
+    <SettingsGroup title="Keep it running">
+      <div className="kr">
+        <div className="set-row">
+          <span className="fa-tile sm green"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M12 3v8" /><path d="M6.4 6.6a8 8 0 1 0 11.2 0" /></svg></span>
+          <span className="set-text">
+            <span className="set-label">Start with this computer</span>
+            <span className="set-sub">{!st.startup.supported
+              ? st.startup.reason
+              : managed
+                ? 'Runs as a background service, even when nobody is signed in. To change it, use the script that installed it.'
+                : 'Opens by itself when you switch the computer on.'}</span>
+            {on && !managed && st.startup.path && (
+              <span className="set-sub">Saved as <code>{st.startup.path}</code>. Deleting that file turns it off too.</span>
+            )}
+          </span>
+          {managed
+            ? <span className="cp-pill green">Service</span>
+            : <Toggle checked={on} label="Start with this computer" disabled={busy !== '' || !st.startup.supported}
+                onClick={toggleStart} />}
         </div>
-      </SettingsBlock>
-    </SettingsDisclosure>
+
+        {aw && (
+          <div className={`set-row top${aw.supported ? ' new' : ''}`}>
+            <span className="fa-tile sm amber"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg></span>
+            <span className="set-text">
+              <span className="kr-l"><span className="set-label">Don’t sleep while plugged in</span>{aw.supported && <span className="kr-new">NEW</span>}</span>
+              <span className="set-sub">{aw.supported
+                ? 'Your phone can reach your photos and files at any hour. The screen still turns off. On battery, or with a laptop’s lid closed, it sleeps as usual.'
+                : aw.reason}</span>
+              {aw.enabled && (aw.awake_now
+                ? <span className="kr-state ok">Plugged in, staying awake now</span>
+                : <span className="kr-state warn">On battery now, so it can sleep</span>)}
+            </span>
+            <Toggle checked={aw.enabled} label="Don’t sleep while plugged in" disabled={busy !== '' || !aw.supported}
+              onClick={toggleAwake} />
+          </div>
+        )}
+
+        <div className="set-row">
+          <span className="fa-tile sm blue"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18" /></svg></span>
+          <span className="set-text">
+            <span className="set-label">Reachable from anywhere</span>
+            <span className="set-sub">{tunnelOk
+              ? (publicUrl ? `${publicUrl.replace(/^https?:\/\//, '')} is up.` : 'Your web address is up.')
+              : st.tunnel.installed
+                ? 'No web address yet. Your phone works on home Wi-Fi only.'
+                : 'The Cloudflare connector is not on this computer yet.'}</span>
+          </span>
+          {tunnelOk
+            ? <span className="cp-pill green">Live</span>
+            : <button type="button" className="cp-pill-btn" onClick={onSetUp}>Set up</button>}
+        </div>
+
+        <SettingsBlock>
+          <div className="fa-tip"><b aria-hidden="true">i</b>
+            <span>{managed
+              ? 'The background service was installed outside the app. The other switch needs no administrator rights.'
+              : 'No administrator rights needed. Turning these off puts the computer back to how it was.'}</span>
+          </div>
+        </SettingsBlock>
+      </div>
+    </SettingsGroup>
+  )
+}
+
+function Toggle({ checked, label, disabled, onClick }: {
+  checked: boolean; label: string; disabled?: boolean; onClick: () => void
+}) {
+  return (
+    <button type="button" className={`switch${checked ? ' on' : ''}`} role="switch" aria-checked={checked}
+      aria-label={label} disabled={disabled} onClick={onClick}><span /></button>
   )
 }
 

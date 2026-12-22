@@ -23,7 +23,7 @@ from pathlib import Path
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
-from .. import autostart, ist, tunnelrun, weburl
+from .. import autostart, ist, keepawake, tunnelrun, weburl
 from ..config import settings
 from ..database import get_db
 from ..helpers import audit
@@ -307,7 +307,7 @@ def auto_setup(request: Request, body: dict = Body(...),
     the whole zone, which is far more than this app should hold on to; the tunnel
     token it produces is scoped to one tunnel and is the only thing kept.
     """
-    from .. import cfsetup, tunnelrun
+    from .. import cfbinary, cfsetup, tunnelrun
 
     raw = (body.get("public_url") or body.get("domain") or "").strip()
     token = (body.get("cf_api_token") or "").strip()
@@ -323,6 +323,15 @@ def auto_setup(request: Request, body: dict = Body(...),
     except ValueError as exc:
         raise HTTPException(422, str(exc))
     host = weburl.hostname_of(url)
+
+    # The connector first, as the free address does: a computer that has never
+    # had cloudflared gets Cloudflare's own signed copy here, instead of being
+    # sent to a terminal afterwards. Nothing is created in Cloudflare if this
+    # cannot be had.
+    try:
+        cfbinary.ensure()
+    except cfbinary.ConnectorError as exc:
+        raise HTTPException(422, str(exc))
 
     try:
         result = cfsetup.setup(token, host, port=_request_port(request),
@@ -553,7 +562,8 @@ def always_on(user: User = Depends(_manager)):
     combined "on/off" would hide a half-set-up state, which is exactly the state
     that produces "my address stopped working and I don't know why".
     """
-    return {"startup": autostart.status(), "tunnel": tunnelrun.status()}
+    return {"startup": autostart.status(), "tunnel": tunnelrun.status(),
+            "awake": keepawake.status()}
 
 
 @router.post("/always-on")
@@ -579,6 +589,29 @@ def disable_always_on(request: Request, admin: User = Depends(_manager),
     audit(db, admin.id, "autostart_off", "hosting", 1, {"label": "disabled"},
           request=request)
     return {"startup": st, "tunnel": tunnelrun.status()}
+
+
+@router.post("/keep-awake")
+def enable_keep_awake(request: Request, admin: User = Depends(_manager),
+                      db: Session = Depends(get_db)):
+    """Don't sleep while plugged in. No administrator rights -- see keepawake.py."""
+    try:
+        st = keepawake.set_enabled(True)
+    except RuntimeError as exc:
+        raise HTTPException(422, str(exc))
+    audit(db, admin.id, "keepawake_on", "hosting", 1, {"label": "on"}, request=request)
+    return {"awake": st}
+
+
+@router.delete("/keep-awake")
+def disable_keep_awake(request: Request, admin: User = Depends(_manager),
+                       db: Session = Depends(get_db)):
+    try:
+        st = keepawake.set_enabled(False)
+    except RuntimeError as exc:
+        raise HTTPException(422, str(exc))
+    audit(db, admin.id, "keepawake_off", "hosting", 1, {"label": "off"}, request=request)
+    return {"awake": st}
 
 
 # ------------------------------------------------- a free address from the supplier

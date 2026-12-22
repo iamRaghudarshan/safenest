@@ -527,6 +527,95 @@ def redeem_handoff(body: dict = Body(...), request: Request = None,
             "modules": modules_for(user, db)}
 
 
+# ---------------------------------------------------------------------------
+# Pairing a phone by QR code ("Connect my phone").
+#
+# The computer shows a QR code; the phone app scans it and is signed in, with
+# nothing typed. The code inside is a handoff code with three differences:
+#
+#   * it lives two minutes, not ninety seconds: it has to survive somebody
+#     fetching their phone, unlocking it and opening the app;
+#   * it carries a pairing id, so the screen showing the code can ask whether
+#     it has been used and say "connected" the moment the phone is in, without
+#     the code itself ever travelling in a status request;
+#   * it is redeemed by the phone app, never by a browser.
+#
+# Holding the code IS being this user, which is why the screen says so beside
+# it, why it dies on first use, why only its hash is stored, and why it is
+# bound to the token_version (a password change kills an outstanding code).
+
+PAIR_SECONDS = 120
+PAIR_DONE_SECONDS = 600
+
+
+def _pair_key(code: str) -> str:
+    import hashlib
+    return "pair:" + hashlib.sha256(code.encode()).hexdigest()
+
+
+def _pair_done_key(pair_id: str) -> str:
+    import hashlib
+    return "pairdone:" + hashlib.sha256(pair_id.encode()).hexdigest()
+
+
+def _device_label(raw) -> str:
+    """What the phone calls itself, cut down to something safe to show."""
+    text = "".join(ch if ch.isprintable() else " " for ch in str(raw or ""))
+    return " ".join(text.split())[:60]
+
+
+@router.post("/pair")
+def pair_start(request: Request, user: User = Depends(get_current_user)):
+    """A one-time code for the QR code a phone scans to sign in as this user."""
+    rate_limit(request, "pair", limit=30, window=300, per=str(user.id))
+    code = secrets.token_urlsafe(24)
+    pair_id = secrets.token_urlsafe(16)
+    entry = [user.id, int(user.token_version or 0), pair_id]
+    shared_state.update(_pair_key(code), lambda _c: (entry, None), ttl=PAIR_SECONDS)
+    return {"code": code, "id": pair_id, "expires_in": PAIR_SECONDS}
+
+
+@router.post("/pair/status")
+def pair_status(request: Request, body: dict = Body(...),
+                user: User = Depends(get_current_user)):
+    """Has the phone used the code yet? Only ever answers the user who made it."""
+    rate_limit(request, "pair-status", limit=240, window=300, per=str(user.id))
+    pair_id = str(body.get("id") or "")[:64]
+    done = shared_state.get(_pair_done_key(pair_id)) if pair_id else None
+    if isinstance(done, dict) and done.get("uid") == user.id:
+        return {"state": "connected", "device": done.get("device") or "",
+                "at": done.get("at") or ""}
+    return {"state": "waiting"}
+
+
+@router.post("/pair/redeem")
+def pair_redeem(body: dict = Body(...), request: Request = None,
+                db: Session = Depends(get_db)):
+    """The phone spends the scanned code for a session. Single use; 401 otherwise."""
+    rate_limit(request, "pair-redeem", limit=20, window=300)
+    code = str(body.get("code") or "")[:200]
+    # Read and delete in one step, so two phones racing for one code cannot
+    # both get in.
+    entry = shared_state.update(_pair_key(code), lambda c: (None, c), ttl=0) if code else None
+    expired = HTTPException(status.HTTP_401_UNAUTHORIZED,
+                            "That code has expired. Show a new one on your computer "
+                            "and scan it again.")
+    if not entry or len(entry) != 3:
+        raise expired
+    uid, ver, pair_id = entry
+    user = db.query(User).filter(User.id == uid).first()
+    if not user or user.status != "active" or int(user.token_version or 0) != ver:
+        raise expired
+    device = _device_label(body.get("device")) or "Phone"
+    shared_state.update(
+        _pair_done_key(pair_id),
+        lambda _c: ({"uid": user.id, "device": device, "at": ist.fmt(ist.now())}, None),
+        ttl=PAIR_DONE_SECONDS)
+    audit(db, user.id, "login_pair", "user", user.id, {"label": device}, request=request)
+    return {"token": create_token(user), "user": public_user(user),
+            "modules": modules_for(user, db)}
+
+
 class ProfileIn(BaseModel):
     name: str
 

@@ -22,7 +22,7 @@ from .routers import (activity, admin, alerts, auth, branding, autoimports, conn
                       expenses, gallery, licences, loans, mail, memories, notes, notifications, people, reminders,
                       track,
                       resources, search, sheets, docs, mobile, storage, storefront, support, sync, system, todos, vault)
-from . import autoimport, autostart, backup, errorlog, hosts, indexer, ist, licensing, mailer, scheduler, tunnelrun
+from . import autoimport, autostart, backup, errorlog, hosts, indexer, ist, keepawake, licensing, mailer, scheduler, tunnelrun
 
 
 def _sqlite_topup() -> int:
@@ -949,6 +949,14 @@ def _on_startup() -> None:
     # tool that merely inspects the app would start a tunnel.
     tunnelrun.start()
 
+    # "Don't sleep while plugged in" (Profile > Keep it running). Off unless the
+    # owner turned it on; the thread only follows a marker file beside the data.
+    try:
+        keepawake.start(settings.sqlite_path.parent if settings.is_sqlite
+                        else BACKEND_DIR / "data")
+    except Exception as e:
+        print(f"[keep-awake] could not start: {e}")
+
     # A licensed copy IS somebody's personal server, so it starts with their
     # computer from day one rather than waiting to be told. Done once: if they
     # turn it off, it stays off.
@@ -966,6 +974,7 @@ def _on_startup() -> None:
 def _on_shutdown() -> None:
     _stop_licence.set()
     tunnelrun.stop()
+    keepawake.stop()
 
 
 # Content-Security-Policy for the built SPA. 'unsafe-inline' is needed for styles
