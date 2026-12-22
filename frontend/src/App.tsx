@@ -126,13 +126,11 @@ function Sidebar() {
   // Photos and Files lead (they are what SafeNest is for); the rest follow.
   const LEAD: string[] = ['gallery', 'documents']
   const leadLabel: Record<string, string> = { gallery: 'Media', documents: 'Files' }
-  // Each group in its own colour (the same as the top menu's groups): a
-  // numbered heading and a coloured rail down the group (design C, 14 Dec 2026).
-  // Numbered after the empty groups are dropped, so they always read 1, 2, 3.
-  let shown = 0
+  // A plain heading per group with a hairline after it; each row's icon sits
+  // in a tile tinted with its module's colour (design B, 22 Dec 2026).
   const group = (label: string, tone: string, items: React.ReactNode[]) => items.length === 0 ? null : (
     <div key={label} className="sb-sec" style={{ '--sbt': tone } as React.CSSProperties}>
-      <div className="sb-label"><em className="sb-num" aria-hidden="true">{++shown}</em><span className="sb-name">{label}</span></div>
+      <div className="sb-label"><span className="sb-name">{label}</span></div>
       <div className="sb-group">{items}</div>
     </div>
   )

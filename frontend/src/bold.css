@@ -2498,44 +2498,44 @@ html[data-topbar='colour'] .ab-conn { background: rgba(255, 255, 255, .18); colo
    below date pickers and scrims (120+). */
 html .appbar:has(.dd-pop), html[data-menu] .topnav:has(.dd-pop) { z-index: 100; }   /* as specific as html[data-menu='top'] .topnav */
 
-/* Side menu, design C (14 Dec 2026): each group has a numbered heading in its
-   colour and a coloured rail down its rows; the open page is a tint of that
-   colour with a bar on the rail. --sbt is the group's colour (App.tsx). */
-.sidebar .sb-sec { --sbt-soft: color-mix(in srgb, var(--sbt, #64748b) 28%, transparent); }
-.sidebar .sb-label { display: flex; align-items: center; gap: 8px; margin: 14px 0 4px; padding: 0 2px;
-  font-size: 12px; font-weight: 800; letter-spacing: 0; text-transform: none; color: var(--sbt, #64748b); }
+/* Side menu, design B "colour tiles" (22 Dec 2026, chosen from eight on a
+   design canvas). Each icon sits in a small tile tinted with its module's
+   colour (--nc); the open page is a raised white row whose tile fills solid.
+   Group headings are plain sentence-case words with a hairline after them:
+   no numbers, no rails. --sbt is still set per group but no longer drawn. */
+@media (min-width: 1024px) {
+  html:not([data-sidebar='colour']) .sidebar { background: #f7f8fb; }
+}
+.sidebar .sb-label { display: flex; align-items: center; gap: 8px; margin: 14px 0 4px; padding: 0 8px;
+  font-size: 12px; font-weight: 700; letter-spacing: 0; text-transform: none; color: #374151; }
 .sidebar .sb-sec:first-child .sb-label { margin-top: 6px; }
-.sidebar .sb-label::before, .sidebar .sb-label::after { display: none !important; }
-.sidebar .sb-num { font-style: normal; width: 20px; height: 20px; border-radius: 6px; flex: none; display: grid; place-items: center;
-  background: var(--sbt, #64748b); color: #fff; font-size: 10.5px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.sidebar .sb-group { margin-left: 9px; padding-left: 8px; border-left: 3px solid var(--sbt-soft); gap: 1px; }
-.sidebar .sb-group .snav-row { border-bottom: 0; padding: 0; position: relative; }
-/* Light sidebar text; the dark layer at the end of this file sets its dark-mode colours. */
-.sidebar .sb-sec .snav { color: #334155; }
-.sidebar .sb-sec .snav:hover { background: color-mix(in srgb, var(--sbt) 8%, transparent); color: #0f172a; }
-.sidebar .sb-sec .snav.on, .sidebar .sb-sec .snav.on:hover {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--sbt) 16%, transparent), transparent);
-  color: var(--sbt); font-weight: 800; box-shadow: none; }
-.sidebar .sb-sec .snav.on .snav-ic { color: var(--nc); }
-.sidebar .sb-group .snav-row:has(.snav.on)::before { content: ''; position: absolute; left: -11.5px; top: 6px; bottom: 6px;
-  width: 4px; border-radius: 4px; background: var(--sbt); }
+.sidebar .sb-label::before { display: none !important; }
+.sidebar .sb-label::after { content: '' !important; display: block !important; flex: 1; height: 1px; background: #e3e6ee; }
+.sidebar .sb-num { display: none; }
+.sidebar .sb-group { margin-left: 0; padding-left: 0; border-left: 0; gap: 1px; }
+.sidebar .sb-group .snav-row { border-bottom: 0; padding: 0; }
+.sidebar .sb-sec .snav { height: 38px; padding: 0 8px; gap: 11px; border-radius: 10px; font-size: 13.5px; font-weight: 500; color: #1f2937; }
+.sidebar .sb-sec .snav-ic { width: 28px; height: 28px; flex: 0 0 28px; border-radius: 8px; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--nc) 12%, transparent) !important; color: var(--nc); }
+.sidebar .sb-sec .snav-ic svg { width: 16px; height: 16px; stroke-width: 2; }
+.sidebar .sb-sec .snav:hover { background: color-mix(in srgb, #fff 70%, transparent); color: #0f172a; }
+.sidebar .sb-sec .snav.on, .sidebar .sb-sec .snav.on:hover { background: #fff; color: #0f172a; font-weight: 600;
+  box-shadow: 0 1px 3px rgba(16, 24, 40, .10); }
+.sidebar .sb-sec .snav.on .snav-ic { background: var(--nc) !important; color: #fff; }
 
-/* Coloured sidebar: lighter tints of the same colours. */
-html[data-sidebar='colour'] .sidebar .sb-sec { --sbt-light: color-mix(in srgb, var(--sbt) 50%, #fff); --sbt-soft: rgba(255, 255, 255, .18); }
-html[data-sidebar='colour'] .sidebar .sb-label { color: var(--sbt-light); }
-html[data-sidebar='colour'] .sidebar .sb-sec .snav { color: rgba(255, 255, 255, .88); }
+/* Coloured sidebar: glass tiles on the brand colour. */
+html[data-sidebar='colour'] .sidebar .sb-label { color: rgba(255, 255, 255, .7); }
+html[data-sidebar='colour'] .sidebar .sb-label::after { background: rgba(255, 255, 255, .16); }
+html[data-sidebar='colour'] .sidebar .sb-sec .snav { color: rgba(255, 255, 255, .92); }
+html[data-sidebar='colour'] .sidebar .sb-sec .snav-ic { background: rgba(255, 255, 255, .14) !important; color: #fff; }
 html[data-sidebar='colour'] .sidebar .sb-sec .snav:hover { background: rgba(255, 255, 255, .10); color: #fff; }
 html[data-sidebar='colour'] .sidebar .sb-sec .snav.on, html[data-sidebar='colour'] .sidebar .sb-sec .snav.on:hover {
-  background: linear-gradient(90deg, rgba(255, 255, 255, .20), rgba(255, 255, 255, .04)); color: #fff; }
-html[data-sidebar='colour'] .sidebar .sb-sec .snav.on .snav-ic { color: var(--sbt-light); }
-html[data-sidebar='colour'] .sidebar .sb-group .snav-row:has(.snav.on)::before { background: var(--sbt-light); }
+  background: #fff; color: var(--poso-800); box-shadow: 0 4px 12px rgba(0, 0, 0, .2); }
+html[data-sidebar='colour'] .sidebar .sb-sec .snav.on .snav-ic { background: var(--nc) !important; color: #fff; }
 
-/* Collapsed to icons: the number alone heads each group, no rail. */
-html[data-sbcollapsed='1'] .sidebar .sb-label { justify-content: center; margin: 10px 0 4px; padding: 0; }
-html[data-sbcollapsed='1'] .sidebar .sb-name { display: none; }
-html[data-sbcollapsed='1'] .sidebar .sb-num { font-size: 10.5px; }
-html[data-sbcollapsed='1'] .sidebar .sb-group { margin-left: 0; padding-left: 0; border-left: 0; }
-html[data-sbcollapsed='1'] .sidebar .sb-group .snav-row:has(.snav.on)::before { display: none; }
+/* Collapsed to icons: tiles only, headings shrink to a hairline. */
+html[data-sbcollapsed='1'] .sidebar .sb-label { margin: 10px 4px 4px; padding: 0; font-size: 0; }
+html[data-sbcollapsed='1'] .sidebar .sb-sec .snav { justify-content: center; padding: 0; gap: 0; }
 
 /* ================================================================ DARK MODE
    Tinted surfaces mix with --mix-paper / --mix-ink instead of #fff / #000, so
@@ -2552,14 +2552,14 @@ html[data-sbcollapsed='1'] .sidebar .sb-group .snav-row:has(.snav.on)::before { 
 @media (min-width: 1024px) {
   :root[data-theme='dark']:not([data-sidebar='colour']) .sidebar { background: #12131f; box-shadow: inset -1px 0 0 var(--line); }
 }
+:root[data-theme='dark']:not([data-sidebar='colour']) .sidebar { background: #12131f; }
 :root[data-theme='dark']:not([data-sidebar='colour']) .sidebar .sb-sec .snav { color: #cbd5e1; }
-:root[data-theme='dark']:not([data-sidebar='colour']) .sidebar .sb-sec .snav:hover { color: #fff; background: color-mix(in srgb, var(--sbt) 16%, transparent); }
-:root[data-theme='dark']:not([data-sidebar='colour']) .sidebar .sb-label { color: color-mix(in srgb, var(--sbt) 62%, #fff); }
-:root[data-theme='dark']:not([data-sidebar='colour']) .sidebar .sb-sec .snav.on, :root[data-theme='dark']:not([data-sidebar='colour']) .sidebar .sb-sec .snav.on:hover {
-  color: color-mix(in srgb, var(--sbt) 55%, #fff); background: linear-gradient(90deg, color-mix(in srgb, var(--sbt) 30%, transparent), transparent); }
-:root[data-theme='dark']:not([data-sidebar='colour']) .sidebar .sb-sec .snav-ic { color: color-mix(in srgb, var(--nc) 75%, #fff); }
-:root[data-theme='dark']:not([data-sidebar='colour']) .sidebar .sb-group { border-left-color: color-mix(in srgb, var(--sbt) 40%, transparent); }
-:root[data-theme='dark']:not([data-sidebar='colour']) .sidebar .sb-group .snav-row:has(.snav.on)::before { background: color-mix(in srgb, var(--sbt) 70%, #fff); }
+:root[data-theme='dark']:not([data-sidebar='colour']) .sidebar .sb-sec .snav:hover { color: #fff; background: rgba(255, 255, 255, .05); }
+:root[data-theme='dark']:not([data-sidebar='colour']) .sidebar .sb-label { color: #94a3b8; }
+:root[data-theme='dark']:not([data-sidebar='colour']) .sidebar .sb-label::after { background: rgba(255, 255, 255, .08); }
+:root[data-theme='dark']:not([data-sidebar='colour']) .sidebar .sb-sec .snav-ic { background: color-mix(in srgb, var(--nc) 22%, transparent) !important; color: color-mix(in srgb, var(--nc) 70%, #fff); }
+:root[data-theme='dark']:not([data-sidebar='colour']) .sidebar .sb-sec .snav.on, :root[data-theme='dark']:not([data-sidebar='colour']) .sidebar .sb-sec .snav.on:hover { color: #fff; background: rgba(255, 255, 255, .09); box-shadow: none; }
+:root[data-theme='dark']:not([data-sidebar='colour']) .sidebar .sb-sec .snav.on .snav-ic { background: var(--nc) !important; color: #fff; }
 /* Connection pill and panel, sign-in strip */
 :root[data-theme='dark'] .ab-conn.lan, :root[data-theme='dark'] .cx-now.lan, :root[data-theme='dark'] .ln-connect.lan { background: rgba(22, 163, 74, .16); color: #86efac; }
 :root[data-theme='dark'] .ab-conn.net, :root[data-theme='dark'] .cx-now.net, :root[data-theme='dark'] .ln-connect.net { background: rgba(37, 99, 235, .18); color: #93c5fd; }
@@ -2610,14 +2610,14 @@ html[data-sbcollapsed='1'] .sidebar .sb-group .snav-row:has(.snav.on)::before { 
 @media (min-width: 1024px) {
   :root:not([data-theme='light']):not([data-sidebar='colour']) .sidebar { background: #12131f; box-shadow: inset -1px 0 0 var(--line); }
 }
+:root:not([data-theme='light']):not([data-sidebar='colour']) .sidebar { background: #12131f; }
 :root:not([data-theme='light']):not([data-sidebar='colour']) .sidebar .sb-sec .snav { color: #cbd5e1; }
-:root:not([data-theme='light']):not([data-sidebar='colour']) .sidebar .sb-sec .snav:hover { color: #fff; background: color-mix(in srgb, var(--sbt) 16%, transparent); }
-:root:not([data-theme='light']):not([data-sidebar='colour']) .sidebar .sb-label { color: color-mix(in srgb, var(--sbt) 62%, #fff); }
-:root:not([data-theme='light']):not([data-sidebar='colour']) .sidebar .sb-sec .snav.on, :root:not([data-theme='light']):not([data-sidebar='colour']) .sidebar .sb-sec .snav.on:hover {
-  color: color-mix(in srgb, var(--sbt) 55%, #fff); background: linear-gradient(90deg, color-mix(in srgb, var(--sbt) 30%, transparent), transparent); }
-:root:not([data-theme='light']):not([data-sidebar='colour']) .sidebar .sb-sec .snav-ic { color: color-mix(in srgb, var(--nc) 75%, #fff); }
-:root:not([data-theme='light']):not([data-sidebar='colour']) .sidebar .sb-group { border-left-color: color-mix(in srgb, var(--sbt) 40%, transparent); }
-:root:not([data-theme='light']):not([data-sidebar='colour']) .sidebar .sb-group .snav-row:has(.snav.on)::before { background: color-mix(in srgb, var(--sbt) 70%, #fff); }
+:root:not([data-theme='light']):not([data-sidebar='colour']) .sidebar .sb-sec .snav:hover { color: #fff; background: rgba(255, 255, 255, .05); }
+:root:not([data-theme='light']):not([data-sidebar='colour']) .sidebar .sb-label { color: #94a3b8; }
+:root:not([data-theme='light']):not([data-sidebar='colour']) .sidebar .sb-label::after { background: rgba(255, 255, 255, .08); }
+:root:not([data-theme='light']):not([data-sidebar='colour']) .sidebar .sb-sec .snav-ic { background: color-mix(in srgb, var(--nc) 22%, transparent) !important; color: color-mix(in srgb, var(--nc) 70%, #fff); }
+:root:not([data-theme='light']):not([data-sidebar='colour']) .sidebar .sb-sec .snav.on, :root:not([data-theme='light']):not([data-sidebar='colour']) .sidebar .sb-sec .snav.on:hover { color: #fff; background: rgba(255, 255, 255, .09); box-shadow: none; }
+:root:not([data-theme='light']):not([data-sidebar='colour']) .sidebar .sb-sec .snav.on .snav-ic { background: var(--nc) !important; color: #fff; }
 /* Connection pill and panel, sign-in strip */
 :root:not([data-theme='light']) .ab-conn.lan, :root:not([data-theme='light']) .cx-now.lan, :root:not([data-theme='light']) .ln-connect.lan { background: rgba(22, 163, 74, .16); color: #86efac; }
 :root:not([data-theme='light']) .ab-conn.net, :root:not([data-theme='light']) .cx-now.net, :root:not([data-theme='light']) .ln-connect.net { background: rgba(37, 99, 235, .18); color: #93c5fd; }
