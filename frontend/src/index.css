@@ -4065,11 +4065,31 @@ html.on-auth .auth-bg { opacity: 0.3; }
 .cdf button:focus-visible, .cdf-pop button:focus-visible, .cdf-sw input:focus-visible { outline: 2px solid #db2777; outline-offset: 2px; }
 .cd-none { padding: 18px; text-align: center; font-size: 13px; color: var(--ink-soft); border: 1px dashed var(--line); border-radius: 12px; }
 .cd-none button { border: 0; background: none; color: #db2777; font-weight: 700; cursor: pointer; padding: 0; font-size: 13px; }
-.cd-grp-row td { background: color-mix(in srgb, var(--line) 45%, transparent); padding: 7px 12px !important; text-align: left !important; cursor: default; }
-.cd-grp-row b, .cd-grp-h b { font-size: 13px; font-weight: 800; color: var(--ink); margin-right: 10px; }
-.cd-grp-row span, .cd-grp-h span { font-size: 12px; font-weight: 600; color: var(--ink-soft); }
+.cd-grp-row td { background: var(--bg-elev, #fff) !important; padding: 0 !important; text-align: left !important; cursor: default;
+  border-top: 10px solid var(--bg, #f4f5fb) !important; }
+thead + tbody > .cd-grp-row td { border-top-width: 0 !important; }
+/* One bank's heading: a band tinted with the bank's colour (--gc). */
+.cd-grp { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px;
+  background: color-mix(in srgb, var(--gc) 9%, var(--bg-elev, #fff)); border-bottom: 1px solid color-mix(in srgb, var(--gc) 22%, transparent); }
+.cd-grp-h .cd-grp { border-radius: 12px; border: 1px solid color-mix(in srgb, var(--gc) 22%, transparent); }
+.cd-grp-av { width: 30px; height: 30px; flex: none; border-radius: 9px; display: grid; place-items: center;
+  background: var(--gc); color: #fff; font-size: 11.5px; font-weight: 800; letter-spacing: .02em; }
+.cd-grp > b { font-size: 14.5px; font-weight: 800; color: color-mix(in srgb, var(--gc) 78%, var(--ink)); }
+.cd-grp-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.cd-chip { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 99px; white-space: nowrap; font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--gc) 70%, var(--ink)); background: color-mix(in srgb, var(--gc) 13%, transparent); }
+.cd-chip.due { color: #b45309; background: #fef3c7; }
+.cd-chip.ok { color: #15803d; background: #dcfce7; }
+:root[data-theme='dark'] .cd-grp > b, :root[data-theme='dark'] .cd-chip { color: color-mix(in srgb, var(--gc) 45%, #fff); }
+:root[data-theme='dark'] .cd-chip.due { color: #fcd34d; background: rgba(245, 158, 11, .18); }
+:root[data-theme='dark'] .cd-chip.ok { color: #86efac; background: rgba(22, 163, 74, .18); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .cd-grp > b, :root:not([data-theme='light']) .cd-chip { color: color-mix(in srgb, var(--gc) 45%, #fff); }
+  :root:not([data-theme='light']) .cd-chip.due { color: #fcd34d; background: rgba(245, 158, 11, .18); }
+  :root:not([data-theme='light']) .cd-chip.ok { color: #86efac; background: rgba(22, 163, 74, .18); }
+}
 .cd-groups { display: flex; flex-direction: column; gap: 16px; }
-.cd-grp-h { margin: 0 2px 8px; display: flex; align-items: baseline; flex-wrap: wrap; }
+.cd-grp-h { margin: 0 0 8px; font: inherit; }
 .cd-bank { font-weight: 700; white-space: nowrap; }
 .cd-faint { color: var(--ink-faint); font-weight: 500; }
 .cd-bank-h button { border: 0; background: none; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; padding: 0; display: inline-flex; gap: 6px; align-items: center; }

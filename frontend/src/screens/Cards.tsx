@@ -209,10 +209,10 @@ function CardTable({ groups, bestId, onOpen, onPay, grouped, onGroup }: {
             <th>Till bill</th><th>To pay</th><th className="sep">Free days</th>
           </tr>
         </thead>
-        {groups.map((g) => (
+        {groups.map((g, gi) => (
         <tbody key={g.name || 'all'}>
           {g.name && (
-            <tr className="cd-grp-row"><td colSpan={13}><b>{g.name}</b><span>{groupLine(g.rows)}</span></td></tr>
+            <tr className="cd-grp-row"><td colSpan={13}><GroupHead name={g.name} rows={g.rows} i={gi} /></td></tr>
           )}
           {g.rows.map(({ c, k }) => {
             const [, ink] = skinAt(k)
@@ -260,9 +260,9 @@ function CardGrid({ groups, bestId, onOpen, onPay }: { groups: Group[]; bestId?:
   let no = 0
   return (
     <div className="cd-groups">
-    {groups.map((g) => (
+    {groups.map((g, gi) => (
     <section key={g.name || 'all'}>
-    {g.name && <h3 className="cd-grp-h"><b>{g.name}</b><span>{groupLine(g.rows)}</span></h3>}
+    {g.name && <h3 className="cd-grp-h"><GroupHead name={g.name} rows={g.rows} i={gi} /></h3>}
     <div className="cd-grid">
       {g.rows.map(({ c, k }) => {
         const i = no++
@@ -382,14 +382,28 @@ function groupRows(rows: Row[], byBank: boolean): Group[] {
     .map(([name, rs]) => ({ name, rows: rs }))
 }
 
-function groupLine(rows: Row[]): string {
+/** Each bank heading takes the next colour in turn, so two banks side by
+ *  side never share one (a colour picked from the name could). */
+const GROUP_TONES = ['#2563eb', '#db2777', '#0d9488', '#7c3aed', '#ea580c', '#16a34a', '#0284c7', '#ca8a04', '#4f46e5', '#dc2626']
+const groupTone = (name: string, i: number) => name === NO_BANK ? '#64748b' : GROUP_TONES[i % GROUP_TONES.length]
+
+/** The heading over one bank's cards: its badge and name in the bank's
+ *  colour, then chips for how many cards, the combined limit, and what is
+ *  still to pay (amber) or "All paid" (green). */
+function GroupHead({ name, rows, i }: { name: string; rows: Row[]; i: number }) {
   const limit = rows.reduce((a, { c }) => a + Number(c.credit_limit || 0), 0)
-  const due = rows.filter(({ c }) => !c.paid)
-  return [
-    `${rows.length} card${rows.length === 1 ? '' : 's'}`,
-    limit ? `${money(limit, true)} limit` : '',
-    due.length ? `${due.length} to pay` : 'all paid',
-  ].filter(Boolean).join(' · ')
+  const due = rows.filter(({ c }) => !c.paid).length
+  return (
+    <div className="cd-grp" style={{ ['--gc' as string]: groupTone(name, i) }}>
+      <span className="cd-grp-av" aria-hidden="true">{name === NO_BANK ? '?' : initials(name)}</span>
+      <b>{name}</b>
+      <span className="cd-grp-chips">
+        <span className="cd-chip">{rows.length} card{rows.length === 1 ? '' : 's'}</span>
+        {limit > 0 && <span className="cd-chip">{money(limit, true)} limit</span>}
+        <span className={`cd-chip ${due ? 'due' : 'ok'}`}>{due ? `${due} to pay` : 'All paid'}</span>
+      </span>
+    </div>
+  )
 }
 
 function count<T>(items: Card[], key: (c: Card) => T): Map<T, number> {
