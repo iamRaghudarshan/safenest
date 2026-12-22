@@ -600,12 +600,22 @@ def pair_redeem(body: dict = Body(...), request: Request = None,
     expired = HTTPException(status.HTTP_401_UNAUTHORIZED,
                             "That code has expired. Show a new one on your computer "
                             "and scan it again.")
+
+    def refused(reason: str, uid=None) -> HTTPException:
+        # The phone hears the same sentence whatever the reason, so the reason
+        # is kept here instead. This server keeps no request log, and "every
+        # code says expired" once had to be traced through the database.
+        audit(db, uid, "login_pair_refused", "user", uid, {"reason": reason}, request=request)
+        return expired
+
     if not entry or len(entry) != 3:
-        raise expired
+        raise refused("no live code: never made, already used, or past its two minutes")
     uid, ver, pair_id = entry
     user = db.query(User).filter(User.id == uid).first()
-    if not user or user.status != "active" or int(user.token_version or 0) != ver:
-        raise expired
+    if not user or user.status != "active":
+        raise refused("account missing or not active", uid)
+    if int(user.token_version or 0) != ver:
+        raise refused("signed out everywhere after the code was made", uid)
     device = _device_label(body.get("device")) or "Phone"
     shared_state.update(
         _pair_done_key(pair_id),

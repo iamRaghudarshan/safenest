@@ -8,6 +8,8 @@ Run from backend/:  venv/Scripts/python.exe -m pytest tests/test_pairing.py -q
 """
 from __future__ import annotations
 
+import json
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -125,3 +127,34 @@ def test_device_label_is_cut_to_something_safe():
     assert auth._device_label("Pixel\x00 7\n\tPro") == "Pixel 7 Pro"
     assert len(auth._device_label("x" * 500)) == 60
     assert auth._device_label(None) == ""
+
+
+def _refusals(db) -> list[tuple]:
+    from app.models import AuditLog
+    db.expire_all()
+    rows = (db.query(AuditLog).filter(AuditLog.action == "login_pair_refused")
+            .order_by(AuditLog.id).all())
+    return [(r.user_id, json.loads(r.meta or "{}").get("reason", "")) for r in rows]
+
+
+def test_a_refused_code_is_recorded_with_its_reason(db):
+    # The phone hears "expired" whatever went wrong. The activity log says which,
+    # so the next "every code says expired" needs no digging in the database.
+    u = _user(db)
+    c = _client()
+    assert c.post("/api/auth/pair/redeem", json={"code": "nope"}).status_code == 401
+    made = c.post("/api/auth/pair", headers=_auth(u)).json()
+    u.token_version = 1
+    db.commit()
+    assert c.post("/api/auth/pair/redeem", json={"code": made["code"]}).status_code == 401
+    (nobody, why_unknown), (owner, why_signed_out) = _refusals(db)
+    assert nobody is None and "no live code" in why_unknown
+    assert owner == u.id and "signed out everywhere" in why_signed_out
+
+
+def test_a_code_that_works_is_not_recorded_as_refused(db):
+    u = _user(db)
+    c = _client()
+    made = c.post("/api/auth/pair", headers=_auth(u)).json()
+    assert c.post("/api/auth/pair/redeem", json={"code": made["code"]}).status_code == 200
+    assert _refusals(db) == []
