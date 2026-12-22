@@ -1,3 +1,4 @@
+import { FreeChoice, FreeLive, type FreeInfo } from './FreeAddress'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { TimeField } from '../DatePicker'
 import { backdropPref, setBackdropPref } from '../NatureBackdrop'
@@ -1922,8 +1923,12 @@ function WebAddress({ onClose }: { onClose: () => void }) {
   const [autoOk, setAutoOk] = useState(false)
   const [autoStep, setAutoStep] = useState('')
   const [installed, setInstalled] = useState(true)
+  // The free <name>.<supplier domain> address, on licensed copies (design A).
+  const [free, setFree] = useState<FreeInfo | null>(null)
+  const [view, setView] = useState<'free' | 'own' | 'rename'>('free')
 
   const load = useCallback(async () => {
+    api<FreeInfo>('/api/hosting/free').then(setFree).catch(() => setFree(null))
     try {
       const s = await api<HostingState>('/api/hosting')
       setState(s)
@@ -1982,6 +1987,7 @@ function WebAddress({ onClose }: { onClose: () => void }) {
       setCfToken('')          // used once; nothing keeps it afterwards
       setInstalled(r.connector?.installed !== false)
       setAutoOk(true)
+      api<FreeInfo>('/api/hosting/free').then(setFree).catch(() => { })
       setAutoNote(r.connector?.running
         ? `✓ Done. ${r.hostname} is set up and the connector is running. Give DNS a minute, then test below.`
         : `✓ Set up at ${r.hostname}. The connector is not running yet — install it (step 5) and it will start on its own.`)
@@ -2030,6 +2036,17 @@ function WebAddress({ onClose }: { onClose: () => void }) {
     finally { setBusy('') }
   }
 
+  async function turnOffFree() {
+    try {
+      await api('/api/hosting/free', { method: 'DELETE' })
+      toast('Outside access turned off')
+      setView('free')
+      load()
+    } catch (e) { toast(errorMessage(e, 'Could not turn it off')) }
+  }
+
+  const freeOn = !!free?.available && view !== 'own'
+
   async function runCheck() {
     setBusy('check'); setCheck(null)
     try {
@@ -2040,6 +2057,19 @@ function WebAddress({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet title="Your web address" onClose={onClose}>
+      {freeOn && free && (free.active && view !== 'rename'
+        ? <FreeLive info={free} onRename={() => setView('rename')}
+            onOwnDomain={() => setView('own')} onOff={turnOffFree} />
+        : <FreeChoice info={free}
+            current={view === 'rename' ? free.hostname.split('.')[0] : undefined}
+            onDone={(i) => { setFree(i); setView('free'); load() }}
+            onOwnDomain={() => setView('own')} onCancel={() => setView('free')} />)}
+      {!freeOn && (<>
+      {free?.available && (
+        <button type="button" className="fa-back" onClick={() => setView('free')}>
+          ← Back to the free {appName()} address
+        </button>
+      )}
       {/* Where things stand right now, before any instructions. */}
       <div className={`wnow${live ? ' on' : ''}`}>
         <span className="wnow-dot" aria-hidden="true" />
@@ -2231,6 +2261,7 @@ function WebAddress({ onClose }: { onClose: () => void }) {
         keeps using the address it was given, so leave the old one working if other
         people rely on it.
       </p>
+      </>)}
     </Sheet>
   )
 }
@@ -2330,7 +2361,7 @@ function WebAddressRow({ onOpen }: { onOpen: () => void }) {
 
   return (
     <SettingsRow icon="🌐" tint="var(--c-insurance)" label="Web address"
-      sub={state.hostname || 'Set your own domain — step by step, including Cloudflare'}
+      sub={state.hostname || 'Reach it from outside your home'}
       onClick={onOpen} />
   )
 }
