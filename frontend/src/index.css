@@ -4093,9 +4093,14 @@ thead + tbody > .cd-grp-row td { border-top-width: 0 !important; }
 .cd-bank { font-weight: 700; white-space: nowrap; }
 .cd-faint { color: var(--ink-faint); font-weight: 500; }
 .cd-bank-h button { border: 0; background: none; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; padding: 0; display: inline-flex; gap: 6px; align-items: center; }
-.cd-bank-h button span { font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; padding: 2px 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--ink-soft); }
-.cd-bank-h button[aria-pressed="true"] span { background: #db2777; border-color: #db2777; color: #fff; }
-.cd-bank-h button:focus-visible { outline: 2px solid #db2777; outline-offset: 2px; }
+/* The Group switch sits on the pink header band, so it is drawn in white:
+   a white outline when off, solid white with pink text when on. Theme
+   colours (--ink-soft, --line) vanished on the band. */
+.cd-bank-h button span { font-size: 10.5px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; padding: 3px 9px;
+  border-radius: 999px; border: 1.5px solid rgba(255, 255, 255, .85); background: rgba(255, 255, 255, .16); color: #fff; }
+.cd-bank-h button:hover span { background: rgba(255, 255, 255, .28); }
+.cd-bank-h button[aria-pressed="true"] span { background: #fff; border-color: #fff; color: #be185d; }
+.cd-bank-h button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
 /* "See all notifications" is a link now (so it can open in a new tab). */
 a.nm-all { display: block; text-align: center; }

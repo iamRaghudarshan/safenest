@@ -196,7 +196,7 @@ function CardTable({ groups, bestId, onOpen, onPay, grouped, onGroup }: {
             <th rowSpan={2} className="c sep">Card</th>
             <th rowSpan={2} className="c sep cd-bank-h">
               <button type="button" aria-pressed={grouped} title={grouped ? 'Show as one list' : 'Group the cards by bank'}
-                onClick={() => onGroup(!grouped)}>Bank <span>{grouped ? 'grouped' : 'group'}</span></button>
+                onClick={() => onGroup(!grouped)}>Bank <span>{grouped ? '✓ Grouped' : 'Group'}</span></button>
             </th>
             <th colSpan={2} className="g sep">Every month</th>
             <th colSpan={4} className="g sep">Current bill</th>
