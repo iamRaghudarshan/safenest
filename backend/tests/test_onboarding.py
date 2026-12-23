@@ -406,3 +406,19 @@ def test_the_off_pass_can_be_switched_off(db, mail, monkeypatch):
                                address_alerts=0))
     db.commit()
     assert onboarding.run_address_alerts(db, now=NOW, force=True) == 0 and not mail
+
+
+# ------------------------------------------------ E4: one Setup.exe on Windows
+def test_the_email_explains_the_windows_warning_when_the_download_is_a_setup(db, mail, monkeypatch):
+    from app import installer
+    win_first = {"windows": LINKS["windows"], "mac": LINKS["mac"]}
+    monkeypatch.setattr(installer, "available", lambda: True)
+    _, text, html = onboarding.ready_email(db, name="Priya", links=win_first, brand="SafeNest")
+    assert "Windows protected your PC" in text and "Run anyway" in html
+    assert "README" not in text
+    # A Mac download is still an archive with a README, and so is a zip.
+    _, text, _ = onboarding.ready_email(db, name="Priya", links=LINKS, brand="SafeNest")
+    assert "README" in text and "Run anyway" not in text
+    monkeypatch.setattr(installer, "available", lambda: False)
+    _, text, _ = onboarding.ready_email(db, name="Priya", links=win_first, brand="SafeNest")
+    assert "README" in text

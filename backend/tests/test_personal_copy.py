@@ -53,6 +53,9 @@ def world(tmp_path, monkeypatch, db):
     if not settings.license_signing_key_hex:
         pytest.skip("no licence signing key in this environment")
     monkeypatch.setattr(bundler, "PROJECT_ROOT", tmp_path)
+    # The zip form, whether or not this computer can make a Setup.exe: these pin
+    # what is inside a copy. The Setup.exe has its own tests (test_installer.py).
+    monkeypatch.setattr(personal_copy.installer, "available", lambda: False)
     personal_copy._jobs.clear()
 
     app_dir = tmp_path / "rel-src" / "App"

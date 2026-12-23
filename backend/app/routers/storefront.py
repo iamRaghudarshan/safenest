@@ -212,12 +212,12 @@ def personal_download(token: str, platform: str, request: Request,
     release(db)
     st = personal_copy.ensure(kid, platform, version)
     if st == "ready":
-        path = personal_copy.copy_path(kid, platform, version)
-        kind = "application/gzip" if path.name.endswith(".tar.gz") else "application/zip"
+        path = personal_copy.built_path(kid, platform, version)
         if _starts_the_file(request):
             _note_download(kid, platform)
-        return FileResponse(str(path), filename=personal_copy.download_name(platform),
-                            media_type=kind, headers={"Cache-Control": "no-store"})
+        return FileResponse(str(path), filename=personal_copy.download_name(platform, path),
+                            media_type=personal_copy.media_type(path),
+                            headers={"Cache-Control": "no-store"})
     if st != "building":
         return _page("Please try again", f"<h1>Something went wrong</h1><p>{st}</p>"
                      f"<p>Please try the link again in a few minutes.</p>")

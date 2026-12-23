@@ -35,7 +35,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from . import bundler
+from . import bundler, installer
 from .config import settings
 
 LINK_DAYS = 30
@@ -103,20 +103,49 @@ def _safe(kid: str) -> str:
     return "".join(c for c in kid if c.isalnum() or c in "-_")[:40] or "x"
 
 
-def copy_path(kid: str, platform: str, version: str) -> Path:
-    ext = ".tar.gz" if platform == bundler.MAC else ".zip"
+def copy_path(kid: str, platform: str, version: str, ext: str | None = None) -> Path:
+    """Where a copy is kept. Windows is a Setup.exe when this computer can make
+    one (installer.py) and a zip when it cannot; `ext` names one outright."""
+    if ext is None:
+        ext = (".tar.gz" if platform == bundler.MAC
+               else ".exe" if installer.available() else ".zip")
     return _root() / _safe(kid) / f"{platform}-{version}{ext}"
 
 
-def download_name(platform: str) -> str:
+def built_path(kid: str, platform: str, version: str) -> Path | None:
+    """The copy that is on disk for this version, in whichever form, or None.
+
+    Either Windows form is a complete copy, so a zip made before Setup.exe
+    existed (or when the installer could not be compiled) is still served
+    rather than making the customer wait for a rebuild.
+    """
+    exts = (".tar.gz",) if platform == bundler.MAC else (".exe", ".zip")
+    for ext in exts:
+        p = copy_path(kid, platform, version, ext)
+        if p.is_file():
+            return p
+    return None
+
+
+def download_name(platform: str, path: Path | None = None) -> str:
     brand = bundler._display_name(bundler.current_app_name())
-    return (f"{brand}-for-Mac.tar.gz" if platform == bundler.MAC
-            else f"{brand}-for-Windows.zip")
+    if platform == bundler.MAC:
+        return f"{brand}-for-Mac.tar.gz"
+    if path is not None and path.suffix.lower() == ".exe":
+        return f"{brand}-Setup.exe"
+    return f"{brand}-for-Windows.zip"
+
+
+def media_type(path: Path) -> str:
+    name = path.name.lower()
+    return ("application/gzip" if name.endswith(".tar.gz")
+            else "application/vnd.microsoft.portable-executable" if name.endswith(".exe")
+            else "application/zip")
 
 
 def status(kid: str, platform: str, version: str) -> str:
     """"ready", "building", or an error sentence."""
-    if copy_path(kid, platform, version).is_file():
+    if built_path(kid, platform, version) is not None:
         return "ready"
     return _jobs.get((kid, platform, version)) or "missing"
 
@@ -127,6 +156,7 @@ def _build(kid: str, platform: str, version: str, release_path: Path,
     target = copy_path(kid, platform, version)
     tmp = Path(tempfile.mkdtemp(prefix="personal-copy-"))
     try:
+        target.parent.mkdir(parents=True, exist_ok=True)
         if platform == bundler.MAC:
             res = bundler.build_licensed(platform, licence_token, out_root=tmp / "out",
                                          tarball=release_path)
@@ -144,7 +174,19 @@ def _build(kid: str, platform: str, version: str, release_path: Path,
                 raise FileNotFoundError("the release archive holds no app folder")
             res = bundler.build_licensed(platform, licence_token, out_root=tmp / "out",
                                          source=src)
-        target.parent.mkdir(parents=True, exist_ok=True)
+            if target.suffix == ".exe":
+                # One Setup.exe instead of a zip to unpack. If it cannot be made
+                # the zip is a complete copy too, so the customer gets that
+                # rather than nothing.
+                try:
+                    return installer.build(
+                        source=Path(res["folder"]), target=target,
+                        brand=bundler._display_name(res["app_name"]),
+                        exe_name=res["launcher"], version=version,
+                        icon_png=bundler.PROJECT_ROOT / "packaging" / "brand" / "icon-512.png")
+                except Exception as exc:
+                    print(f"[personal-copy] no Setup.exe for {kid}, sending the zip: {exc}")
+                    target = copy_path(kid, platform, version, ".zip")
         part = target.with_name(target.name + ".part")
         shutil.move(res["zip"], part)
         part.replace(target)            # appears whole or not at all

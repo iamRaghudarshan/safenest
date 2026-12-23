@@ -321,8 +321,17 @@ def ready_email(db, *, name: str, links: dict[str, str], reason: str = "approved
         text += "\n"
     else:
         text += f"1. Download the app: {base}/get\n\n"
-    text += ("2. Open the download and follow the README inside: one double-click "
-             "installs it.\n"
+    # A personal Windows download is one Setup.exe (installer.py): there is no
+    # folder to unpack, but Windows warns about any program it has not seen
+    # before, so the email says what that box is and what to press.
+    from . import installer
+    setup = first == bundler.WINDOWS and installer.available()
+    open_it = ("Open the download. If Windows says \"Windows protected your PC\", "
+               "click \"More info\", then \"Run anyway\". Then press Next: it "
+               "installs and opens by itself." if setup else
+               "Open the download and follow the README inside: one double-click "
+               "installs it.")
+    text += (f"2. {open_it}\n"
              "3. Create your account in the window that opens. That's it.\n\n"
              f"On your phone: install the {brand} app.\n"
              f"  Android: {base}/api/public/download?platform=android\n"
@@ -348,7 +357,7 @@ def ready_email(db, *, name: str, links: dict[str, str], reason: str = "approved
     else:
         extra += _button(f"Download {brand}", f"{base}/get")
     extra += _steps("Then, on your computer", [
-        "Open the download and follow the README inside. One double-click installs it.",
+        open_it,
         "Create your account in the window that opens.",
     ])
     android = f"{base}/api/public/download?platform=android"
