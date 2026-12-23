@@ -164,7 +164,58 @@ in memory, photos are fetched back from iCloud instead of being written off as
 failures, and the backup screen shows the actual photographs going up with
 their own progress.
 
+## E — Getting a customer started (proposed 23 December 2026, waiting for the owner's pick)
+
+The owner's rule: **no trial.** A customer asks for a licence and the owner
+approves each one by hand. These ideas keep that rule and remove the steps
+around it. This list replaces the earlier chat list #4–#11.
+
+**Today it is about ten steps**, checked in the code:
+1. Ask on /get.
+2. The page then offers the generic download, which stays locked.
+3. Wait, with no reply.
+4. The approval email.
+5. Choose the Windows or Mac link.
+6. Unzip and read the README.
+7. Run the .bat.
+8. The location window, then the password typed twice.
+9. A firewall prompt, then sign in again in the browser.
+10. Find Profile › Connect devices, install the phone app, then scan. The iPhone line in the email is "TestFlight" with no link.
+
+**Target: three steps.**
+1. Click the link in the email.
+2. Open Setup and choose a password.
+3. Scan the code with the phone's camera.
+
+| # | Idea | What it removes | Where | Needs |
+|---|---|---|---|---|
+| E1 | After a request, say "your download comes by email, already activated" instead of revealing the generic download. Send the customer an instant "we got your request" email | A second, locked download; the "paste the key" step; the silent wait | `storefront.js` reveals `#req-download`; `request_licence` alerts only the publisher | Owner's OK to edit the live /get page |
+| E2 | An "Approve" button in the new-request email that opens that request with saved defaults (length, seats), so approving is one click | Finding the request, filling the form | `request_licence` alert, Licences screen | Must open a signed-in page and need a click. Mail scanners open GET links |
+| E3 | A ready email with one button for their own system, detected from the browser when they asked. No raw licence key | Picking between links; a 300-character key | `approve_request` email. `storefront.js` never sends `platform`, so read the User-Agent server-side | — |
+| E4 | Windows: one `Setup.exe` with the licence inside. It adds the icons, the firewall rule and start-with-Windows during install | Unzip, README, .bat, the surprise admin prompt on first launch | `personal_copy`, `bundler.build_licensed`, Inno Setup (free) | Optional paid code-signing certificate to stop "Windows protected your PC" |
+| E5 | Mac: notarise with the Apple account already used for TestFlight | Right-click → Open, "Move to Bin", the Terminal workaround | `build-mac.yml` has the TODO and the rename caveat. The licence must then live outside the signed .app | Owner creates a Developer ID certificate and an app-specific password |
+| E6 | First run in one window: name pre-filled, choose a password, records folder pre-picked with a Change button. The browser opens already signed in | The second window; typing the password a third time | `runner.py`: `ask_location`, `ask_account`, `webbrowser.open` | — |
+| E7 | A welcome screen after the first sign-in: Connect your phone (QR), choose a free web address, a backup tip. This was "getting-started checklist" | Hunting through Profile | Web app | Design first |
+| E8 | One QR for everything. The QR becomes a link: the phone's own camera opens a page that installs the app and then connects it. If the app is installed, it opens and connects at once | "Install the app first, then find Scan QR code" | Today the QR is JSON (`pairing.dart` requires `{`). A custom URL scheme on both phones | Phone build |
+| E9 | The phone app on Google Play and the App Store. Until then, a public TestFlight link | The "unknown apps" prompt; TestFlight invites; 90-day build expiry | Store blockers A-02 and A-10 already PASS in `SECURITY_TRACKER.md` | Play account (one-time fee; a new personal account first runs a closed test). A demo login for Apple's review |
+| E10 | The owner sees each customer's progress: Requested → Approved → Downloaded → Installed (first check-in, `last_seen_at`). With "Copy download link" for WhatsApp and "Send again" | Guessing who is stuck | Licences screen, `personal_download`, `/api/licence/check` | — |
+| E11 | Self-service: the expired-link page offers "Email me a new link", sent only to the licence's own email. Plus a "your computer is off" email | The owner resending links by hand | `personal_download` now says "Reply to your licence email…" | — |
+| E12 | Own domain: recommend buying it inside Cloudflare, so the address sets itself up | Nameserver steps | Domain chooser | — |
+
+Where the old chat list went:
+- #4 → E12
+- #5 → E11
+- #6 → E9
+- #7 → E7
+- #9 → E3
+- #10 → E1 and E3
+- #11 → E10
+- #8 (an instant trial) was dropped by the owner.
+
 ## Not in scope — decisions, not a backlog
+
+**No trial** (owner, 23 December 2026). A customer requests a licence and the
+owner approves it by hand. Do not suggest a self-serve or instant trial again.
 
 Sharing with named people, public links, shared albums, comments,
 collaboration, Docs-style editors. A Selfies category: nothing recorded
