@@ -610,8 +610,13 @@ def prepare_environment() -> Path:
     return data
 
 
-def ensure_account(data: Path) -> None:
-    """First run: create the one account this copy signs in with."""
+def ensure_account(data: Path) -> str:
+    """First run: create the one account this copy signs in with.
+
+    Returns the email of the account it has just created, and "" on every later
+    launch, when one exists already. main() uses that to open the browser
+    already signed in on the first run only (first_url below).
+    """
     from app.database import Base, SessionLocal, engine
     from app.models import User
 
@@ -619,7 +624,7 @@ def ensure_account(data: Path) -> None:
     db = SessionLocal()
     try:
         if db.query(User).count():
-            return
+            return ""
     finally:
         db.close()
 
@@ -663,7 +668,7 @@ def ensure_account(data: Path) -> None:
     if picked:
         create(picked["name"], picked["email"], picked["password"], picked["role"])
         print(f"\n  Account created — sign in as {picked['email']}\n")
-        return
+        return picked["email"]
 
     if not sys.stdin or not sys.stdin.isatty():
         # No window and no console: nothing left to ask with.
@@ -691,6 +696,65 @@ def ensure_account(data: Path) -> None:
         break
     create(name, email, pw, role)
     print(f"\n  Account created — sign in as {email}\n")
+    return email
+
+
+def first_url(local: str, created: str) -> str:
+    """The address the browser is opened at.
+
+    On the run that created the account it carries a one-time code, so the owner
+    is not asked for the password they chose a moment ago. The page swaps the
+    code for a session before it shows anything (frontend/src/handoff.ts), and
+    the code is made by a plain function call rather than a request, so nothing
+    on the network can ask for one (auth.first_run_code).
+
+    Every other launch, and any failure here, gives the plain address and the
+    sign-in page: exactly what happened before this existed.
+    """
+    if not created:
+        return local
+    try:
+        from app.routers.auth import first_run_code
+        code = first_run_code(created)
+    except Exception:
+        code = ""
+    return f"{local}/?handoff={code}" if code else local
+
+
+def wait_until_listening(port: int, seconds: float = 60.0) -> bool:
+    """True as soon as this computer's own server answers on `port`.
+
+    uvicorn opens the port only once the app has finished starting, so an
+    answer means the page will load. False if `seconds` pass without one.
+    """
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            # Short, because a closed port on Windows is not refused at once:
+            # the attempt hangs for a second or two, and that would be the
+            # real pace of this loop.
+            socket.create_connection(("127.0.0.1", port), timeout=0.3).close()
+            return True
+        except OSError:
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.2)
+
+
+def open_browser(local: str, port: int, created: str) -> None:
+    """Open the app in the browser, as soon as the server is there to answer.
+
+    This used to be a fixed two-second wait. On a slow first start, which is
+    when a new owner is watching, the browser arrived before the app did and
+    showed "this site can't be reached". It also matters to the first-run
+    code, which lives ninety seconds: it is made only now, for a server that
+    is up to take it, so none of those seconds are spent waiting.
+
+    If the server never answers, the plain address is opened and no code is
+    made: the owner at least has the address in front of them to reload.
+    """
+    ready = wait_until_listening(port)
+    webbrowser.open(first_url(local, created) if ready else local)
 
 
 def brand() -> str:
@@ -785,7 +849,7 @@ def main() -> int:
     print(f"  Your data: {data}")
 
     try:
-        ensure_account(data)
+        created = ensure_account(data)
     except Exception as exc:
         print(f"\n  {exc}\n")
         pause()
@@ -842,7 +906,7 @@ def main() -> int:
     # executable. Without it those all throw a browser window at whoever happens
     # to be at the machine.
     if os.environ.get("NO_BROWSER", "").strip().lower() not in ("1", "true", "yes"):
-        threading.Thread(target=lambda: (time.sleep(2), webbrowser.open(local)),
+        threading.Thread(target=open_browser, args=(local, port, created),
                          daemon=True).start()
 
     import uvicorn

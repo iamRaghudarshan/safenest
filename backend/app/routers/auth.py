@@ -1,5 +1,6 @@
 import hmac
 import io
+import ipaddress
 import json
 import os
 import secrets
@@ -17,9 +18,9 @@ from sqlalchemy.orm import Session
 
 from .. import crypto, email_mfa, ist, shared_state, signins, totp
 from .. import storage
-from ..database import get_db
+from ..database import SessionLocal, get_db
 from ..helpers import audit
-from ..models import User, UserModule
+from ..models import User, UserModule, UserSession
 from ..ratelimit import rate_limit
 from ..security import (check_password_strength, create_2fa_challenge,
                         spend_2fa_challenge,
@@ -27,6 +28,8 @@ from ..security import (check_password_strength, create_2fa_challenge,
                         licence_grants_admin, read_2fa_challenge,
                         verify_password)
 from ..signing import sign, verify
+# routers/storage.py, the recovery screen's own module, not app/storage.py above.
+from .storage import _at_the_machine
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -539,6 +542,7 @@ def redeem_handoff(body: dict = Body(...), request: Request = None,
         raise expired
     uid, ver = entry[0], entry[1]
     parent = entry[2] if len(entry) > 2 else None
+    first_run = len(entry) > 3 and entry[3] == FIRST_RUN
     user = db.query(User).filter(User.id == uid).first()
     # A password change bumps token_version; a code minted before it must die
     # with the session it came from, like everything else keyed to it.
@@ -547,9 +551,114 @@ def redeem_handoff(body: dict = Body(...), request: Request = None,
     # And so must a code whose device was removed in the ninety seconds since.
     if parent and signins.live_row(db, user, parent) is None:
         raise expired
-    audit(db, user.id, "login_handoff", "user", user.id, request=request)
+    if first_run:
+        # Spent only by the browser on the computer that made it. Anything that
+        # arrives through the web address or from another device on the Wi-Fi is
+        # refused, and the code is gone either way (it was deleted on read).
+        if not _own_browser(request):
+            audit(db, user.id, "login_first_run_refused", "user", user.id, request=request)
+            raise expired
+        # No device handed this one over, so it is a sign-in of its own and is
+        # listed, and can be removed, like any other.
+        parent = signins.start(db, user, request, "setup")
+        audit(db, user.id, "login_first_run", "user", user.id, request=request)
+    else:
+        audit(db, user.id, "login_handoff", "user", user.id, request=request)
     return {"token": create_token(user, sid=parent), "user": public_user(user),
             "modules": modules_for(user, db)}
+
+
+# ---------------------------------------------------------------------------
+# First run: the browser opens already signed in.
+#
+# The first-run window has just had the owner choose a password. A second later
+# the browser opened the app and asked for that same password again. So the
+# launcher (packaging/runner.py) now makes a handoff code for the account it
+# created and opens the browser with it. The page spends it exactly as it
+# spends the phone's (frontend/src/handoff.ts), so nothing on the page is new.
+#
+# This is a function and NOT an endpoint, and that is the point: nothing that
+# reaches this server over a network can ask for one. Only the process that
+# created the account can, by calling it. It is also spent only from this
+# computer (redeem_handoff above), and otherwise lives and dies like any
+# handoff code: random, hashed at rest, ninety seconds, one use, and dead the
+# moment the password changes.
+#
+# And it is only ever made for an account that is minutes old and that nobody
+# has signed in to yet. That is what "first run" means, and it is checked here
+# rather than left to the caller: whoever comes to call this later, an account
+# that is already in use is signed in to properly, second step and all, and
+# never through this.
+
+FIRST_RUN = "first-run"
+
+#: How long after an account is made its first-run code can still be made.
+#: Generous on purpose: in between, Windows may be showing its firewall box
+#: and waiting for an answer.
+FIRST_RUN_MINUTES = 15
+
+
+def _own_name(host: str | None) -> bool:
+    """Is this Host header one of this computer's names for itself?
+
+    '127.0.0.1:8080', 'localhost' and '[::1]:8080' are. A name that only starts
+    like one of them ('127.0.0.1.example.com') is somebody else's.
+    """
+    name = (host or "").strip().lower()
+    if name.startswith("["):
+        name = name[1:].split("]")[0]
+    elif ":" in name:
+        name = name.rsplit(":", 1)[0]
+    if name == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(name).is_loopback
+    except ValueError:
+        return False
+
+
+def _own_browser(request: Request) -> bool:
+    """Is this the browser on this very computer, at the address the launcher opened?
+
+    Two things, and both must hold. It passes the same test as the records-folder
+    buttons (_at_the_machine): it comes from loopback, nobody is carrying it in
+    for somebody else, and it is not another site's page. And the address it asked
+    for is this computer's own. The launcher opens http://127.0.0.1:<port>, while
+    anything brought in through the web address names that address instead, which
+    still shows when whatever carried it says nothing about itself.
+    """
+    try:
+        _at_the_machine(request)
+    except HTTPException:
+        return False
+    return _own_name(request.headers.get("host"))
+
+
+def first_run_code(email: str, db: Session | None = None) -> str:
+    """A one-time code that signs this computer's browser in as `email`.
+
+    "" when that is not an active account made in the last few minutes that
+    nobody has signed in to yet. The caller then simply opens the ordinary
+    address and the sign-in page, which is what every launch did before.
+    """
+    own = db is None
+    db = db or SessionLocal()
+    try:
+        user = db.query(User).filter(User.email == (email or "").strip().lower()).first()
+        if not user or user.status != "active":
+            return ""
+        made = user.created_at
+        if made is None or abs(ist.now() - made) > timedelta(minutes=FIRST_RUN_MINUTES):
+            return ""
+        if db.query(UserSession.id).filter(UserSession.user_id == user.id).first():
+            return ""
+        code = secrets.token_urlsafe(32)
+        entry = [user.id, int(user.token_version or 0), None, FIRST_RUN]
+        shared_state.update(_handoff_key(code), lambda _c: (entry, None), ttl=HANDOFF_SECONDS)
+        return code
+    finally:
+        if own:
+            db.close()
 
 
 # ---------------------------------------------------------------------------

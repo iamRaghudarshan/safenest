@@ -59,6 +59,7 @@ VIA_TEXT = {
     "password": "Signed in with password",
     "2fa": "Password and 2-step code",
     "qr": "Connected by QR code",
+    "setup": "Signed in when it was set up",
     "earlier": "Signed in earlier",
 }
 
