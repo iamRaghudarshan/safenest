@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import qrcode from 'qrcode-generator'
 import { api, errorMessage } from '../api'
 import { useToast } from '../toast'
@@ -49,13 +49,41 @@ export function FreeChoice({ info, current, onDone, onOwnDomain, onCancel }: {
   const [check, setCheck] = useState<{ ok: boolean; reason: string; for: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [step, setStep] = useState('')
+  /** Free names made from the name on the licence, best first (design 23 Dec 2026).
+   *  Empty until they arrive, and for good if the supplier cannot be asked. */
+  const [ours, setOurs] = useState<string[]>([])
+  /** Free names built on the one they typed, once that one was refused. */
+  const [like, setLike] = useState<{ for: string; names: string[] } | null>(null)
+  /** Asking the supplier for free names takes a second or two; say so meanwhile. */
+  const [finding, setFinding] = useState(!current)
+  /** Names the supplier has already said are free, so tapping one needs no new check. */
+  const known = useRef(new Set<string>())
   const v = name.trim().toLowerCase()
   const local = nameProblem(v)
   const same = !!current && v === current
 
+  // Only for choosing the first name: a rename starts from the name in use.
+  useEffect(() => {
+    if (current) return
+    let live = true
+    api<{ names: string[] }>('/api/hosting/free/suggest')
+      .then((r) => {
+        if (!live) return
+        const names = (r.names || []).filter((n) => !nameProblem(n))
+        names.forEach((n) => known.current.add(n))
+        setOurs(names)
+        // Only into an empty box, never over something they have started typing.
+        if (names.length) setName((prev) => prev || names[0])
+      })
+      .catch(() => { /* no suggestions: the box starts empty, as it always did */ })
+      .finally(() => { if (live) setFinding(false) })
+    return () => { live = false }
+  }, [current])
+
   useEffect(() => {
     setCheck(null)
     if (!v || local || same) return
+    if (known.current.has(v)) { setCheck({ ok: true, reason: '', for: v }); return }
     const t = setTimeout(() => {
       api<{ ok: boolean; reason: string }>(`/api/hosting/free/check?name=${encodeURIComponent(v)}`)
         .then((r) => setCheck({ ok: r.ok, reason: r.reason, for: v }))
@@ -65,6 +93,31 @@ export function FreeChoice({ info, current, onDone, onOwnDomain, onCancel }: {
   }, [v, local, same])
 
   const free = check?.for === v && check.ok
+  const refused = check?.for === v && !check.ok
+
+  // Their own pick was taken or reserved: offer free names built on it.
+  useEffect(() => {
+    if (!refused) return
+    let live = true
+    api<{ names: string[] }>(`/api/hosting/free/suggest?typed=${encodeURIComponent(v)}`)
+      .then((r) => {
+        if (!live) return
+        const names = (r.names || []).filter((n) => !nameProblem(n) && n !== v).slice(0, 3)
+        names.forEach((n) => known.current.add(n))
+        setLike({ for: v, names })
+      })
+      .catch(() => { /* the refusal itself is still shown */ })
+    return () => { live = false }
+  }, [refused, v])
+
+  const likeIt = like?.for === v && like.names.length ? like.names : null
+  const alts = likeIt || (current ? [] : ours.filter((n) => n !== v).slice(0, 3))
+  const altsLabel = likeIt ? 'Free names like it'
+    : ours.includes(v) ? 'Or tap another free name' : 'Our picks for you'
+  const label = current ? 'New name'
+    : ours.includes(v) ? 'We picked a free name for you'
+    : ours.length ? 'Your own name' : 'Pick a name'
+
   async function claim() {
     setBusy(true)
     setStep('Setting up your address… this can take a minute')
@@ -94,7 +147,7 @@ export function FreeChoice({ info, current, onDone, onOwnDomain, onCancel }: {
             </div>
             <span className="fa-radio on" aria-hidden="true" />
           </div>
-          <label htmlFor="fa-name" className="fa-lbl">{current ? 'New name' : 'Pick a name'}</label>
+          <label htmlFor="fa-name" className="fa-lbl">{label}</label>
           <div className="fa-input">
             <input id="fa-name" value={name} placeholder="yourname" maxLength={30}
               autoCapitalize="off" autoCorrect="off" spellCheck={false} autoComplete="off"
@@ -105,11 +158,23 @@ export function FreeChoice({ info, current, onDone, onOwnDomain, onCancel }: {
           <div className="fa-status" aria-live="polite">
             {local ? <span className="fa-pill bad">{local}</span>
               : same ? <span className="fa-pill">That is your address now</span>
-              : !v ? null
+              : !v ? (finding ? <span className="fa-pill">Finding a free name for you…</span> : null)
               : check?.for !== v ? <span className="fa-pill">Checking…</span>
               : check.ok ? <span className="fa-pill ok">✓ {v}.{info.domain} is free</span>
-              : <span className="fa-pill bad">{check.reason}</span>}
+              : <span className="fa-pill bad">{likeIt
+                ? check.reason.replace(/Try another name\.?$/, 'Try one of these.') : check.reason}</span>}
           </div>
+          {alts.length > 0 && (
+            <div className="fa-alts">
+              <span className="fa-lbl">{altsLabel}</span>
+              <div className="fa-alt-row">
+                {alts.map((n) => (
+                  <button key={n} type="button" className="fa-alt" onClick={() => setName(n)}>{n}</button>
+                ))}
+              </div>
+              {!current && <span className="fa-hint">Or type any name you like in the box.</span>}
+            </div>
+          )}
           <button className="fa-go" disabled={!free || busy} onClick={claim}>
             {busy ? step : current ? 'Change to this name' : 'Get this address'}
           </button>

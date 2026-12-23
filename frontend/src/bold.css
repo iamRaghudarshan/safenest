@@ -2858,6 +2858,11 @@ html[data-sbcollapsed='1'] .sidebar .sb-sec .snav { justify-content: center; pad
 .fa-chips .green { background: #DCFCE7; color: #166534; }
 .fa-chips .violet { background: #EDE9FE; color: #5B21B6; }
 .fa-chips .sky { background: #E0F2FE; color: #075985; }
+.fa-alts { display: flex; flex-direction: column; gap: 8px; }
+.fa-alt-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.fa-alt { height: 44px; max-width: 100%; padding: 0 14px; border: 1.5px solid #C7D2FE; border-radius: 99px; background: #fff; color: #2549E0; font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fa-alt:hover { border-color: #2549E0; background: #F5F8FF; }
+.fa-hint { font-size: 12.5px; color: var(--ink-soft); }
 .fa-own { flex-direction: row; align-items: center; cursor: pointer; }
 .fa-own:hover { border-color: #C4B5FD; }
 .fa-phone { flex-direction: row; align-items: center; gap: 14px; }

@@ -1032,6 +1032,58 @@ def address_check(request: Request, name: str = "", db: Session = Depends(get_db
             "domain": settings.licence_domain}
 
 
+@public.post("/address/check-many")
+def address_check_many(request: Request, body: dict = Body(...),
+                       db: Session = Depends(get_db)):
+    """Which of these names are free, in the order asked: the screen's suggestions.
+
+    Stops at four free names, so a long list costs only the DNS look-ups it
+    takes to find them. A name that breaks the rules is skipped rather than
+    reported, because the caller only wants names it can offer.
+    """
+    rate_limit(request, "address-check-many", limit=20, window=300)
+    _hosting_ready()
+    names = body.get("names")
+    if not isinstance(names, list):
+        raise HTTPException(422, "Send a list of names.")
+    labels: list[str] = []
+    for raw in names[:10]:
+        label = str(raw or "").strip().lower()[:40]
+        if label in labels or cftunnel.free_label_problem(label):
+            continue
+        if db.query(License).filter(License.hostname == cftunnel.hostname_for(label)).first():
+            continue
+        labels.append(label)
+
+    # Four look-ups at a time, side by side: each is a round trip to Cloudflare
+    # and the screen is waiting (one after another took 3.8 s on the live
+    # server). The first round of four is usually all it takes.
+    from concurrent.futures import ThreadPoolExecutor
+    free: list[str] = []
+    failed = 0
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for i in range(0, len(labels), 4):
+            batch = labels[i:i + 4]
+            for label, taken in zip(batch, pool.map(_dns_taken, batch)):
+                if taken is None:
+                    failed += 1
+                elif not taken and len(free) < 4:
+                    free.append(label)
+            if len(free) == 4:
+                break
+    if failed and not free:
+        raise HTTPException(502, "Could not check names right now. Try again.")
+    return {"free": free, "domain": settings.licence_domain}
+
+
+def _dns_taken(label: str) -> bool | None:
+    """Is there a DNS record for this name already? None when Cloudflare cannot say."""
+    try:
+        return cftunnel.dns_exists(cftunnel.hostname_for(label))
+    except cftunnel.CloudflareError:
+        return None
+
+
 @public.post("/address")
 def address_claim(request: Request, body: dict = Body(...), db: Session = Depends(get_db)):
     """Give this licence its free address (or move it to a new name).

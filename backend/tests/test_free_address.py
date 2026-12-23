@@ -313,3 +313,115 @@ def test_an_unsigned_file_is_refused(tmp_path):
     f = tmp_path / "cloudflared.exe"
     f.write_bytes(b"MZ not really")
     assert not cfbinary.signed_by_cloudflare(f)
+
+
+# ---------------------------------------------------------- suggested names
+def test_names_are_made_from_the_licence_name():
+    got = cftunnel.free_name_candidates("Priya Sharma", "p@example.com")
+    assert got[:4] == ["priya", "priyasharma", "priya-home", "priya2"]
+    assert len(got) == len(set(got))
+    assert all(cftunnel.free_label_problem(n) == "" for n in got)
+
+
+@pytest.mark.parametrize("name,email,first", [
+    ("Dr. Jose Nunez", "", "jose"),                       # a title is not the name
+    ("José Núñez", "", "jose"),            # accents folded
+    ("प्रिया", "priya.sharma92@gmail.com", "priya"),  # other script: the email
+    ("S Raghav", "", "raghav"),                           # an initial is not the first name
+])
+def test_the_first_name_leads(name, email, first):
+    assert cftunnel.free_name_candidates(name, email)[0] == first
+
+
+def test_a_short_first_name_does_not_double_the_surname():
+    got = cftunnel.free_name_candidates("Al Smith", "")
+    assert got[:2] == ["smith", "alsmith"] and "smiths" not in got
+
+
+def test_nothing_to_build_on_gives_no_names():
+    assert cftunnel.free_name_candidates("", "") == []
+    assert cftunnel.free_name_candidates("नाम", "") == []
+
+
+def test_reserved_names_are_never_offered():
+    got = cftunnel.free_name_candidates("Admin Support", "")
+    assert "admin" not in got and "support" not in got
+    assert got and all(cftunnel.free_label_problem(n) == "" for n in got)
+
+
+def test_a_taken_pick_gets_names_built_on_it():
+    assert cftunnel.free_name_candidates("Priya Sharma", "", typed="home")[:3] == \
+        ["home-priya", "priya-home", "home2"]
+    got = cftunnel.free_name_candidates("Priya Sharma", "", typed="priya-home")
+    assert "priya-home" not in got
+    assert all(len(set(n.split("-"))) == len(n.split("-")) for n in got)   # no priya-home-priya
+
+
+def test_check_many_returns_only_free_names_in_order(db, keys, cf):
+    cf["dns"].add("priya.safenesthub.in")
+    _licence(db, keys, hostname="priyasharma.safenesthub.in")
+    r = _publisher().post("/api/licence/address/check-many", json={
+        "names": ["priya", "app", "priyasharma", "priya-home", "Priya2", "priya-home"]})
+    assert r.status_code == 200, r.text
+    assert r.json()["free"] == ["priya-home", "priya2"]
+
+
+def test_check_many_stops_at_four_free_names(db, keys, cf, monkeypatch):
+    asked = []
+    monkeypatch.setattr(cftunnel, "dns_exists", lambda h: asked.append(h) or False)
+    names = [f"name{i}" for i in range(9)]
+    r = _publisher().post("/api/licence/address/check-many", json={"names": names})
+    assert r.json()["free"] == names[:4]
+    assert len(asked) == 4
+
+
+def test_check_many_keeps_what_it_could_check(db, keys, cf, monkeypatch):
+    def flaky(host):
+        if host.startswith("bad"):
+            raise cftunnel.CloudflareError("timeout")
+        return False
+    monkeypatch.setattr(cftunnel, "dns_exists", flaky)
+    c = _publisher()
+    r = c.post("/api/licence/address/check-many", json={"names": ["bad1", "good1", "bad2"]})
+    assert r.json()["free"] == ["good1"]
+    r = c.post("/api/licence/address/check-many", json={"names": ["bad1", "bad2"]})
+    assert r.status_code == 502
+
+
+def test_check_many_needs_a_list_and_cloudflare(db, keys, cf, monkeypatch):
+    c = _publisher()
+    assert c.post("/api/licence/address/check-many", json={"names": "priya"}).status_code == 422
+    monkeypatch.setattr(settings, "cf_api_token", "")
+    assert c.post("/api/licence/address/check-many",
+                  json={"names": ["priya"]}).status_code == 503
+
+
+def test_suggest_needs_a_licensed_copy(db):
+    assert _copy(db).get("/api/hosting/free/suggest").status_code == 409
+
+
+def test_suggest_offers_free_names_made_from_the_licence(db, licensed, monkeypatch):
+    monkeypatch.setattr(hosting, "_holder", lambda: ("Priya Sharma", "p@example.com"))
+    sent = []
+
+    def ask(method, path, **kw):
+        sent.append((method, path, kw.get("json")))
+        return {"free": ["priya-home", "priyasharma", "not-asked"]}
+
+    monkeypatch.setattr(hosting, "_ask_supplier", ask)
+    c = _copy(db)
+    r = c.get("/api/hosting/free/suggest")
+    assert r.status_code == 200, r.text
+    # In this copy's own order, and nothing it did not ask about.
+    assert r.json()["names"] == ["priyasharma", "priya-home"]
+    method, path, body = sent[-1]
+    assert (method, path) == ("POST", "/api/licence/address/check-many")
+    assert body["names"][:2] == ["priya", "priyasharma"]
+    c.get("/api/hosting/free/suggest", params={"typed": "home"})
+    assert sent[-1][2]["names"][:2] == ["home-priya", "priya-home"]
+
+
+def test_suggest_with_nothing_to_build_on_asks_nobody(db, licensed, monkeypatch):
+    monkeypatch.setattr(hosting, "_holder", lambda: ("", ""))
+    assert _copy(db).get("/api/hosting/free/suggest").json() == {"names": []}
+    assert licensed["supplier"] == []

@@ -687,6 +687,36 @@ def free_check(name: str = "", user: User = Depends(_manager)):
                          params={"name": (name or "")[:40]}, ctx=ctx)
 
 
+def _holder() -> tuple[str, str]:
+    """The name and email on this copy's licence: what a free name is made from."""
+    from .. import licensing
+    seen = licensing.parse(licensing.read_token(settings.license_path),
+                           settings.license_public_key_hex)
+    return str(seen.get("name") or ""), str(seen.get("email") or "")
+
+
+@router.get("/free/suggest")
+def free_suggest(typed: str = "", user: User = Depends(_manager)):
+    """Free names to offer, best first, each already checked with the supplier.
+
+    Made from the name on this copy's licence (Priya Sharma -> priya,
+    priyasharma, priya-home). When their own pick was taken, `typed` is that
+    pick and the names are built on it instead. An empty list is a normal
+    answer: the screen then starts with an empty box, as it always did.
+    """
+    from .. import cftunnel
+    ctx = _licence_ctx()
+    name, email = _holder()
+    wanted = cftunnel.free_name_candidates(name, email, (typed or "")[:40])
+    if not wanted:
+        return {"names": []}
+    got = _ask_supplier("POST", "/api/licence/address/check-many", ctx=ctx,
+                        json={"names": wanted})
+    # Only names this copy asked about, in its own order.
+    free = set(got.get("free") or [])
+    return {"names": [n for n in wanted if n in free][:4]}
+
+
 @router.post("/free")
 def free_claim(request: Request, body: dict = Body(...),
                user: User = Depends(_manager), db: Session = Depends(get_db)):

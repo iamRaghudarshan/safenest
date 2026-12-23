@@ -123,6 +123,55 @@ def free_label_problem(label: str) -> str:
     return ""
 
 
+#: Words in front of a name that are not the name ("Dr. Priya Sharma").
+_TITLES = frozenset("mr mrs ms miss dr prof sri shri smt kumari".split())
+
+
+def _ascii_words(text: str) -> list[str]:
+    """The letter-and-digit runs of a name, accents folded ("José" -> "jose")."""
+    import unicodedata
+    folded = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode()
+    return re.findall(r"[a-z0-9]+", folded.lower())
+
+
+def free_name_candidates(name: str, email: str = "", typed: str = "") -> list[str]:
+    """Free-address names worth offering, best first. Pure: nothing is checked here.
+
+    Made from the name on the licence: the first name, the whole name run
+    together, then the first name with -home, a number or -family. The first
+    one is the name people would type themselves (Priya Sharma -> priya). When
+    `typed` is given because their own pick was taken, names built on it come
+    instead: "home" -> home-priya, priya-home, home2.
+
+    Every name returned passes `free_label_problem`. The supplier still decides
+    which ones are actually free (`/api/licence/address/check-many`).
+    """
+    words = [w for w in _ascii_words(name) if w not in _TITLES]
+    if not words:       # a name in another script: the email's local part instead
+        words = _ascii_words((email or "").split("@")[0])
+    first = next((w for w in words if len(w) >= FREE_MIN), words[0] if words else "")[:20]
+    last = words[-1] if len(words) > 1 and words[-1] != first else ""
+    t = "-".join(_ascii_words(typed))
+    if not first and not t:
+        return []       # nothing of theirs to build on: "home" alone helps nobody
+
+    if t:
+        raw = ([f"{t}-{first}", f"{first}-{t}"] if first else [f"my-{t}"]) \
+            + [f"{t}2", f"{t}-home", f"{t}3"]
+    else:
+        raw = [first, "".join(words)[:FREE_MAX], f"{first}-home", f"{first}2",
+               f"{first}-family", f"{last}-family" if len(last) >= FREE_MIN else "",
+               f"{first}{last[:1]}" if last else "", f"{first}3"]
+    out: list[str] = []
+    for c in raw:
+        c = c.strip("-")
+        parts = c.split("-")
+        if (c and c != t and c not in out and len(set(parts)) == len(parts)
+                and not free_label_problem(c)):     # no "priya-priya", no "home-home"
+            out.append(c)
+    return out[:8]
+
+
 def hostname_for(label: str) -> str:
     return f"{label.strip().lower()}.{settings.licence_domain}"
 
