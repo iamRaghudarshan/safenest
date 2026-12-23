@@ -531,7 +531,8 @@ function ApprovedSheet({ licence, onClose, onShowKey }: {
       sub={licence.emailed ? 'The download email is on its way.' : 'No email was sent.'}>
       {!licence.emailed && (
         <div className="pop-box">
-          Email is not set up, so {licence.name} was not told. Copy the link below and send it yourself.
+          Email is not set up, so {licence.name} was not told.{' '}
+          {link ? 'Copy the link below and send it yourself.' : 'Send them the licence key yourself.'}
         </div>
       )}
       <dl className="lp-done">
