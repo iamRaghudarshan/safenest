@@ -127,7 +127,8 @@ def alert_html(db, *, title: str, intro: str,
                rows: list[tuple[str, str]] | None = None,
                items: list[str] | None = None,
                footer: str | None = None,
-               accent: str = "#0176D3", emoji: str = "🔔") -> str:
+               accent: str = "#0176D3", emoji: str = "🔔",
+               extra_html: str = "") -> str:
     """A branded, COLOURFUL single-column HTML email for an alert.
 
     Inline styles only — email clients strip <style> and external CSS, so every
@@ -135,7 +136,11 @@ def alert_html(db, *, title: str, intro: str,
     emoji, a thin `accent` strip gives the alert its own colour, and the message
     sits in a white card: values become tinted pills and a list gets accent
     bullets. Gradients degrade to a solid colour in Outlook; everything else is
-    plain tables, so it renders the same in Gmail, Apple Mail and iOS."""
+    plain tables, so it renders the same in Gmail, Apple Mail and iOS.
+
+    `extra_html` is placed under the rows and the list, as written: a button, a
+    numbered list, a panel (see onboarding.py). It is NOT escaped here, so the
+    caller must escape every value in it that came from a person."""
     from .routers.branding import app_name
     name = app_name(db)
     b1, b2 = "#0176D3", "#1B96FF"            # brand gradient
@@ -189,7 +194,7 @@ def alert_html(db, *, title: str, intro: str,
         f'<div style="font-size:20px;font-weight:800;color:{accent};'
         f'margin-bottom:6px">{_esc(title)}</div>'
         f'<div style="font-size:14px;color:#34364e;line-height:1.5">{_esc(intro)}</div>'
-        f'{rows_html}{items_html}</td></tr>'
+        f'{rows_html}{items_html}{extra_html}</td></tr>'
         '<tr><td style="padding:18px 22px 24px;color:#8a8da3;font-size:12px;'
         f'line-height:1.5">{foot}</td></tr>'
         '</table></td></tr></table></body></html>')
@@ -225,7 +230,8 @@ def alert_recipients(m) -> tuple[str, str, str]:
     return to, safe(getattr(m, "alert_cc", None)), safe(getattr(m, "alert_bcc", None))
 
 
-def enqueue_alert(db, subject: str, body: str, kind: str) -> int | None:
+def enqueue_alert(db, subject: str, body: str, kind: str,
+                  html: str | None = None) -> int | None:
     """Queue a website alert (new contact message, new licence request) to the
     recipients set on the Email / SMTP screen. None when mail is not set up."""
     m = settings_row(db)
@@ -234,7 +240,8 @@ def enqueue_alert(db, subject: str, body: str, kind: str) -> int | None:
     to, cc, bcc = alert_recipients(m)
     if not to:
         return None
-    return enqueue(db, to, subject, body, kind=kind, cc=cc or None, bcc=bcc or None)
+    return enqueue(db, to, subject, body, kind=kind, html=html,
+                   cc=cc or None, bcc=bcc or None)
 
 
 def _worker_loop() -> None:

@@ -354,6 +354,15 @@ def _migrate() -> None:
         # Activation lock (Option B): bind a licence to its first machine.
         ("licenses", "machine_id", "ALTER TABLE licenses ADD COLUMN machine_id VARCHAR(64) NULL"),
         ("licenses", "activated_at", "ALTER TABLE licenses ADD COLUMN activated_at DATETIME NULL"),
+        # Getting started (23 Dec 2026): has their copy been downloaded, when was
+        # the download email last sent, and was the address-off email sent.
+        ("licenses", "downloaded_at", "ALTER TABLE licenses ADD COLUMN downloaded_at DATETIME NULL"),
+        ("licenses", "download_platform",
+         "ALTER TABLE licenses ADD COLUMN download_platform VARCHAR(16) NULL"),
+        ("licenses", "downloads", "ALTER TABLE licenses ADD COLUMN downloads INT NULL"),
+        ("licenses", "link_sent_at", "ALTER TABLE licenses ADD COLUMN link_sent_at DATETIME NULL"),
+        ("licenses", "off_notified_at",
+         "ALTER TABLE licenses ADD COLUMN off_notified_at DATETIME NULL"),
         # Text read out of documents and photos (added July 2026).
         ("documents", "ocr_text", "ALTER TABLE documents ADD COLUMN ocr_text TEXT NULL"),
         ("documents", "ocr_at", "ALTER TABLE documents ADD COLUMN ocr_at DATETIME NULL"),

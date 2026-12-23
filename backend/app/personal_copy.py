@@ -65,17 +65,31 @@ def make_link_token(kid: str, days: int = LINK_DAYS, now: float | None = None) -
     return f"{body}.{_sig(body)}"
 
 
-def read_link_token(token: str, now: float | None = None) -> str | None:
-    """The licence key id the link is for, or None if it is forged or expired."""
+def link_token_state(token: str, now: float | None = None) -> tuple[str | None, bool]:
+    """(licence key id, expired). The key id is None for a forged or broken link.
+
+    An EXPIRED link still proves which licence it was made for: the signature
+    covers the key id and the expiry together, so only this server could have
+    written it. That is what lets the expired page offer "email me a new link"
+    without asking who is there. It proves nothing more than that, so the new
+    link is only ever sent to the licence's own email address.
+    """
     parts = (token or "").strip().split(".")
     if len(parts) != 3 or not parts[0] or not parts[1].isdigit():
-        return None
+        return None, False
     kid, exp, sig = parts
-    if not hmac.compare_digest(sig, _sig(f"{kid}.{exp}")):
-        return None
-    if int(exp) < (now or time.time()):
-        return None
-    return kid
+    # Bytes, not str: compare_digest raises on a non-ASCII str, and this is a
+    # path segment anyone can type.
+    if not hmac.compare_digest(sig.encode("utf-8", "replace"),
+                               _sig(f"{kid}.{exp}").encode()):
+        return None, False
+    return kid, int(exp) < (now or time.time())
+
+
+def read_link_token(token: str, now: float | None = None) -> str | None:
+    """The licence key id the link is for, or None if it is forged or expired."""
+    kid, expired = link_token_state(token, now)
+    return None if expired else kid
 
 
 # ---------------------------------------------------------------- the files

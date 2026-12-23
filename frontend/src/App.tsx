@@ -624,7 +624,10 @@ export default function App() {
     )
   }
 
-  const Screen = ((route === 'sheets' || route === 'docs') && !can('documents')) ? Dashboard : (SCREENS[route] || Dashboard)
+  // `licences:req-12` and `licences:pending` are links from the "new licence
+  // request" email. They are the Licences screen, which reads the rest itself.
+  const screenKey = route.startsWith('licences:') ? 'licences' : route
+  const Screen = ((route === 'sheets' || route === 'docs') && !can('documents')) ? Dashboard : (SCREENS[screenKey] || Dashboard)
   const tabs = TABS.filter((t) => !t.mod || can(t.mod))
   const activeTab = tabs.find((t) => t.key === route)?.key || ''
 

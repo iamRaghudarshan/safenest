@@ -220,6 +220,25 @@ def set_ingress(tunnel_id: str, hostname: str, port: int) -> None:
           ]}})
 
 
+def list_tunnels() -> list[dict]:
+    """Every tunnel on the account, with Cloudflare's own word on its connection.
+
+    Each row carries `status` ("healthy", "degraded", "down", "inactive") and
+    `conns_active_at` / `conns_inactive_at`. One request per hundred tunnels, so
+    asking about every customer at once costs the same as asking about one.
+    """
+    out: list[dict] = []
+    for page in range(1, 21):               # 2000 tunnels; far past any real account
+        rows = _call("GET", f"/accounts/{settings.cf_account_id}/cfd_tunnel"
+                            f"?is_deleted=false&per_page=100&page={page}")
+        if not isinstance(rows, list) or not rows:
+            break
+        out.extend(r for r in rows if isinstance(r, dict))
+        if len(rows) < 100:
+            break
+    return out
+
+
 def tunnel_token(tunnel_id: str) -> str:
     tok = _call("GET", f"/accounts/{settings.cf_account_id}/cfd_tunnel/{tunnel_id}/token")
     return tok if isinstance(tok, str) else ""

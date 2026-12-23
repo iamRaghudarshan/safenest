@@ -18,9 +18,9 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from sqlalchemy.orm import Session
 
-from .. import bundler, ist, licensing, mailer, personal_copy, weburl
+from .. import bundler, ist, licensing, mailer, onboarding, personal_copy, weburl
 from ..config import settings
-from ..database import get_db, release
+from ..database import SessionLocal, get_db, release
 from ..helpers import audit
 from ..models import LicenceRequest, SiteStat, User
 from ..ratelimit import client_ip, rate_limit
@@ -107,18 +107,13 @@ def public_download(request: Request, platform: str = "", db: Session = Depends(
 
 
 def _platforms_for(choice: str, db: Session) -> list[str]:
-    """The desktop platforms a customer's personal download is offered for."""
-    from .releases import _current_for
-    live = [p for p in bundler.TEMPLATES
-            if (r := _current_for(p, db)) is not None and r.path and Path(r.path).is_file()]
-    choice = (choice or "").strip().lower()
-    return [choice] if choice in live else live
+    """The desktop platforms a customer's personal download is offered for: the
+    one they asked from first, then any other (onboarding.platforms_for)."""
+    return onboarding.platforms_for(choice, db)
 
 
 def personal_links(db: Session, kid: str, platforms: list[str]) -> dict:
-    base = weburl.public_url(db).rstrip("/")
-    tok = personal_copy.make_link_token(kid)
-    return {p: f"{base}/api/public/my-copy/{tok}/{p}" for p in platforms}
+    return onboarding.personal_links(db, kid, platforms)
 
 
 def _page(title: str, body: str, refresh: int = 0) -> HTMLResponse:
@@ -133,11 +128,58 @@ def _page(title: str, body: str, refresh: int = 0) -> HTMLResponse:
         'display:grid;place-items:center;min-height:100vh;margin:0;padding:16px}'
         '.c{background:#fff;border-radius:18px;padding:28px 26px;max-width:440px;'
         'box-shadow:0 10px 30px rgba(22,86,198,.12)}h1{font-size:21px;margin:0 0 8px;color:#1656C6}'
-        'p{margin:6px 0;color:#334155}.s{width:34px;height:34px;border:4px solid #DBE6FB;'
+        'h1.ok{color:#15803D}'
+        'p{margin:6px 0;color:#334155}p.h{font-size:13.5px;color:#475569}'
+        '.s{width:34px;height:34px;border:4px solid #DBE6FB;'
         'border-top-color:#1656C6;border-radius:50%;animation:r 1s linear infinite;margin-bottom:14px}'
+        'form{margin:16px 0 10px}'
+        'button{width:100%;min-height:50px;border:0;border-radius:12px;background:#1656C6;'
+        'color:#fff;font:inherit;font-weight:800;cursor:pointer}'
+        'button:hover{background:#0F3F94}button:focus-visible{outline:3px solid #93C5FD;outline-offset:2px}'
         '@keyframes r{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.s{animation:none}}'
         f'</style></head><body><div class="c">{body}</div></body></html>',
         headers={"Cache-Control": "no-store"})
+
+
+#: The page for a link that cannot be used and cannot be renewed here: forged,
+#: mangled, or for a platform that does not exist. It says the same thing in
+#: every one of those cases, so it cannot be used to test whether a link is real.
+def _expired_page() -> HTMLResponse:
+    return _page("Link expired", "<h1>This link has expired</h1><p>Download links "
+                 "work for 30 days. Reply to your licence email and we will send a "
+                 "new one.</p>")
+
+
+def _note_download(kid: str, platform: str) -> None:
+    """Record that this customer's copy was downloaded (Licences > Getting started).
+
+    Its own short session: the request's connection has already been handed back
+    so a long download does not hold it. Best-effort, because a download that
+    cannot be counted is still a download the customer must get.
+    """
+    try:
+        from ..models import License
+        s = SessionLocal()
+        try:
+            lic = s.query(License).filter(License.key_id == kid).first()
+            if lic:
+                lic.downloaded_at = lic.downloaded_at or ist.now()
+                lic.download_platform = platform
+                lic.downloads = int(lic.downloads or 0) + 1
+                s.commit()
+        finally:
+            s.close()
+    except Exception as exc:
+        print(f"[my-copy] could not record the download for {kid}: {exc}")
+
+
+def _starts_the_file(request: Request) -> bool:
+    """True for the request that begins a download. A download manager fetches
+    one file in many ranged pieces; only the first counts as a download."""
+    if request.method != "GET":
+        return False
+    rng = (request.headers.get("range") or "").replace(" ", "").lower()
+    return not rng or rng.startswith("bytes=0-")
 
 
 # HEAD too, for the same reason as /download above.
@@ -153,16 +195,15 @@ def personal_download(token: str, platform: str, request: Request,
     from .releases import _current_for
     rate_limit(request, "my-copy", limit=40, window=3600)
     brand = app_name(db)
-    kid = personal_copy.read_link_token(token[:200])
+    kid, expired = personal_copy.link_token_state(token[:200])
     platform = (platform or "").strip().lower()
     if not kid or platform not in bundler.TEMPLATES:
-        return _page("Link expired", f"<h1>This link has expired</h1><p>Download links "
-                     f"work for 30 days. Reply to your licence email and we will send a "
-                     f"new one.</p>")
+        return _expired_page()
     lic = db.query(License).filter(License.key_id == kid).first()
     if not lic or lic.revoked_at or lic.suspended_at:
-        return _page("Link not active", "<h1>This download is not available</h1>"
-                     "<p>The licence it belongs to is no longer active.</p>")
+        return _not_active_page()
+    if expired:
+        return _renew_offer(db, lic, token[:200])
     rel = _current_for(platform, db)
     if not rel or not (rel.path and Path(rel.path).is_file()):
         return _page("Not available", f"<h1>Not available yet</h1><p>{brand} for "
@@ -173,6 +214,8 @@ def personal_download(token: str, platform: str, request: Request,
     if st == "ready":
         path = personal_copy.copy_path(kid, platform, version)
         kind = "application/gzip" if path.name.endswith(".tar.gz") else "application/zip"
+        if _starts_the_file(request):
+            _note_download(kid, platform)
         return FileResponse(str(path), filename=personal_copy.download_name(platform),
                             media_type=kind, headers={"Cache-Control": "no-store"})
     if st != "building":
@@ -182,6 +225,68 @@ def personal_download(token: str, platform: str, request: Request,
                  f"<p>We are setting up your copy with your licence already inside, so "
                  f"there is nothing to type in.</p><p>This takes a minute or two. The "
                  f"download starts by itself; keep this page open.</p>", refresh=15)
+
+
+def _not_active_page() -> HTMLResponse:
+    return _page("Link not active", "<h1>This download is not available</h1>"
+                 "<p>The licence it belongs to is no longer active.</p>")
+
+
+def _renew_offer(db: Session, lic, token: str) -> HTMLResponse:
+    """An expired link that is genuinely ours: offer to email a new one.
+
+    A form, because the page may run no script (CSP) and because a new email
+    must never be sent by merely opening a link: mail scanners and link
+    previews open every link they see.
+    """
+    import html as _h
+    if not mailer.is_configured(db):
+        return _expired_page()          # nothing can be sent; the old advice stands
+    to = _h.escape(onboarding.mask_email(lic.email))
+    action = f"/api/public/my-copy/{_h.escape(token, quote=True)}/renew"
+    return _page("Link expired",
+                 "<h1>This link has expired</h1>"
+                 "<p>Download links work for 30 days. We can send you a new one.</p>"
+                 f'<form method="post" action="{action}">'
+                 '<button type="submit">Email me a new link</button></form>'
+                 f'<p class="h">It goes to {to}, the address your licence is under.</p>')
+
+
+@public.post("/my-copy/{token}/renew")
+def renew_personal_link(token: str, request: Request, db: Session = Depends(get_db)):
+    """Email a fresh download link to the licence's own address.
+
+    The expired link proves which licence it was for and nothing about who is
+    holding it, so the new link goes only to the address on the licence and is
+    never shown on the page. At most one email an hour per licence.
+    """
+    import html as _h
+    from datetime import timedelta
+    from ..models import License
+    rate_limit(request, "my-copy-renew", limit=6, window=3600)
+    kid, _expired = personal_copy.link_token_state(token[:200])
+    if not kid:
+        return _expired_page()
+    lic = db.query(License).filter(License.key_id == kid).first()
+    if not lic or lic.revoked_at or lic.suspended_at:
+        return _not_active_page()
+    if not mailer.is_configured(db):
+        return _expired_page()
+    recent = lic.link_sent_at and ist.now() - lic.link_sent_at < timedelta(hours=1)
+    if not recent:
+        try:
+            onboarding.send_ready_email(db, lic, reason="expired")
+        except Exception as exc:
+            print(f"[my-copy] could not send a new link for {kid}: {exc}")
+            return _page("Please try again", "<h1>Something went wrong</h1>"
+                         "<p>We could not send the email. Please try again in a few "
+                         "minutes.</p>")
+    to = _h.escape(onboarding.mask_email(lic.email))
+    return _page("Check your email",
+                 '<h1 class="ok">Check your email</h1>'
+                 f"<p>We sent a new download link to {to}.</p>"
+                 '<p class="h">It can take a minute to arrive. If you do not see it, '
+                 "look in your spam folder.</p>")
 
 
 @public.get("/download/meta")
@@ -220,20 +325,24 @@ def request_licence(request: Request, body: dict = Body(...),
                         LicenceRequest.status == "pending").first())
     if not existing:
         message = (body.get("message") or "").strip()[:500]
-        platform = (body.get("platform") or "").strip().lower()[:16]
-        db.add(LicenceRequest(
+        # The page does not say which computer they are on, so read it from the
+        # browser: it decides which download the approval email leads with.
+        platform = ((body.get("platform") or "").strip().lower()[:16]
+                    or onboarding.platform_from_user_agent(request.headers.get("user-agent")))
+        req = LicenceRequest(
             name=name, email=email, message=message, platform=platform,
             status="pending",
             source_ip=client_ip(request)[:45],
-            created_at=ist.now()))
+            created_at=ist.now())
+        db.add(req)
         db.commit()
-        # Tell the publisher a new request came in, to the configured 'from' inbox.
-        # To / CC / BCC come from Administration -> Email / SMTP.
-        mailer.enqueue_alert(db, f"New licence request - {name}",
-            f"{name} <{email}> requested a licence"
-            + (f" (platform: {platform})" if platform else "") + ".\n"
-            + (f"\nMessage:\n{message}\n" if message else "")
-            + "\nReview and approve it in the app under Licences.", kind="request")
+        # Tell the publisher a new request came in, with a button that opens the
+        # approve screen. To / CC / BCC come from Administration -> Email / SMTP.
+        try:
+            subject, text, html = onboarding.request_alert(db, req)
+            mailer.enqueue_alert(db, subject, text, kind="request", html=html)
+        except Exception as exc:        # the request is saved; never fail it over mail
+            print(f"[licence-request] could not queue the alert: {exc}")
     return {"ok": True, "queued": True}
 
 
@@ -252,8 +361,19 @@ def list_requests(status: str = "", admin: User = Depends(require_admin),
     if status:
         q = q.filter(LicenceRequest.status == status[:16])
     rows = q.all()
-    return {"requests": [_request_row(r) for r in rows],
-            "pending": sum(1 for r in rows if r.status == "pending")}
+    out = []
+    for r in rows:
+        row = _request_row(r)
+        if r.status == "pending":
+            # Approving somebody who already holds a licence is refused, so say
+            # so before the button is pressed rather than after.
+            held = onboarding.existing_licence(db, r.email)
+            row["existing"] = ({"id": held.id, "key_id": held.key_id, "name": held.name}
+                               if held else None)
+        out.append(row)
+    return {"requests": out,
+            "pending": sum(1 for r in rows if r.status == "pending"),
+            "defaults": onboarding.approval_defaults(db)}
 
 
 @admin_r.post("/{req_id}/approve")
@@ -292,38 +412,29 @@ def approve_request(req_id: int, request: Request, body: dict = Body(default={})
     links = personal_links(db, lic.key_id, plats)
     try:
         from .releases import _current_for
-        for p in plats:
+        # When we know their computer, only that copy is built now; the other
+        # link still works and builds on its first click.
+        known = (req.platform or "").strip().lower() in plats
+        for p in (plats[:1] if known else plats):
             personal_copy.ensure(lic.key_id, p, _current_for(p, db).version)
     except Exception as exc:        # never undo an issued licence over this
         print(f"[personal-copy] could not start for {lic.key_id}: {exc}")
 
-    # Email the customer their download link, if SMTP is configured. Never let a
+    # Email the customer their download, if SMTP is configured. Never let a
     # mail failure undo an already-issued licence.
     emailed = False
-    if mailer.is_configured(db):
-        brand = app_name(db)
-        names = {bundler.WINDOWS: "Windows", bundler.MAC: "Mac"}
-        dl = "".join(f"  {names.get(p, p.title())}: {u}\n" for p, u in links.items())
-        base = weburl.public_url(db).rstrip("/")
-        mailer.enqueue(db, req.email, f"Your {brand} is ready to download",
-            f"Hi {req.name},\n\nYour {brand} licence is approved, and your copy is "
-            f"set up with it already, so there is no key to type in.\n\n"
-            + (f"1. Download your copy (this link is just for you, and works for "
-               f"30 days):\n{dl}\n" if links else
-               f"1. Download the app: {base}/get\n\n")
-            + f"2. Open the download and follow the README inside: one double-click "
-              f"installs it.\n"
-            f"3. Create your account in the window that opens. That's it.\n\n"
-            f"On your phone: install the {brand} app.\n"
-            f"  Android: {base}/api/public/download?platform=android\n"
-            f"  iPhone: it installs through TestFlight.\n"
-            f"Then on your computer, click \"Connect my phone\" (Profile, Connect "
-            f"devices), tap \"Scan QR code\" in the phone app and point it at the "
-            f"code.\n\n"
-            f"If you are ever asked for a licence key, use this one:\n{token}\n\n"
-            f"Thank you.", kind="licence")
-        emailed = True
-    return {**_row(lic), "token": token, "emailed": emailed, "download_links": links}
+    try:
+        if mailer.is_configured(db):
+            subject, text, html = onboarding.ready_email(
+                db, name=req.name, links=links, token=token, brand=app_name(db))
+            mailer.enqueue(db, req.email, subject, text, kind="licence", html=html)
+            lic.link_sent_at = ist.now()
+            db.commit(); db.refresh(lic)
+            emailed = True
+    except Exception as exc:
+        print(f"[licence-request] could not email {lic.key_id}: {exc}")
+    return {**_row(lic), "token": token, "emailed": emailed, "download_links": links,
+            "download_link": next(iter(links.values()), "")}
 
 
 @admin_r.post("/{req_id}/reject")

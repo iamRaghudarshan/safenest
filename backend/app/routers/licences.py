@@ -13,7 +13,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from .. import cftunnel, ist, licensing, weburl
+from .. import cftunnel, ist, licensing, onboarding, weburl
 from ..config import settings
 from ..database import get_db
 from ..helpers import audit
@@ -133,6 +133,8 @@ def _row(lic: License) -> dict:
         "last_version": lic.last_version,
         "last_hostname": lic.last_hostname,
         "checkins": int(lic.checkins or 0),
+        # Approved -> downloaded -> opened, for the Getting started column.
+        "getting_started": onboarding.progress(lic),
     }
 
 
@@ -182,6 +184,16 @@ def index(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     _require_publisher()
     rows = db.query(License).order_by(License.id.desc()).all()
     out = [_row(r) for r in rows]
+    # Whether each customer's own web address is answering, in Cloudflare's word.
+    # Absent means "not known" (no address, or Cloudflare did not answer), which
+    # the screen must not show as "off".
+    if any(r.tunnel_id for r in rows):
+        states = onboarding.address_states()
+        for r, o in zip(rows, out):
+            st = states.get(r.tunnel_id or "")
+            if st:
+                o["address"] = {"status": st["status"], "since": ist.fmt(st["since"]),
+                                "days": onboarding.days_since(st["since"])}
     live = sum(1 for r in out if r["state"] in (licensing.OK, licensing.EXPIRING))
     return {"licences": out, "live": live, "total": len(out),
             "public_key": settings.license_public_key_hex,
@@ -479,6 +491,56 @@ def reset_activation(id: int, request: Request, admin: User = Depends(require_ad
     audit(db, admin.id, "licence_reset_activation", "licence", lic.id,
           {"label": f"{lic.name} ({lic.key_id})"}, request=request)
     return _row(lic)
+
+
+def _usable(db: Session, id: int) -> License:
+    """A licence that may still be handed a download, or the reason it may not."""
+    lic = db.query(License).get(id)
+    if not lic:
+        raise HTTPException(404, "Licence not found")
+    if lic.revoked_at:
+        raise HTTPException(409, "This licence is revoked. Restore it first.")
+    if lic.suspended_at:
+        raise HTTPException(409, "This licence is suspended. Resume it first.")
+    return lic
+
+
+@router.post("/{id}/download-link")
+def download_link(id: int, request: Request, admin: User = Depends(require_admin),
+                  db: Session = Depends(get_db)):
+    """A fresh 30-day personal download link, to paste into a chat.
+
+    A link cannot be read back (only its signature is checkable), so each press
+    makes a new one. Older links keep working until their own 30 days end.
+    """
+    _require_publisher()
+    lic = _usable(db, id)
+    links = onboarding.personal_links(
+        db, lic.key_id, onboarding.platforms_for(onboarding.platform_of(db, lic), db))
+    if not links:
+        raise HTTPException(409, "No desktop release is published yet, so there is "
+                                 "nothing to link to.")
+    audit(db, admin.id, "licence_link", "licence", lic.id,
+          {"label": f"{lic.name} ({lic.key_id})"}, request=request)
+    return {"links": links, "link": next(iter(links.values())),
+            "platform": next(iter(links))}
+
+
+@router.post("/{id}/send-link")
+def send_link(id: int, request: Request, admin: User = Depends(require_admin),
+              db: Session = Depends(get_db)):
+    """Email the customer their download again, to the address on the licence."""
+    _require_publisher()
+    lic = _usable(db, id)
+    from .. import mailer
+    if not mailer.is_configured(db):
+        raise HTTPException(409, "Email is not set up (Administration, Email / SMTP). "
+                                 "Use Copy link and send it yourself.")
+    out = onboarding.send_ready_email(db, lic, reason="again")
+    db.refresh(lic)
+    audit(db, admin.id, "licence_link_sent", "licence", lic.id,
+          {"label": f"{lic.name} ({lic.key_id})", "email": lic.email}, request=request)
+    return {**_row(lic), "emailed": out["emailed"]}
 
 
 @router.get("/{id}/token")

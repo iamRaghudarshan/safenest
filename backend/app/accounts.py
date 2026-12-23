@@ -233,6 +233,8 @@ def ensure_security_columns(engine) -> list[str]:
               ("mail_settings", "alert_to", "VARCHAR(500) NULL"),
               ("mail_settings", "alert_cc", "VARCHAR(500) NULL"),
               ("mail_settings", "alert_bcc", "VARCHAR(500) NULL"),
+              # "Tell customers when their address is unreachable" (onboarding.py).
+              ("mail_settings", "address_alerts", "INT NULL"),
               ("mail_log", "cc_addrs", "VARCHAR(500) NULL"),
               ("mail_log", "bcc_addrs", "VARCHAR(500) NULL")]
     added = []

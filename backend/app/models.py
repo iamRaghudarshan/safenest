@@ -1014,6 +1014,18 @@ class License(Base):
     last_hostname = Column(String(120))     # the computer's own name
     checkins = Column(Integer, default=0)
 
+    # Getting started (onboarding.py, December 2026). These answer "who is stuck,
+    # and where?" for the publisher: approved but never downloaded, downloaded
+    # but never opened. All written by THIS server about its own links and
+    # emails; nothing here is reported by the customer's copy.
+    downloaded_at = Column(FlexDateTime)    # first time their personal link served the app
+    download_platform = Column(String(16))  # windows / mac, of the latest download
+    downloads = Column(Integer, default=0)
+    link_sent_at = Column(FlexDateTime)     # last download email (approval, send again, new link)
+    # When "your address is not reachable" was last emailed. Compared with the
+    # moment Cloudflare says the connection dropped, so one outage is one email.
+    off_notified_at = Column(FlexDateTime)
+
     # Activation lock (Option B): the licence binds to the first machine that
     # activates it. A hashed hardware fingerprint, set once at activation; a
     # different machine is refused. Cleared by "reset activation" to allow a move.
@@ -1105,6 +1117,9 @@ class MailSettings(Base):
     alert_to = Column(String(500))
     alert_cc = Column(String(500))
     alert_bcc = Column(String(500))
+    # Email a customer when their web address has been unreachable for two days
+    # (onboarding.run_address_alerts). NULL reads as on; 0 is off.
+    address_alerts = Column(Integer)
 
 
 class MailLog(Base):

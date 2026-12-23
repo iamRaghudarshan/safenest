@@ -363,6 +363,18 @@ def _loop() -> None:
                 db.close()
         except Exception as e:
             print(f"[doc-thumb] pass failed: {e}")
+        # Publisher only: tell a customer whose own web address has been
+        # unreachable for two days. Paces itself to once every six hours and
+        # does nothing on a copy with no Cloudflare account behind it.
+        try:
+            from . import onboarding
+            db = SessionLocal()
+            try:
+                onboarding.run_address_alerts(db)
+            finally:
+                db.close()
+        except Exception as e:
+            print(f"[onboarding] address pass failed: {e}")
         time.sleep(CHECK_SECONDS)
 
 

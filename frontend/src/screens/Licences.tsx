@@ -4,10 +4,11 @@
 // for how long, and is it still theirs. Splitting "issue" from "build" across two
 // places is how a customer ends up with a licence and no app, or an app whose
 // licence was never signed.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { fmtDateTime } from '../format'
 import { api, errorMessage } from '../api'
 import { useToast } from '../toast'
+import { useNav } from '../nav'
 import { Sheet, Field } from '../ui'
 import { ADM, AdmIc } from '../adminKit'
 import { SettingsGroup, SettingsRow } from '../settings'
@@ -44,7 +45,13 @@ interface LicenceRequestRow {
   id: number; name: string; email: string; message: string | null
   platform: string | null; status: string; key_id: string | null
   reject_reason: string | null; created_at: string | null; handled_at: string | null
+  /** The live licence this email already holds; approving would be refused. */
+  existing?: { id: number; key_id: string; name: string } | null
 }
+
+/** What the last approval chose, so the next one starts from it. */
+interface ApproveDefaults { perpetual: boolean; days: number; seats: number }
+const FIRST_DEFAULTS: ApproveDefaults = { perpetual: false, days: 365, seats: 1 }
 
 export default function Licences() {
   const toast = useToast()
@@ -57,18 +64,42 @@ export default function Licences() {
   const [news, setNews] = useState(false)
   const [rel, setRel] = useState(false)
   const [tab, setTab] = useState<Track>('all')
+  const [defaults, setDefaults] = useState<ApproveDefaults>(FIRST_DEFAULTS)
+  const [loaded, setLoaded] = useState(false)
+  const { route } = useNav()
 
   const load = useCallback(async () => {
     try {
       const [lic, req] = await Promise.all([
         api<LicenceList>('/api/licences'),
-        api<{ requests: LicenceRequestRow[] }>('/api/licence-requests').catch(() => ({ requests: [] })),
+        api<{ requests: LicenceRequestRow[]; defaults?: ApproveDefaults }>('/api/licence-requests')
+          .catch(() => ({ requests: [], defaults: undefined })),
       ])
       setData(lic); setRequests(req.requests)
+      if (req.defaults) setDefaults(req.defaults)
+      setLoaded(true)
     } catch (e) { toast(errorMessage(e, 'Could not load licences')) }
   }, [toast])
 
   useEffect(() => { load() }, [load])
+
+  // Opened from the "new licence request" email: `licences:req-12` goes straight
+  // to that request's approve sheet, `licences:pending` to the waiting list.
+  // Handled once per link, so closing the sheet does not reopen it.
+  const handled = useRef('')
+  useEffect(() => {
+    const arg = route.startsWith('licences:') ? route.slice('licences:'.length) : ''
+    if (!arg || !loaded || handled.current === arg) return
+    handled.current = arg
+    if (arg === 'pending') { setTab('pending'); return }
+    const id = /^req-(\d+)$/.exec(arg)?.[1]
+    if (!id) return
+    const req = requests.find((r) => r.id === Number(id))
+    if (!req) { toast('That request is no longer here'); setTab('pending'); return }
+    if (req.status === 'pending') { setTab('pending'); setApproving(req); return }
+    toast(`${req.name}'s request is already ${req.status}`)
+    setTab(req.status === 'rejected' ? 'rejected' : 'all')
+  }, [route, loaded, requests, toast])
 
   const pending = requests.filter((r) => r.status === 'pending')
   const dueSoon = (data?.licences ?? []).filter((l) => l.state !== 'revoked'
@@ -114,8 +145,13 @@ export default function Licences() {
       )}
       {issued && <TokenSheet licence={issued} onClose={() => setIssued(null)} />}
       {approving && (
-        <ApproveSheet req={approving} onClose={() => setApproving(null)}
-          onDone={(l) => { setApproving(null); setIssued(l); load() }} />
+        <ApproveSheet req={approving} defaults={defaults} onClose={() => setApproving(null)}
+          onDone={(l) => { setApproving(null); setIssued(l); load() }}
+          onOpenExisting={(id) => {
+            const l = data?.licences.find((x) => x.id === id)
+            setApproving(null)
+            if (l) setChosen(l)
+          }} />
       )}
       {news && <Broadcast onClose={() => setNews(false)} />}
       {rel && <Releases onClose={() => setRel(false)} />}
@@ -375,20 +411,28 @@ function LicenceTracker({ licences, requests, tab, onTab, onApprove, onOpen, onC
 
 /** Approve a request: choose the term and seats, issue the signed licence, then
  *  hand the token straight to the TokenSheet so it can be sent to the customer. */
-function ApproveSheet({ req, onClose, onDone }: {
-  req: LicenceRequestRow; onClose: () => void; onDone: (l: Licence) => void
+function ApproveSheet({ req, defaults, onClose, onDone, onOpenExisting }: {
+  req: LicenceRequestRow; defaults: ApproveDefaults; onClose: () => void
+  onDone: (l: Licence) => void; onOpenExisting: (id: number) => void
 }) {
   const toast = useToast()
-  const [days, setDays] = useState(365)
-  const [perpetual, setPerpetual] = useState(false)
-  const [seats, setSeats] = useState(1)
+  // Starts from what the last approval chose: most customers get the same.
+  const [days, setDays] = useState(defaults.days)
+  const [perpetual, setPerpetual] = useState(defaults.perpetual)
+  const [seats, setSeats] = useState(defaults.seats)
   const [busy, setBusy] = useState(false)
+  // They already hold a licence. Approving is refused unless this is ticked,
+  // so say it here instead of failing after the button is pressed.
+  const held = req.existing || null
+  const [second, setSecond] = useState(false)
+  const seatChoices = [1, 2, 4, 6].includes(seats) ? [1, 2, 4, 6] : [1, 2, 4, 6, seats]
   async function approve() {
     setBusy(true)
     try {
       const l = await api<Licence>(`/api/licence-requests/${req.id}/approve`, {
         method: 'POST',
-        body: { perpetual, days: perpetual ? undefined : days, seats },
+        body: { perpetual, days: perpetual ? undefined : days, seats,
+                allow_duplicate: held ? second : undefined },
       })
       toast(`Approved — licence issued to ${req.name}`)
       onDone(l)
@@ -398,6 +442,18 @@ function ApproveSheet({ req, onClose, onDone }: {
   return (
     <Sheet title={`Approve · ${req.name}`} onClose={onClose} tone="#16A34A" icon="✓" sub={req.email}>
       {req.message && <div className="pop-box pop-quote">“{req.message}”</div>}
+      {held && (
+        <div className="pop-box">
+          <b>{held.name} already has a licence ({held.key_id}).</b>
+          <div style={{ marginTop: 4 }}>To give them more time, renew that one instead.</div>
+          <button type="button" className="btn block" style={{ marginTop: 8 }}
+            onClick={() => onOpenExisting(held.id)}>Open their licence</button>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10 }}>
+            <input type="checkbox" checked={second} onChange={(e) => setSecond(e.target.checked)} />
+            <span>Give them a second licence anyway</span>
+          </label>
+        </div>
+      )}
       <label className="lbl">Valid for</label>
       <div className="lic-presets">
         {PRESETS.map((d) => (
@@ -414,12 +470,13 @@ function ApproveSheet({ req, onClose, onDone }: {
       )}
       <label className="lbl" style={{ marginTop: 10 }}>People who can sign in</label>
       <div className="lic-presets">
-        {[1, 2, 4, 6].map((n) => (
+        {seatChoices.map((n) => (
           <button key={n} type="button" className={`chip${seats === n ? ' on' : ''}`}
-            onClick={() => setSeats(n)}>{n === 1 ? 'Just them' : `${n} people`}</button>
+            onClick={() => setSeats(n)}>{n === 0 ? 'No limit' : n === 1 ? 'Just them' : `${n} people`}</button>
         ))}
       </div>
-      <button className="btn primary block" style={{ marginTop: 16 }} disabled={busy} onClick={approve}>
+      <button className="btn primary block" style={{ marginTop: 16 }}
+        disabled={busy || (!!held && !second)} onClick={approve}>
         {busy ? 'Issuing…' : 'Approve & issue licence'}
       </button>
       <p className="form-hint">

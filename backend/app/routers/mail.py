@@ -31,6 +31,9 @@ def _row(m: MailSettings | None) -> dict:
         "alert_to": (getattr(m, "alert_to", None) if m else "") or "",
         "alert_cc": (getattr(m, "alert_cc", None) if m else "") or "",
         "alert_bcc": (getattr(m, "alert_bcc", None) if m else "") or "",
+        # Email a customer when their own web address has been off for two days.
+        # On unless switched off (NULL means on).
+        "address_alerts": not m or getattr(m, "address_alerts", None) != 0,
     }
 
 
@@ -80,6 +83,8 @@ def set_mail(request: Request, body: dict = Body(...),
         m.alert_cc = _addresses(body, "alert_cc", "CC")
     if "alert_bcc" in body:
         m.alert_bcc = _addresses(body, "alert_bcc", "BCC")
+    if "address_alerts" in body:
+        m.address_alerts = 1 if body.get("address_alerts") else 0
     # Only overwrite the password when a new one is supplied — a blank field means
     # "keep the stored one", since the browser is never given it to round-trip.
     pw = body.get("password")

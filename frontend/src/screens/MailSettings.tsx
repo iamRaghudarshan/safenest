@@ -11,6 +11,7 @@ interface Mail {
   enabled: boolean; host: string; port: number; username: string
   from_addr: string; from_name: string; security: string; has_password: boolean
   alert_to: string; alert_cc: string; alert_bcc: string
+  address_alerts?: boolean
 }
 interface LogItem { id: number; to: string; cc?: string; bcc?: string; subject: string; kind: string; status: string; error: string | null; at: string; sent_at: string | null }
 
@@ -175,6 +176,11 @@ export default function MailSettings() {
               <div><label className="adm-label" htmlFor="al-bcc">BCC <em>· hidden</em></label>
                 <AddressTags id="al-bcc" value={f.alert_bcc ?? ''} onChange={(v) => set('alert_bcc', v)} placeholder="Add an address" /></div>
             </div>
+            <label className="adm-toggle">
+              <input type="checkbox" checked={f.address_alerts !== false} onChange={(e) => set('address_alerts', e.target.checked)} />
+              Email a customer when their web address has been off for 2 days
+            </label>
+            <p className="adm-hint" style={{ margin: 0 }}>Sent once, only to customers who have their own address, so they know to switch their computer back on.</p>
           </section>
 
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
