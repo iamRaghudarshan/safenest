@@ -624,6 +624,18 @@ export interface Licence {
   activated_at: string | null
   /** Only returned when the licence is issued or extended. */
   token?: string
+  /** Approved -> downloaded -> opened. step: 2 approved, 3 downloaded, 4 opened. */
+  getting_started?: {
+    step: number; opened: boolean
+    approved_days: number | null; downloaded_days: number | null
+    downloaded_at: string | null; download_platform: string | null; downloads: number
+    opened_at: string | null; link_sent_at: string | null; link_sent_days: number | null
+  }
+  /** Whether their own web address answers, in Cloudflare's word. Absent = not known. */
+  address?: { status: string; since: string | null; days: number | null }
+  /** Only on the answer to approving a request. */
+  emailed?: boolean
+  download_link?: string
 }
 
 export interface LicenceList {

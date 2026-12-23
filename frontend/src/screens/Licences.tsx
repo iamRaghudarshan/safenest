@@ -61,6 +61,7 @@ export default function Licences() {
   const [newOpen, setNewOpen] = useState(false)
   const [chosen, setChosen] = useState<Licence | null>(null)
   const [issued, setIssued] = useState<Licence | null>(null)
+  const [approved, setApproved] = useState<Licence | null>(null)
   const [news, setNews] = useState(false)
   const [rel, setRel] = useState(false)
   const [tab, setTab] = useState<Track>('all')
@@ -104,6 +105,7 @@ export default function Licences() {
   const pending = requests.filter((r) => r.status === 'pending')
   const dueSoon = (data?.licences ?? []).filter((l) => l.state !== 'revoked'
     && (l.state === 'expired' || (l.days_left != null && l.days_left <= 30)))
+  const notSetUp = (data?.licences ?? []).filter(needsSetup).length
 
   return (
     <div className="screen adm" style={{ ['--ac' as string]: ADM.licences }}>
@@ -113,7 +115,8 @@ export default function Licences() {
           <h1>Licences</h1>
           <span>{data ? <>{data.licences.length} issued
             {pending.length > 0 && <> · <b>{pending.length} request{pending.length === 1 ? '' : 's'} waiting</b></>}
-            {dueSoon.length > 0 && <> · {dueSoon.length} due for renewal</>}</> : 'Loading…'}</span>
+            {dueSoon.length > 0 && <> · {dueSoon.length} due for renewal</>}
+            {notSetUp > 0 && <> · {notSetUp} not set up yet</>}</> : 'Loading…'}</span>
         </div>
         <button className="lp-hbtn solid" onClick={() => setNewOpen(true)}>+ Issue a licence</button>
         <button className="lp-hbtn" onClick={() => setNews(true)}>Broadcast</button>
@@ -146,12 +149,16 @@ export default function Licences() {
       {issued && <TokenSheet licence={issued} onClose={() => setIssued(null)} />}
       {approving && (
         <ApproveSheet req={approving} defaults={defaults} onClose={() => setApproving(null)}
-          onDone={(l) => { setApproving(null); setIssued(l); load() }}
+          onDone={(l) => { setApproving(null); setApproved(l); load() }}
           onOpenExisting={(id) => {
             const l = data?.licences.find((x) => x.id === id)
             setApproving(null)
             if (l) setChosen(l)
           }} />
+      )}
+      {approved && (
+        <ApprovedSheet licence={approved} onClose={() => setApproved(null)}
+          onShowKey={() => { setIssued(approved); setApproved(null) }} />
       )}
       {news && <Broadcast onClose={() => setNews(false)} />}
       {rel && <Releases onClose={() => setRel(false)} />}
@@ -195,11 +202,14 @@ function LicStats({ licences, pending, tab, onPick }: {
 // and licence cards in another. A request that was approved IS its licence, so
 // it appears once, as the licence, with "From a request" as its source.
 
-type Track = 'all' | 'pending' | 'active' | 'expiring' | 'ended' | 'rejected'
+type Track = 'all' | 'pending' | 'setup' | 'active' | 'expiring' | 'ended' | 'rejected'
+/** What a row IS. 'setup' is not one of these: it is a view across live licences. */
+type RowTrack = Exclude<Track, 'all' | 'setup'>
 
 const TRACK_TABS: { id: Track; label: string; color: string }[] = [
   { id: 'all', label: 'All', color: '#2549E0' },
   { id: 'pending', label: 'Pending', color: '#C026D3' },
+  { id: 'setup', label: 'Not set up', color: '#B45309' },
   { id: 'active', label: 'Active', color: '#16A34A' },
   { id: 'expiring', label: 'Expiring', color: '#D97706' },
   { id: 'ended', label: 'Expired', color: '#DC2626' },
@@ -207,7 +217,7 @@ const TRACK_TABS: { id: Track; label: string; color: string }[] = [
 ]
 
 /** Row colours per status: avatar gradient, pill background and text. */
-const TONE: Record<Exclude<Track, 'all'>, { g: string; bg: string; fg: string }> = {
+const TONE: Record<RowTrack, { g: string; bg: string; fg: string }> = {
   pending: { g: '#C026D3,#F472B6', bg: '#FAE8FF', fg: '#A21CAF' },
   active: { g: '#059669,#34D399', bg: '#DCFCE7', fg: '#15803D' },
   expiring: { g: '#D97706,#FBBF24', bg: '#FEF3C7', fg: '#B45309' },
@@ -217,7 +227,7 @@ const TONE: Record<Exclude<Track, 'all'>, { g: string; bg: string; fg: string }>
 
 /** Which tab an issued licence belongs on. Active with 30 days or fewer left
  *  counts as expiring — that is when a renewal conversation should start. */
-function licenceTrack(l: Licence): Exclude<Track, 'all' | 'pending' | 'rejected'> {
+function licenceTrack(l: Licence): Exclude<RowTrack, 'pending' | 'rejected'> {
   if (l.state === 'expired' || l.state === 'revoked' || l.state === 'invalid'
     || l.state === 'missing' || l.state === 'suspended') return 'ended'
   if (l.state === 'expiring' || l.state === 'grace') return 'expiring'
@@ -225,15 +235,44 @@ function licenceTrack(l: Licence): Exclude<Track, 'all' | 'pending' | 'rejected'
   return 'active'
 }
 
+/** A live licence whose copy has never been opened: approved, maybe downloaded,
+ *  not running. These are the customers to nudge. */
+function needsSetup(l: Licence): boolean {
+  const t = licenceTrack(l)
+  return (t === 'active' || t === 'expiring') && !!l.getting_started && l.getting_started.step < 4
+}
+
+const ago = (days: number | null | undefined) =>
+  days == null ? '' : days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`
+const PLATFORM: Record<string, string> = { windows: 'Windows', mac: 'Mac' }
+
+/** The Getting started cell: how many of the four steps are done, the step
+ *  they are on in one bold word, and what is still missing. */
+function licenceProgress(l: Licence): { step: number; word: string; rest: string } {
+  const g = l.getting_started
+  if (!g || g.step >= 4) {
+    const bits = [PLATFORM[l.last_platform || ''] || '', l.last_version || ''].filter(Boolean)
+    return { step: 4, word: 'Running', rest: [g?.opened_at ? `since ${g.opened_at}` : '', ...bits].filter(Boolean).join(' · ') }
+  }
+  if (g.step === 3) {
+    const plat = PLATFORM[g.download_platform || '']
+    return { step: 3, word: 'Downloaded', rest: `${ago(g.downloaded_days)}${plat ? ` (${plat})` : ''} · not opened yet` }
+  }
+  return { step: 2, word: 'Approved', rest: `${ago(g.approved_days)} · has not downloaded` }
+}
+
 interface TrackRow {
   key: string
-  track: Exclude<Track, 'all'>
+  track: RowTrack
   name: string
   email: string
   label: string
   tint: string
-  source: string
-  when: string
+  /** Steps done out of four (Asked, Approved, Downloaded, Opened); 0 hides the bar. */
+  step: number
+  word: string
+  rest: string
+  setup: boolean
   expires: string
   daysLeft: number | null
   seen: string
@@ -241,11 +280,10 @@ interface TrackRow {
   lic?: Licence
 }
 
-const ORDER: Record<Exclude<Track, 'all'>, number> = { pending: 0, expiring: 1, active: 2, ended: 3, rejected: 4 }
+const ORDER: Record<RowTrack, number> = { pending: 0, expiring: 1, active: 2, ended: 3, rejected: 4 }
 
 function trackRows(licences: Licence[], requests: LicenceRequestRow[]): TrackRow[] {
   const byKey = new Map(licences.map((l) => [l.key_id, l]))
-  const fromRequest = new Set(requests.filter((r) => r.key_id).map((r) => r.key_id as string))
   const rows: TrackRow[] = []
   for (const r of requests) {
     if (r.status === 'approved' && r.key_id && byKey.has(r.key_id)) continue // shown as its licence
@@ -254,8 +292,11 @@ function trackRows(licences: Licence[], requests: LicenceRequestRow[]): TrackRow
       key: `r${r.id}`, track, name: r.name, email: r.email,
       label: r.status === 'pending' ? 'Pending' : r.status === 'rejected' ? 'Rejected' : 'Approved',
       tint: r.status === 'pending' ? 'var(--c-reminders)' : r.status === 'rejected' ? 'var(--ink-faint)' : 'var(--ok)',
-      source: `Request${r.platform ? ` · ${r.platform}` : ''}`,
-      when: fmtDateTime(r.created_at) || '—',
+      // created_at arrives already written out for people ("23-12-2026, 10:41 AM").
+      step: r.status === 'pending' ? 1 : 0,
+      word: r.status === 'pending' ? 'Asked' : r.status === 'rejected' ? 'Rejected' : 'Approved',
+      rest: `${r.created_at || ''}${r.status === 'pending' ? ' · waiting for you' : ''}`,
+      setup: false,
       expires: '—', daysLeft: null,
       seen: r.status === 'rejected' && r.reject_reason ? r.reject_reason : '—',
       req: r,
@@ -265,12 +306,13 @@ function trackRows(licences: Licence[], requests: LicenceRequestRow[]): TrackRow
     const look = LOOK[l.state] ?? LOOK.invalid
     const track = licenceTrack(l)
     const ended = l.state === 'revoked' || l.state === 'expired'
+    const setup = needsSetup(l)
     rows.push({
       key: `l${l.id}`, track, name: l.name, email: l.email,
-      label: track === 'expiring' && l.state === 'ok' ? 'Expiring' : look.label,
+      label: track === 'expiring' && l.state === 'ok' ? 'Expiring'
+        : setup && track === 'active' ? 'Not set up' : look.label,
       tint: track === 'expiring' ? 'var(--warn)' : look.tint,
-      source: fromRequest.has(l.key_id) ? 'From a request' : 'Issued by you',
-      when: l.issued_on || '—',
+      ...licenceProgress(l), setup,
       expires: l.perpetual ? 'Never' : (l.expires_on || '—'),
       daysLeft: ended || l.perpetual ? null : l.days_left,
       seen: l.checkins > 0 ? (l.last_seen || '—') : 'Never opened',
@@ -291,9 +333,11 @@ function LicenceTracker({ licences, requests, tab, onTab, onApprove, onOpen, onC
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState(0)
   const all = trackRows(licences, requests)
-  const count = (t: Track) => t === 'all' ? all.length : all.filter((r) => r.track === t).length
+  const inTab = (r: TrackRow, t: Track) => t === 'all' || (t === 'setup' ? r.setup : r.track === t)
+  const count = (t: Track) => all.filter((r) => inTab(r, t)).length
   const needle = q.trim().toLowerCase()
-  const shown = all.filter((r) => (tab === 'all' || r.track === tab)
+  const [linkBusy, setLinkBusy] = useState('')
+  const shown = all.filter((r) => inTab(r, tab)
     && (!needle || `${r.name} ${r.email} ${r.lic?.key_id ?? ''}`.toLowerCase().includes(needle)))
 
   async function reject(r: LicenceRequestRow) {
@@ -306,6 +350,31 @@ function LicenceTracker({ licences, requests, tab, onTab, onApprove, onOpen, onC
       onChanged()
     } catch (e) { toast(errorMessage(e, 'Could not reject that')) }
     finally { setBusy(0) }
+  }
+
+  /** A fresh personal download link on the clipboard, to paste into a chat. */
+  async function copyLink(l: Licence) {
+    setLinkBusy(`c${l.id}`)
+    try {
+      const out = await api<{ link: string; platform: string }>(`/api/licences/${l.id}/download-link`, { method: 'POST' })
+      try {
+        await navigator.clipboard.writeText(out.link)
+        toast(`Download link copied${PLATFORM[out.platform] ? ` (${PLATFORM[out.platform]})` : ''}. It works for 30 days`)
+      } catch { prompt(`Copy this link and send it to ${l.name}:`, out.link) }
+    } catch (e) { toast(errorMessage(e, 'Could not make a link')) }
+    finally { setLinkBusy('') }
+  }
+
+  /** Email them their download again, to the address on the licence. */
+  async function sendAgain(l: Licence) {
+    if (!confirm(`Email ${l.name} their download link again?\n\nIt goes to ${l.email}.`)) return
+    setLinkBusy(`s${l.id}`)
+    try {
+      await api(`/api/licences/${l.id}/send-link`, { method: 'POST' })
+      toast(`Sent to ${l.email}`)
+      onChanged()
+    } catch (e) { toast(errorMessage(e, 'Could not send that')) }
+    finally { setLinkBusy('') }
   }
 
   const summary = (['pending', 'expiring', 'active'] as const)
@@ -339,6 +408,7 @@ function LicenceTracker({ licences, requests, tab, onTab, onApprove, onOpen, onC
         <div className="adm-empty">
           {needle ? `Nothing matches “${q}”.`
             : tab === 'pending' ? 'No requests waiting. New ones from the download page land here.'
+              : tab === 'setup' ? 'Everyone you approved has opened their copy.'
               : all.length === 0 ? <>No licences yet. <button className="btn sm" onClick={onIssue}>Issue the first one</button></>
                 : 'Nothing in this list.'}
         </div>
@@ -346,13 +416,13 @@ function LicenceTracker({ licences, requests, tab, onTab, onApprove, onOpen, onC
         <div className="lp-table-wrap">
           <table className="lp-table">
             <colgroup>
-              <col style={{ width: '30%' }} /><col style={{ width: '12%' }} /><col style={{ width: '13%' }} />
-              <col style={{ width: '12%' }} /><col style={{ width: '14%' }} /><col style={{ width: '11%' }} />
+              <col style={{ width: '26%' }} /><col style={{ width: '11%' }} /><col style={{ width: '27%' }} />
+              <col style={{ width: '13%' }} /><col style={{ width: '13%' }} />
               <col style={{ width: 200 }} />
             </colgroup>
             <thead>
               <tr>
-                <th>Customer</th><th>Status</th><th>Source</th><th>Requested / issued</th>
+                <th>Customer</th><th>Status</th><th>Getting started</th>
                 <th>Expires</th><th>Last seen</th><th aria-label="Actions"></th>
               </tr>
             </thead>
@@ -373,8 +443,16 @@ function LicenceTracker({ licences, requests, tab, onTab, onApprove, onOpen, onC
                       </div>
                     </td>
                     <td><span className="lp-st" style={{ background: tone.bg, color: tone.fg }}><i aria-hidden />{r.label}</span></td>
-                    <td><span className={`lp-src${r.source === 'From a request' ? ' req' : ''}`}>{r.source}</span></td>
-                    <td className="lp-num">{r.when}</td>
+                    <td>
+                      <div className="lp-gs">
+                        {r.step > 0 && (
+                          <span className="lp-steps" role="img" aria-label={`Step ${r.step} of 4`}>
+                            {[1, 2, 3, 4].map((n) => <i key={n} className={n <= r.step ? 'on' : ''} />)}
+                          </span>
+                        )}
+                        <span className="lp-gs-t" title={`${r.word} ${r.rest}`}><b>{r.word}</b> {r.rest}</span>
+                      </div>
+                    </td>
                     <td className="lp-num">
                       {r.expires}
                       {r.daysLeft != null && (
@@ -383,7 +461,15 @@ function LicenceTracker({ licences, requests, tab, onTab, onApprove, onOpen, onC
                         </span>
                       )}
                     </td>
-                    <td className="lp-seen" title={r.seen}>{r.seen}</td>
+                    <td className="lp-seen" title={r.seen}>
+                      {r.seen}
+                      {r.lic?.address && (r.lic.address.status === 'healthy' || r.lic.address.status === 'degraded') && (
+                        <span className="lp-addr on">Address online</span>
+                      )}
+                      {r.lic?.address?.status === 'down' && (
+                        <span className="lp-addr off">Address off{r.lic.address.days ? ` ${r.lic.address.days} day${r.lic.address.days === 1 ? '' : 's'}` : ''}</span>
+                      )}
+                    </td>
                     <td className="lp-acts" onClick={(e) => e.stopPropagation()}>
                       {r.req && r.track === 'pending' ? (
                         <>
@@ -394,6 +480,15 @@ function LicenceTracker({ licences, requests, tab, onTab, onApprove, onOpen, onC
                         </>
                       ) : r.lic && (r.track === 'expiring' || (r.track === 'ended' && r.lic.state === 'expired')) ? (
                         <button className="lp-act warm" onClick={() => onOpen(r.lic!)}>↻ Renew</button>
+                      ) : r.lic && r.setup ? (
+                        <>
+                          <button className="lp-act go" disabled={linkBusy === `c${r.lic.id}`} onClick={() => copyLink(r.lic!)}>
+                            {linkBusy === `c${r.lic.id}` ? '…' : 'Copy link'}
+                          </button>
+                          <button className="lp-act alt" disabled={linkBusy === `s${r.lic.id}`} onClick={() => sendAgain(r.lic!)}>
+                            {linkBusy === `s${r.lic.id}` ? '…' : 'Send again'}
+                          </button>
+                        </>
                       ) : r.lic ? (
                         <button className="lp-act go" onClick={() => onOpen(r.lic!)}>Open ›</button>
                       ) : null}
@@ -405,7 +500,62 @@ function LicenceTracker({ licences, requests, tab, onTab, onApprove, onOpen, onC
           </table>
         </div>
       )}
+      {shown.length > 0 && (
+        <p className="lp-legend">
+          <span className="lp-steps" aria-hidden><i className="on" /></span>Done
+          <span className="lp-steps" aria-hidden><i /></span>Not yet
+          <span>The four steps: Asked · Approved · Downloaded · Opened</span>
+        </p>
+      )}
     </section>
+  )
+}
+
+/** After approving: say it is done and where the email went, and offer the link
+ *  for a chat. The licence key is one press away but no longer the main thing:
+ *  their download already has it inside. */
+function ApprovedSheet({ licence, onClose, onShowKey }: {
+  licence: Licence; onClose: () => void; onShowKey: () => void
+}) {
+  const toast = useToast()
+  const link = licence.download_link || ''
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(link)
+      toast('Download link copied')
+    } catch { prompt('Copy this link:', link) }
+  }
+  const people = licence.seats === 0 ? 'No limit' : licence.seats === 1 || licence.seats == null ? 'Just them' : `${licence.seats} people`
+  return (
+    <Sheet title="Approved" onClose={onClose} tone="#16A34A" icon="✓" size="sm"
+      sub={licence.emailed ? 'The download email is on its way.' : 'No email was sent.'}>
+      {!licence.emailed && (
+        <div className="pop-box">
+          Email is not set up, so {licence.name} was not told. Copy the link below and send it yourself.
+        </div>
+      )}
+      <dl className="lp-done">
+        <div><dt>{licence.emailed ? 'Sent to' : 'For'}</dt><dd>{licence.email}</dd></div>
+        <div><dt>Valid</dt><dd>{licence.perpetual ? 'Never expires' : `Until ${licence.expires_on || '—'}`}</dd></div>
+        <div><dt>People</dt><dd>{people}</dd></div>
+      </dl>
+      {link ? (
+        <>
+          <button className="btn primary block" style={{ marginTop: 14 }} onClick={copy}>Copy download link</button>
+          <p className="form-hint">
+            For WhatsApp or a text, if {licence.name} does not check email. The link
+            is only for {licence.name} and works for 30 days.
+          </p>
+        </>
+      ) : (
+        <p className="form-hint" style={{ marginTop: 14 }}>
+          No desktop release is published yet, so there is no personal download
+          link. Send them the licence key instead.
+        </p>
+      )}
+      <button className="btn block" style={{ marginTop: 8 }} onClick={onShowKey}>Show the licence key</button>
+      <button className="btn block" style={{ marginTop: 8 }} onClick={onClose}>Done</button>
+    </Sheet>
   )
 }
 
@@ -477,11 +627,13 @@ function ApproveSheet({ req, defaults, onClose, onDone, onOpenExisting }: {
       </div>
       <button className="btn primary block" style={{ marginTop: 16 }}
         disabled={busy || (!!held && !second)} onClick={approve}>
-        {busy ? 'Issuing…' : 'Approve & issue licence'}
+        {busy ? 'Approving…' : 'Approve and send their download'}
       </button>
       <p className="form-hint">
-        Issues a signed licence and marks the request approved. You’ll get the
-        licence key next — send it to them with the download link.
+        {!perpetual === !defaults.perpetual && (perpetual || days === defaults.days) && seats === defaults.seats
+          && <>Same as your last approval. </>}
+        {req.name} gets an email with one download button. The licence is already
+        inside, so there is no key to send.
       </p>
     </Sheet>
   )
