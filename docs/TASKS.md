@@ -187,6 +187,8 @@ around it. This list replaces the earlier chat list #4–#11.
 2. Open Setup and choose a password.
 3. Scan the code with the phone's camera.
 
+**Desktop 3.49 is BUILT, not published (24 December 2026).** Windows in `dist-app/windows/App` (launch-tested on a copy), Mac in `dist-app/mac/mac-app.tar.gz` (CI, commit d5634d2). It carries E6, the first-run sign-in, E7 and its `open=welcome`, the free names, reserve-at-approval's copy side, E12 and the `/connect` page. Customers get it only after "publish" (`POST /api/releases` + `release-to-all`). 3.48 was never published; 3.49 replaces it.
+
 | # | Idea | What it removes | Where | Needs |
 |---|---|---|---|---|
 | E1 | After a request, say "your download comes by email, already activated" instead of revealing the generic download. Send the customer an instant "we got your request" email | A second, locked download; the "paste the key" step; the silent wait | `storefront.js` reveals `#req-download`; `request_licence` alerts only the publisher | Owner's OK to edit the live /get page |
