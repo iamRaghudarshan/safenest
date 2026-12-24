@@ -22,7 +22,8 @@ from .routers import (activity, admin, alerts, auth, branding, autoimports, conn
                       expenses, gallery, licences, loans, mail, memories, notes, notifications, people, reminders,
                       signins,
                       track,
-                      resources, search, sheets, docs, mobile, storage, storefront, support, sync, system, todos, vault)
+                      resources, search, sheets, docs, mobile, storage, storefront, support, sync, system, todos, vault,
+                      welcome)
 from . import autoimport, autostart, backup, errorlog, hosts, indexer, ist, keepawake, licensing, mailer, scheduler, tunnelrun
 
 
@@ -1460,7 +1461,7 @@ app.add_middleware(
 from .https_guard import HttpsRedirectMiddleware  # noqa: E402
 app.add_middleware(HttpsRedirectMiddleware)
 
-for r in (alerts, auth, dashboard, briefing, loans, cards, resources, expenses, reminders, todos, habits, notes, memories, track, vault, gallery, people, documents, sheets, docs, masters, notifications, system, activity, admin, licences, search, branding, hosting, household, releases, devices, signins, autoimports, sync):
+for r in (alerts, auth, dashboard, briefing, loans, cards, resources, expenses, reminders, todos, habits, notes, memories, track, vault, gallery, people, documents, sheets, docs, masters, notifications, system, activity, admin, licences, search, branding, hosting, household, releases, devices, signins, autoimports, sync, welcome):
     app.include_router(r.router)
 app.include_router(licences.public)   # /api/licence/... — customer-facing, separate prefix
 app.include_router(alerts.public)     # /api/public/card-paid — the bill email's signed link

@@ -36,7 +36,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 BACKEND = Path(__file__).resolve().parents[1]
 REPO = BACKEND.parent
@@ -183,10 +183,13 @@ def first_run_window() -> str:
 
 
 def page(url: str, took: float) -> None:
-    code = urlsplit(url).query.partition("handoff=")[2]
+    asked = parse_qs(urlsplit(url).query)
+    code = (asked.get("handoff") or [""])[0]
     check("the launcher opened the address with a one-time code",
           url.startswith(LOCAL + "/?handoff=") and len(code) >= 40,
           f"{took:.1f}s after the launcher started waiting; code is {len(code)} characters")
+    check("and asked for the welcome screen", asked.get("open") == ["welcome"],
+          f"open is {asked.get('open')}")
     if not code:
         return
 

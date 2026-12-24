@@ -61,10 +61,16 @@ const Tip = ({ children }: { children: ReactNode }) => (
   <div className="fa-tip"><b aria-hidden="true">i</b><span>{children}</span></div>
 )
 
-export default function ConnectPhone({ onClose, onKeepRunning }: {
+export default function ConnectPhone({ onClose, onKeepRunning, ownHost, toCode }: {
   onClose: () => void
   /** Close this and show Profile's "Keep it running" switches. */
   onKeepRunning?: () => void
+  /** Open on the "my own domain" step with this address already typed. The
+   *  welcome screen asks for the domain in its own card and hands it over. */
+  ownHost?: string
+  /** Open straight on the QR code step, past the address chooser. The welcome
+   *  screen has already asked about the address by the time it opens this. */
+  toCode?: boolean
 }) {
   const { user } = useAuth()
   const [step, setStep] = useState<Step>('loading')
@@ -75,7 +81,7 @@ export default function ConnectPhone({ onClose, onKeepRunning }: {
   const [freeError, setFreeError] = useState('')
   // Held in this window only. The Cloudflare token can edit a whole zone; the
   // server uses it for a handful of calls and keeps nothing, and so does this.
-  const [own, setOwn] = useState({ host: '', token: '', error: '' })
+  const [own, setOwn] = useState({ host: ownHost || '', token: '', error: '' })
   const [device, setDevice] = useState('')
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
@@ -99,8 +105,10 @@ export default function ConnectPhone({ onClose, onKeepRunning }: {
       if (!alive.current) return
       setManage(!!h.can_manage)
       setFree(f)
-      setStep(a.public || !h.can_manage ? 'qr' : 'choose')
+      setStep(ownHost !== undefined && h.can_manage ? 'own' : toCode || a.public || !h.can_manage ? 'qr' : 'choose')
     })
+    // Where to open is decided once, when the window opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadAddresses])
 
   /** Step 4 of the list: does the address answer from outside, and is it us? */
@@ -363,6 +371,10 @@ function FreeStep({ info, error, onBack, onGo }: {
 }
 
 /* -------------------------------------------------------- 2b · own domain */
+/** Cloudflare's own "Register domains" page; `:account` is filled in by
+ *  Cloudflare for whoever is signed in. Checked in their guide, 23 Dec 2026. */
+const CF_BUY = 'https://dash.cloudflare.com/?to=/:account/registrar/register'
+
 function OwnStep({ host, token, error, onChange, onBack, onGo }: {
   host: string; token: string; error: string
   onChange: (p: { host?: string; token?: string }) => void
@@ -383,6 +395,21 @@ function OwnStep({ host, token, error, onChange, onBack, onGo }: {
         <span className="violet">A domain you own</span>
         <span className="sky">Free Cloudflare account</span>
         <span className="green">About 15 minutes</span>
+      </div>
+
+      {/* A domain bought inside Cloudflare always uses Cloudflare's nameservers,
+          so it is already added and already pointed: steps 1 and 2 are done. */}
+      <div className="cp-buy">
+        <span className="cp-buy-ic" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M3.5 12.5V5a1.5 1.5 0 0 1 1.5-1.5h7.5l8 8-9 9z" /><circle cx="8" cy="8" r="1.4" />
+          </svg>
+        </span>
+        <div>
+          <b>No domain yet? Buy one in Cloudflare</b>
+          <span>Then steps 1 and 2 are already done for you.</span>
+        </div>
+        <a className="cp-buy-btn" href={CF_BUY} target="_blank" rel="noreferrer">Buy a domain ↗</a>
       </div>
 
       <ol className="cp-list">
@@ -500,22 +527,29 @@ function SetupStep({ s, onRetry, onContinue }: { s: Setup; onRetry: () => void; 
 }
 
 /* ------------------------------------------------------ 4 · scan the code */
-function PairStep({ addr, manage, onConnected, onAddress }: {
-  addr: Addresses; manage: boolean
-  onConnected: (device: string) => void
-  onAddress: () => void
-}) {
-  const toast = useToast()
+
+/** What the QR code holds: the one-time code, and where the phone will find
+ *  this computer (on home Wi-Fi, and at the web address when there is one). */
+export const pairPayload = (code: string, addr: { lan: string; public: string }) => JSON.stringify({
+  sn: 1, c: code,
+  ...(addr.lan ? { l: addr.lan } : {}),
+  ...(addr.public ? { p: addr.public } : {}),
+})
+
+/** A one-time sign-in code for the phone, kept good while a screen shows it.
+ *
+ *  Makes a code once `on` is true (there is somewhere for a phone to reach),
+ *  asks every two seconds whether a phone has used it, and at expiry makes the
+ *  next one by itself up to AUTO_RENEW times; after that `tired` is true and
+ *  the screen offers a button. `onConnected` is told once, with the name the
+ *  phone gave. Shared by this window and the welcome screen's phone card. */
+export function usePairCode(on: boolean, onConnected: (device: string) => void) {
   const [pair, setPair] = useState<{ code: string; id: string; until: number } | null>(null)
   const [err, setErr] = useState('')
   const [now, setNow] = useState(() => Date.now())
   const [auto, setAuto] = useState(0)
-  const [noApp, setNoApp] = useState(false)
-  const [lan, setLan] = useState<LanState | null>(null)
-  const [allowing, setAllowing] = useState(false)
   const renewing = useRef(false)
   const finished = useRef(false)
-  const reachable = !!(addr.lan || addr.public)
 
   const fresh = useCallback(async () => {
     setErr('')
@@ -543,15 +577,11 @@ function PairStep({ addr, manage, onConnected, onAddress }: {
     return finished.current
   }, [onConnected])
 
-  useEffect(() => { if (reachable) fresh() }, [reachable, fresh])
+  useEffect(() => { if (on) fresh() }, [on, fresh])
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(t)
   }, [])
-  useEffect(() => {
-    if (!manage || !addr.lan) return
-    api<LanState>('/api/hosting/local-network').then(setLan).catch(() => setLan(null))
-  }, [manage, addr.lan])
 
   const left = pair ? Math.max(0, Math.ceil((pair.until - now) / 1000)) : 0
   const expired = !!pair && left === 0
@@ -575,7 +605,30 @@ function PairStep({ addr, manage, onConnected, onAddress }: {
     })().finally(() => { renewing.current = false })
   }, [expired, pair, auto, used, fresh])
 
-  const newCode = () => { setAuto(0); fresh() }
+  return {
+    pair, err, left,
+    /** Expired, and no more are made without being asked. */
+    tired: expired && auto >= AUTO_RENEW,
+    newCode: () => { setAuto(0); fresh() },
+  }
+}
+
+function PairStep({ addr, manage, onConnected, onAddress }: {
+  addr: Addresses; manage: boolean
+  onConnected: (device: string) => void
+  onAddress: () => void
+}) {
+  const toast = useToast()
+  const [noApp, setNoApp] = useState(false)
+  const [lan, setLan] = useState<LanState | null>(null)
+  const [allowing, setAllowing] = useState(false)
+  const reachable = !!(addr.lan || addr.public)
+  const { pair, err, left, tired, newCode } = usePairCode(reachable, onConnected)
+
+  useEffect(() => {
+    if (!manage || !addr.lan) return
+    api<LanState>('/api/hosting/local-network').then(setLan).catch(() => setLan(null))
+  }, [manage, addr.lan])
 
   async function allowLan() {
     if (!lan) return
@@ -602,14 +655,9 @@ function PairStep({ addr, manage, onConnected, onAddress }: {
     )
   }
 
-  const payload = pair ? JSON.stringify({
-    sn: 1, c: pair.code,
-    ...(addr.lan ? { l: addr.lan } : {}),
-    ...(addr.public ? { p: addr.public } : {}),
-  }) : ''
+  const payload = pair ? pairPayload(pair.code, addr) : ''
   const lanBlocked = !!lan && lan.platform === 'windows' && !lan.allowed
   const net = lan?.networks?.[0]?.name || 'This Wi-Fi'
-  const tired = expired && auto >= AUTO_RENEW
   const mm = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
 
   return (

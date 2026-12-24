@@ -419,6 +419,33 @@ def listing(db, user, current_sid: str | None) -> list[dict]:
     return [entry(r, current_sid, now) for r in rows]
 
 
+def is_app(row) -> bool:
+    """True when this sign-in is the phone app, not a browser on a phone.
+
+    The app names itself in its User-Agent from 2.0.15. Before that it sent
+    Dart's own, or nothing but the name it gave when it scanned the QR code. And
+    only the app can scan that code, so a sign-in made with one is the app
+    whatever it sends.
+    """
+    ua = (row.user_agent or "").strip()
+    return bool(_APP_AGENT.match(ua) or ua.startswith("Dart/") or row.via == "qr"
+                or (not ua and row.device))
+
+
+def phone_apps(db, user) -> list[str]:
+    """The phone apps signed in to this account now, by name, newest first.
+
+    What "your phone is connected" means on the welcome screen: a browser on a
+    phone is not it, because a browser cannot save the phone's photos by itself.
+    """
+    from .models import UserSession
+    now = ist.now()
+    rows = [r for r in db.query(UserSession).filter(UserSession.user_id == user.id).all()
+            if _is_live(r, user, now) and is_app(r)]
+    rows.sort(key=lambda r: -(r.last_seen_at.timestamp()))
+    return [describe(r.user_agent, r.device)["name"] for r in rows]
+
+
 def remove(db, user, session_id: int, current_sid: str | None):
     """End one session. Returns the row, or None if there is no such live one."""
     from .models import UserSession

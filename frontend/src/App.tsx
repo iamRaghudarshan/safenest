@@ -57,6 +57,7 @@ const Licences = lazyScreen(() => import('./screens/Licences'))
 const Search = lazyScreen(() => import('./screens/Search'))
 const Sheets = lazyScreen(() => import('./screens/Sheets'))
 const Docs = lazyScreen(() => import('./screens/Docs'))
+const Welcome = lazyScreen(() => import('./screens/Welcome'))
 
 const SCREENS: Record<string, React.ComponentType> = {
   home: Dashboard, modules: Modules, reminders: Reminders, profile: Profile,
@@ -595,6 +596,19 @@ export default function App() {
   if (storageBlock?.mode === 'blocked')
     return <div className="app auth-mode"><RecordsUnavailable /></div>
   if (licenceBlock) return <div className="app auth-mode"><ConnectionBanner /><Activation /></div>
+
+  // `welcome` is the three steps that finish a new copy (screens/Welcome.tsx).
+  // Whole-window: there is nothing else to look at until "Do this later".
+  if (route === 'welcome') {
+    return (
+      <ScreenBoundary name="welcome" onHome={() => go('home')}>
+        <Suspense fallback={<main className="wl"><div className="wl-in"><p className="wl-loading">Getting ready…</p></div></main>}>
+          <ConnectionBanner />
+          <Welcome />
+        </Suspense>
+      </ScreenBoundary>
+    )
+  }
 
   // `sheet:<id>` is one open spreadsheet. It takes the whole window — no tab
   // bar, no sidebar — the way a spreadsheet app does, and is gated by the

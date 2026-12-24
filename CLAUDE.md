@@ -919,8 +919,36 @@ to know before touching it:
   sign-in already, and a password typed there would be silently unused.
 - Check it with `tools/first_run_window_check.py <work dir>` (opens the real
   window on this screen and presses its buttons; 32 checks, saves pictures),
-  `tools/first_run_check.py` (the launcher's use of the answer, 19 checks) and
+  `tools/first_run_check.py` (the launcher's use of the answer, 20 checks) and
   `tests/test_first_run_window.py`.
+
+**After the first sign-in comes the welcome screen (E7, 24 December 2026).**
+`#/welcome` (`screens/Welcome.tsx`) is a whole window, like a sheet editor, with
+three cards: web address, phone, spare copy. Things to know before touching it:
+
+- **Nothing about it is stored.** `GET /api/welcome` (`routers/welcome.py`)
+  works the steps out each time: the address from `weburl.public_url`, the phone
+  from a live phone-app session (`signins.phone_apps`; a browser on a phone does
+  not count), the spare copy from the user's own finished `export_bundle` audit
+  row with data in it. So a removed phone or a new installation shows the step
+  again by itself.
+- **Done means phone + spare copy.** A connected phone settles the address
+  question (home Wi-Fi only is a fair choice), so the address is not required.
+  Profile's "Finish setting up" row shows until then, only for the person who
+  can manage the address (`hosting.can_manage`), never on the publisher's copy.
+- **It opens by itself once**, because the launcher's first address carries
+  `open=welcome` (`runner.first_url`), which `handoff.ts` turns into the route.
+- **It reuses the real tools, not copies**: `useFreeName` (FreeAddress.tsx),
+  `usePairCode` and `pairPayload` (ConnectPhone.tsx), `ExportBundle` with
+  `spare` (Profile.tsx). The QR payload is made in `pairPayload` only: E8
+  changes it there.
+- Check it with `tools/welcome_test_server.py <work dir>` (a throwaway new copy;
+  the supplier, the copy build and this PC's firewall/start-up are stand-ins
+  inside that process) and `node tools/welcome_browser_check.mjs <work dir>`
+  (real Chrome, 81 checks, saves pictures; start the server fresh for each
+  run), plus `tests/test_welcome.py`.
+- Known limit: a licence holder who is not admin gets a spare copy of their own
+  records (`scope: 'mine'`), not other household members'.
 
 **"Has this copy been used yet?" is `instance.env`, not `finmate.db`.** A licensed
 bundle *ships* `data/finmate.db` already made — an empty database carrying the

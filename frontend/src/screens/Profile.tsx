@@ -18,7 +18,7 @@ import { ConnectionRow } from '../components/ConnectionSwitch'
 import {
   BUILD_ID, checkForUpdate, clearAppCache, formatBytes, storageInfo, type StorageInfo,
 } from '../maintenance'
-import type { AppHost, EmailCodeSent, HostReport, StorageReport, LicenceStatus, TwoFactorStatus } from '../types'
+import type { AppHost, EmailCodeSent, HostReport, StorageReport, LicenceStatus, TwoFactorStatus, WelcomeState } from '../types'
 import {
   blockedReason, disable as disablePush, enable as enablePush, getSettings, isStandalone,
   saveSettings, sendTest, syncSubscription, type DeviceState, type PushSettings,
@@ -83,6 +83,7 @@ export default function Profile() {
           <i>{user?.can_admin ? 'Admin' : 'User'}</i>
         </span>
       </button>
+      <SetupEntry onOpen={() => go('welcome')} />
       <div className="pf-navs">
         {groups.map((g) => (
           <button key={g.id} className={`pf-nav${open?.id === g.id && wide ? ' on' : ''}`}
@@ -267,6 +268,36 @@ export default function Profile() {
             ?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150)
         }} />}
     </div>
+  )
+}
+
+/** "Finish setting up": the way back to the welcome screen (screens/Welcome.tsx).
+ *  The server decides who sees it: the owner of a copy, until a phone is
+ *  connected and a spare copy is made. Anyone else gets nothing here. */
+function SetupEntry({ onOpen }: { onOpen: () => void }) {
+  const [s, setS] = useState<WelcomeState | null>(null)
+  useEffect(() => {
+    api<WelcomeState>('/api/welcome').then(setS).catch(() => setS(null))
+  }, [])
+  if (!s?.show) return null
+  // The same rule the server uses for "all done": a connected phone settles
+  // the address either way, so the address is only owed while no phone is in.
+  const left = [
+    !s.address.done && !s.phone.done && 'web address',
+    !s.phone.done && 'phone',
+    !s.spare.done && 'spare copy',
+  ].filter(Boolean) as string[]
+  return (
+    <button type="button" className="wl-entry" onClick={onOpen}>
+      <span className="wl-entry-ic" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z" /></svg>
+      </span>
+      <span className="wl-entry-t">
+        <b>Finish setting up</b>
+        <small>{left.length === 1 ? '1 step left' : `${left.length} steps left`}: {left.join(', ')}</small>
+      </span>
+      <span className="wl-entry-go" aria-hidden="true">›</span>
+    </button>
   )
 }
 
@@ -595,8 +626,8 @@ interface SysStatus {
 
 /* ---------- Move to another computer ---------- */
 
-type ExportPlatform = 'windows' | 'mac'
-type ExportScope = 'mine' | 'all' | 'full'
+export type ExportPlatform = 'windows' | 'mac'
+export type ExportScope = 'mine' | 'all' | 'full'
 
 interface ExportJob {
   state: 'idle' | 'running' | 'done' | 'error' | 'busy'
@@ -758,10 +789,19 @@ function ExportLog({ refreshKey }: { refreshKey: number }) {
  * Builds a USB-ready copy of the app on the machine that runs it. The work happens
  * on the server (thousands of files, minutes long), so this starts the job and then
  * polls — closing the sheet, or the phone sleeping, doesn't interrupt it.
+ *
+ * `spare` is the same tool under the name the welcome screen gives it: "Make a
+ * spare copy". The copy is identical; only the words change, from moving house
+ * to keeping a copy safe, and the kind of computer is filled in (this one)
+ * because a spare copy is most often opened on a computer like the one it
+ * came from.
  */
-function ExportBundle({ scope, onClose }: { scope: ExportScope; onClose: () => void }) {
+export function ExportBundle({ scope, onClose, spare }: {
+  scope: ExportScope; onClose: () => void
+  spare?: { platform: ExportPlatform | '' }
+}) {
   const toast = useToast()
-  const [platform, setPlatform] = useState<ExportPlatform | ''>('')
+  const [platform, setPlatform] = useState<ExportPlatform | ''>(spare?.platform || '')
   const [withData, setWithData] = useState(true)
   const [job, setJob] = useState<ExportJob | null>(null)
   const [starting, setStarting] = useState(false)
@@ -838,14 +878,15 @@ function ExportBundle({ scope, onClose }: { scope: ExportScope; onClose: () => v
   const carrySize = isMac && built?.zip_bytes ? built.zip_bytes : built?.bytes
   const launcher = built?.launcher
     || (isMac ? `Start ${appName()} (Mac).command` : `Start ${appName()} (Windows).bat`)
+  const title = spare ? 'Make a spare copy'
+    : mine ? 'Copy my records'
+      : full ? 'Copy the whole installation' : "Copy everyone's records"
 
   // Another person's export is reported as "busy" with no detail — their folder
   // path and row counts aren't ours to display.
   if (phase === 'watch' && job?.state === 'busy') {
     return (
-      <Sheet title={mine ? 'Copy my records'
-        : full ? 'Copy the whole installation' : "Copy everyone's records"}
-        onClose={onClose}>
+      <Sheet title={title} onClose={onClose}>
         <div style={{ textAlign: 'center', fontSize: 36, marginBottom: 8 }}>⏳</div>
         <p style={{ fontSize: 14, textAlign: 'center' }}>
           {job.by ? `${job.by} is` : 'Someone else is'} exporting right now.
@@ -859,13 +900,12 @@ function ExportBundle({ scope, onClose }: { scope: ExportScope; onClose: () => v
   }
 
   return (
-    <Sheet title={mine ? 'Copy my records'
-      : full ? 'Copy the whole installation' : "Copy everyone's records"} onClose={onClose}>
+    <Sheet title={title} onClose={onClose}>
       {done ? (
         <>
           <div style={{ textAlign: 'center', fontSize: 40, marginBottom: 6 }}>✅</div>
           <p style={{ fontSize: 14, textAlign: 'center', marginBottom: 14 }}>
-            Your copy is ready on the {appName()} computer.
+            Your {spare ? 'spare copy' : 'copy'} is ready on the {appName()} computer.
           </p>
           <div className="card" style={{ padding: 12, marginBottom: 14 }}>
             <div className="muted" style={{ fontSize: 12 }}>Name</div>
@@ -884,17 +924,30 @@ function ExportBundle({ scope, onClose }: { scope: ExportScope; onClose: () => v
                 : ' · no data included'}
             </div>
           </div>
-          <ol className="exp-steps">
-            <li>On the {appName()} computer, copy that {isMac ? 'zip file' : 'folder'} onto
-                a USB drive.</li>
-            <li>Plug the drive into the other computer and copy it across.</li>
-            {isMac && <li>Double-click the zip to unpack it.</li>}
-            <li>Open the folder and double-click <b>{launcher}</b>.
-                {isMac && <> If macOS says it's from an unidentified developer,
-                right-click it → <b>Open</b> → <b>Open</b>.</>}</li>
-            <li>It asks a few questions — including your web address if you want to
-                reach it from outside the house — then starts on its own.</li>
-          </ol>
+          {spare ? (
+            <ol className="exp-steps">
+              <li>On the {appName()} computer, copy that {isMac ? 'zip file' : 'folder'} onto
+                  a USB drive.</li>
+              <li>Keep the drive somewhere safe, away from this computer.</li>
+              <li>If this computer ever breaks: copy it from the drive to another
+                  computer{isMac ? ', double-click the zip to unpack it,' : ','} open the
+                  folder and double-click <b>{launcher}</b>. Everything comes back.
+                  {isMac && <> If macOS says it's from an unidentified developer,
+                  right-click it → <b>Open</b> → <b>Open</b>.</>}</li>
+            </ol>
+          ) : (
+            <ol className="exp-steps">
+              <li>On the {appName()} computer, copy that {isMac ? 'zip file' : 'folder'} onto
+                  a USB drive.</li>
+              <li>Plug the drive into the other computer and copy it across.</li>
+              {isMac && <li>Double-click the zip to unpack it.</li>}
+              <li>Open the folder and double-click <b>{launcher}</b>.
+                  {isMac && <> If macOS says it's from an unidentified developer,
+                  right-click it → <b>Open</b> → <b>Open</b>.</>}</li>
+              <li>It asks a few questions — including your web address if you want to
+                  reach it from outside the house — then starts on its own.</li>
+            </ol>
+          )}
           {isMac && (
             <p className="form-hint" style={{ marginTop: 12 }}>
               Use the zip rather than the folder. macOS needs the launcher marked as
@@ -904,8 +957,9 @@ function ExportBundle({ scope, onClose }: { scope: ExportScope; onClose: () => v
           {built!.with_data && (
             <p className="form-hint warn" style={{ marginTop: 12 }}>
               This holds {built!.scope === 'mine' ? 'your files' : "every account's files"} and
-              the key the vault is encrypted with. Move it on a USB drive, not by email or
-              a shared cloud folder, and delete the copy from the drive once it's in place.
+              the key the vault is encrypted with. {spare
+                ? 'Keep the drive where only you can reach it, and never send the copy by email or put it in a shared cloud folder.'
+                : 'Move it on a USB drive, not by email or a shared cloud folder, and delete the copy from the drive once it\'s in place.'}
             </p>
           )}
           {!!built!.unreadable_vault_fields && (
@@ -944,7 +998,9 @@ function ExportBundle({ scope, onClose }: { scope: ExportScope; onClose: () => v
       ) : (
         <>
           <p className="muted" style={{ fontSize: 13.5, marginBottom: 14 }}>
-            {mine
+            {spare
+              ? `Makes a folder on the ${appName()} computer that holds ${mine ? 'your' : "every account's"} photos, files and records, with a copy of ${appName()} to open them. Copy that folder to a USB drive and keep it somewhere safe.`
+              : mine
               ? `Makes a complete copy of ${appName()} containing only your own data, ready to run on your own computer.`
               : full
                 ? `Everything needed to BE ${appName()} on another machine: the source code, the data, and the keys that issue licences.`
@@ -978,7 +1034,7 @@ function ExportBundle({ scope, onClose }: { scope: ExportScope; onClose: () => v
           )}
           {mine && (
             <div className="card" style={{ padding: 12, marginBottom: 14 }}>
-              <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6 }}>What comes with you</div>
+              <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6 }}>{spare ? 'What is in it' : 'What comes with you'}</div>
               <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.6 }}>
                 Your photos, documents, expenses, loans, cards, policies, investments,
                 reminders, tasks and vault — and nothing belonging to anyone else.
@@ -988,7 +1044,9 @@ function ExportBundle({ scope, onClose }: { scope: ExportScope; onClose: () => v
             </div>
           )}
 
-          <div className="section-title" style={{ marginTop: 0 }}>Which computer is it for?</div>
+          <div className="section-title" style={{ marginTop: 0 }}>
+            {spare ? 'Which kind of computer would open it?' : 'Which computer is it for?'}
+          </div>
           <div className="exp-picker">
             {(['windows', 'mac'] as ExportPlatform[]).map((p) => (
               <button key={p} className={`exp-choice${platform === p ? ' on' : ''}`}
@@ -999,15 +1057,18 @@ function ExportBundle({ scope, onClose }: { scope: ExportScope; onClose: () => v
             ))}
           </div>
 
-          <label className="exp-toggle">
-            <input type="checkbox" checked={withData} onChange={(e) => setWithData(e.target.checked)} />
-            <span>
-              <b>{mine ? 'Include my data' : "Include everyone's data"}</b>
-              <span className="muted" style={{ display: 'block', fontSize: 12 }}>
-                Photos, documents, records and vault. Turn off for a clean, empty copy.
+          {/* A spare copy with nothing in it is not one, so the switch is not offered. */}
+          {!spare && (
+            <label className="exp-toggle">
+              <input type="checkbox" checked={withData} onChange={(e) => setWithData(e.target.checked)} />
+              <span>
+                <b>{mine ? 'Include my data' : "Include everyone's data"}</b>
+                <span className="muted" style={{ display: 'block', fontSize: 12 }}>
+                  Photos, documents, records and vault. Turn off for a clean, empty copy.
+                </span>
               </span>
-            </span>
-          </label>
+            </label>
+          )}
 
           <label className={`exp-toggle${canNotify ? '' : ' off'}`} style={{ marginTop: 10 }}>
             <input type="checkbox" checked={notify && canNotify} disabled={!canNotify}
@@ -1032,7 +1093,7 @@ function ExportBundle({ scope, onClose }: { scope: ExportScope; onClose: () => v
             {starting ? 'Starting…'
               : !platform ? 'Choose Windows or Mac'
               : full && passphrase.length < 12 ? 'Enter a passphrase of 12+ characters'
-              : 'Create the copy'}
+              : spare ? 'Make the spare copy' : 'Create the copy'}
           </button>
           <p className="muted" style={{ fontSize: 12, marginTop: 10 }}>
             It will be saved on the {appName()} computer at<br />

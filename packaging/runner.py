@@ -774,8 +774,13 @@ def first_url(local: str, created: str) -> str:
     the code is made by a plain function call rather than a request, so nothing
     on the network can ask for one (auth.first_run_code).
 
-    Every other launch, and any failure here, gives the plain address and the
-    sign-in page: exactly what happened before this existed.
+    That run also opens on the welcome screen, the three steps that finish a
+    new copy (frontend/src/screens/Welcome.tsx): `open=welcome` rides along. It
+    is kept when the code could not be made, because the page carries it across
+    the sign-in screen, so the new owner still lands there after signing in.
+
+    Every other launch gives the plain address: exactly what happened before
+    this existed.
     """
     if not created:
         return local
@@ -784,7 +789,7 @@ def first_url(local: str, created: str) -> str:
         code = first_run_code(created)
     except Exception:
         code = ""
-    return f"{local}/?handoff={code}" if code else local
+    return f"{local}/?handoff={code}&open=welcome" if code else f"{local}/?open=welcome"
 
 
 def wait_until_listening(port: int, seconds: float = 60.0) -> bool:
@@ -816,11 +821,14 @@ def open_browser(local: str, port: int, created: str) -> None:
     code, which lives ninety seconds: it is made only now, for a server that
     is up to take it, so none of those seconds are spent waiting.
 
-    If the server never answers, the plain address is opened and no code is
-    made: the owner at least has the address in front of them to reload.
+    If the server never answers, the address is opened and no code is made:
+    the owner at least has the address in front of them to reload. A new owner
+    still lands on the welcome screen that way, after signing in.
     """
-    ready = wait_until_listening(port)
-    webbrowser.open(first_url(local, created) if ready else local)
+    if wait_until_listening(port):
+        webbrowser.open(first_url(local, created))
+    else:
+        webbrowser.open(f"{local}/?open=welcome" if created else local)
 
 
 def brand() -> str:

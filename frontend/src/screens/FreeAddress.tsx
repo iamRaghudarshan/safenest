@@ -35,20 +35,13 @@ export const House = ({ s = 22 }: { s?: number }) => (
   </svg>
 )
 
-/** Choosing: the free address open (recommended), "my own domain" beneath it. */
-export function FreeChoice({ info, current, onDone, onOwnDomain, onCancel }: {
-  info: FreeInfo
-  /** Set when renaming: the label in use now. */
-  current?: string
-  onDone: (i: FreeInfo) => void
-  onOwnDomain: () => void
-  onCancel?: () => void
-}) {
-  const toast = useToast()
+/** The name box behind a free address: what is typed, whether the supplier
+ *  says it is free, and free names to offer instead. Shared by the chooser
+ *  below and the welcome screen's first card, so both say the same thing about
+ *  a name. `current` is the label in use now, when renaming. */
+export function useFreeName(current?: string) {
   const [name, setName] = useState(current || '')
   const [check, setCheck] = useState<{ ok: boolean; reason: string; for: string } | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [step, setStep] = useState('')
   /** Free names made from the name on the licence, best first (design 23 Dec 2026).
    *  Empty until they arrive, and for good if the supplier cannot be asked. */
   const [ours, setOurs] = useState<string[]>([])
@@ -112,6 +105,29 @@ export function FreeChoice({ info, current, onDone, onOwnDomain, onCancel }: {
 
   const likeIt = like?.for === v && like.names.length ? like.names : null
   const alts = likeIt || (current ? [] : ours.filter((n) => n !== v).slice(0, 3))
+  return {
+    name, v, local, same, check, free, refused, finding, ours, likeIt, alts,
+    /** What they typed, kept to what a name may hold: lower case, no spaces. */
+    type: (raw: string) => setName(raw.toLowerCase().replace(/\s+/g, '-')),
+    /** One of the names on offer. */
+    pick: (n: string) => setName(n),
+  }
+}
+
+/** Choosing: the free address open (recommended), "my own domain" beneath it. */
+export function FreeChoice({ info, current, onDone, onOwnDomain, onCancel }: {
+  info: FreeInfo
+  /** Set when renaming: the label in use now. */
+  current?: string
+  onDone: (i: FreeInfo) => void
+  onOwnDomain: () => void
+  onCancel?: () => void
+}) {
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  const [step, setStep] = useState('')
+  const { name, v, local, same, check, free, finding, ours, likeIt, alts, type, pick } = useFreeName(current)
+
   const altsLabel = likeIt ? 'Free names like it'
     : ours.includes(v) ? 'Or tap another free name' : 'Our picks for you'
   const label = current ? 'New name'
@@ -151,7 +167,7 @@ export function FreeChoice({ info, current, onDone, onOwnDomain, onCancel }: {
           <div className="fa-input">
             <input id="fa-name" value={name} placeholder="yourname" maxLength={30}
               autoCapitalize="off" autoCorrect="off" spellCheck={false} autoComplete="off"
-              onChange={(e) => setName(e.target.value.toLowerCase().replace(/\s+/g, '-'))}
+              onChange={(e) => type(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && free && !busy) claim() }} />
             <span>.{info.domain}</span>
           </div>
@@ -169,7 +185,7 @@ export function FreeChoice({ info, current, onDone, onOwnDomain, onCancel }: {
               <span className="fa-lbl">{altsLabel}</span>
               <div className="fa-alt-row">
                 {alts.map((n) => (
-                  <button key={n} type="button" className="fa-alt" onClick={() => setName(n)}>{n}</button>
+                  <button key={n} type="button" className="fa-alt" onClick={() => pick(n)}>{n}</button>
                 ))}
               </div>
               {!current && <span className="fa-hint">Or type any name you like in the box.</span>}

@@ -749,3 +749,23 @@ export interface BroadcastItem {
   collected: BroadcastRecipient[]
   waiting: BroadcastRecipient[]
 }
+
+/** GET /api/welcome: the three steps that finish a new copy (backend
+ *  routers/welcome.py). Each "done" is read from records the app already
+ *  keeps, so the screen has no list of its own. */
+export interface WelcomeState {
+  /** This account is the one that can do the steps: the owner of the copy. */
+  mine: boolean
+  /** Show the reminder in Profile: the owner's, until the steps are done. */
+  show: boolean
+  all_done: boolean
+  /** First name, for the greeting. */
+  name: string
+  /** The kind of computer the copy runs on, in the copy tool's words. */
+  platform: 'windows' | 'mac' | ''
+  address: { done: boolean; url: string; host: string }
+  /** Whether this copy can have a free <name>.<domain> address. */
+  free: { available: boolean; domain: string }
+  phone: { done: boolean; device: string; count: number }
+  spare: { done: boolean; at: string | null; days: number | null }
+}

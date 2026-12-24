@@ -17,6 +17,7 @@ Run from backend/:  venv/Scripts/python.exe -m pytest tests/test_first_run_signi
 from __future__ import annotations
 
 import importlib.util
+import re
 import socket
 import threading
 from datetime import timedelta
@@ -246,19 +247,34 @@ def test_the_launcher_adds_the_code_only_on_the_run_that_made_the_account(db, mo
     local = "http://127.0.0.1:8080"
     monkeypatch.setattr(auth, "first_run_code", lambda email: "CODE-" + email)
     assert runner.first_url(local, "") == local
-    assert runner.first_url(local, EMAIL) == f"{local}/?handoff=CODE-{EMAIL}"
+    # The run that made the account also opens on the welcome screen.
+    assert runner.first_url(local, EMAIL) == f"{local}/?handoff=CODE-{EMAIL}&open=welcome"
 
 
 def test_the_launcher_falls_back_to_the_sign_in_page(db, monkeypatch):
+    """No code means the sign-in page. The welcome screen is still where the
+    new owner lands after signing in: the page keeps `open` across it."""
     runner = _runner()
     local = "http://127.0.0.1:8080"
     monkeypatch.setattr(auth, "first_run_code", lambda email: "")
-    assert runner.first_url(local, EMAIL) == local
+    assert runner.first_url(local, EMAIL) == f"{local}/?open=welcome"
 
     def boom(email):
         raise RuntimeError("database is locked")
     monkeypatch.setattr(auth, "first_run_code", boom)
-    assert runner.first_url(local, EMAIL) == local
+    assert runner.first_url(local, EMAIL) == f"{local}/?open=welcome"
+
+
+def test_the_welcome_route_is_one_the_page_will_accept():
+    """The page applies `open` only if it looks like a route (handoff.ts), and
+    the app must have a screen by that name, or the new owner lands on Home."""
+    root = Path(__file__).resolve().parents[2] / "frontend" / "src"
+    handoff = (root / "handoff.ts").read_text(encoding="utf-8")
+    pattern = re.search(r"open && /(\^.+?\$)/\.test\(open\)", handoff)
+    assert pattern, "handoff.ts no longer checks `open` the way this test reads it"
+    assert re.match(pattern.group(1), "welcome")
+    app = (root / "App.tsx").read_text(encoding="utf-8")
+    assert "route === 'welcome'" in app and "import('./screens/Welcome')" in app
 
 
 def test_the_browser_is_opened_once_the_server_answers(monkeypatch):
@@ -269,7 +285,7 @@ def test_the_browser_is_opened_once_the_server_answers(monkeypatch):
     monkeypatch.setattr(runner, "wait_until_listening", lambda port: True)
     runner.open_browser(local, 8080, EMAIL)      # the run that made the account
     runner.open_browser(local, 8080, "")         # every launch after it
-    assert opened == [f"{local}/?handoff=CODE", local]
+    assert opened == [f"{local}/?handoff=CODE&open=welcome", local]
 
 
 def test_no_code_is_made_for_a_server_that_never_answered(monkeypatch):
@@ -280,8 +296,11 @@ def test_no_code_is_made_for_a_server_that_never_answered(monkeypatch):
     monkeypatch.setattr(auth, "first_run_code", lambda email: asked.append(email) or "CODE")
     monkeypatch.setattr(runner, "wait_until_listening", lambda port: False)
     runner.open_browser(local, 8080, EMAIL)
-    assert opened == [local]                     # the address, to reload by hand
+    # The address, to reload by hand; still headed for the welcome screen.
+    assert opened == [f"{local}/?open=welcome"]
     assert asked == []
+    runner.open_browser(local, 8080, "")         # not the first run: the plain address
+    assert opened[-1] == local
 
 
 def test_waiting_for_the_server_ends_when_it_starts_answering():
