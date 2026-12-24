@@ -950,6 +950,35 @@ three cards: web address, phone, spare copy. Things to know before touching it:
 - Known limit: a licence holder who is not admin gets a spare copy of their own
   records (`scope: 'mine'`), not other household members'.
 
+**`/connect` is the page a phone's camera will open from the QR code (E8,
+24 December 2026). The QR itself is NOT a link yet.** `routers/connectpage.py`
+serves the page and `/connect.js` on every copy. Things to know:
+
+- **The order is fixed:** phone build that opens `safenest://connect` → tested
+  on real phones → published → only then may `pairPayload` (ConnectPhone.tsx,
+  the one place the QR is made) change from JSON to
+  `https://<address>/connect#sn=1&c=…&l=…&p=…`. A phone without that build
+  cannot read a link QR, and the changed QR reaches customers only in a
+  desktop build.
+- **The page makes no request, ever.** The one-time code is after the `#`, so
+  it never reaches a server; `tests/test_connect_page.py` refuses `fetch(`,
+  `XMLHttpRequest`, `.src =` and the rest in the script, and the browser check
+  lists every request. Do not add analytics, an image, or a "did it work" call.
+- **It never says "connected".** It cannot know. The app does the asking: a
+  link only opens a screen there, never connects by itself, and never moves a
+  phone that is already connected (phone repo, `lib/pair_link.dart`).
+- **The page and script are Python strings**, not files: `backend/app` is
+  compiled into the customer's program and a loose `.html` would not exist.
+  The script is its own address because the CSP is `script-src 'self'`.
+- **`sw.js` must keep `/connect` in `NEVER_CACHE`.** Handled as a navigation,
+  the page would be saved as the web app's offline shell.
+- Where the app comes from is this computer's own answer, never the link's:
+  the publisher's APK, or the customer's licence issuer; the iPhone button
+  needs `IOS_TESTFLIGHT_URL`.
+- Check it with `tools/welcome_test_server.py <work dir>` running, then
+  `node tools/connect_page_browser_check.mjs <work dir>` (real Chrome as an
+  Android phone, an iPhone and a computer; 48 checks, saves pictures).
+
 **"Has this copy been used yet?" is `instance.env`, not `finmate.db`.** A licensed
 bundle *ships* `data/finmate.db` already made — an empty database carrying the
 branding — so the original test never fired on the one kind of copy it was written
