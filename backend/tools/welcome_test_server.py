@@ -32,9 +32,11 @@ real route, with the phone app's User-Agent.
 Into <work dir> it writes seed.json: the address, the owner's session token and
 a plain member's (who must be sent Home, not shown the steps).
 
-One route exists only here, for the check to set a scene:
+Two routes exist only here, for the checks to set a scene:
 
     POST /__test/firewall {"allowed": false}    Windows hides this computer
+    POST /__test/app-links {"android": "https://...", "ios": "https://..."}
+                                                where /connect says the phone app is
 
 Set FRONTEND_DIST to try a build that is not the live one:
 
@@ -114,7 +116,7 @@ from app import autostart, bundler, cfbinary, ist, keepawake, lanaccess, models,
 from app.config import settings  # noqa: E402
 from app.database import Base, SessionLocal, engine  # noqa: E402
 from app.models import MailSettings, User  # noqa: E402
-from app.routers import hosting  # noqa: E402
+from app.routers import connectpage, hosting  # noqa: E402
 from app.security import create_token, hash_password  # noqa: E402
 
 assert settings.is_sqlite and str(settings.sqlite_path).startswith(_TMP), \
@@ -198,6 +200,13 @@ autostart.disable = lambda: (_pc.__setitem__("startup", False), autostart.status
 keepawake.status = lambda: {"supported": True, "enabled": _pc["awake"]}
 keepawake.set_enabled = lambda on: (_pc.__setitem__("awake", bool(on)), keepawake.status())[1]
 
+# ------------------------------- where /connect says the phone app is ---
+# A new copy has no licence to read the supplier's site from, so the page
+# would name no download. The check sets one to see both pictures.
+_links = {"android": "", "ios": ""}
+connectpage.android_url = lambda: _links["android"]
+connectpage.ios_url = lambda: _links["ios"]
+
 # ------------------------------------------------------------ the people ---
 Base.metadata.create_all(engine)
 db = SessionLocal()
@@ -227,8 +236,14 @@ async def _firewall(request):
     _pc["firewall"] = bool((await request.json()).get("allowed"))
     return JSONResponse({"allowed": _pc["firewall"]})
 
+async def _app_links(request):
+    body = await request.json()
+    _links.update({"android": str(body.get("android") or ""), "ios": str(body.get("ios") or "")})
+    return JSONResponse(_links)
+
 # First in the list: the web app is mounted at "/" and would answer for it.
 app.router.routes.insert(0, Route("/__test/firewall", _firewall, methods=["POST"]))
+app.router.routes.insert(0, Route("/__test/app-links", _app_links, methods=["POST"]))
 
 (WORK / "seed.json").write_text(json.dumps(seed, indent=1), encoding="utf-8")
 print(f"\nA new copy is at {LOCAL} (owner: Priya, nothing set up).")

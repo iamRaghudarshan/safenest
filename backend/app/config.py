@@ -160,6 +160,11 @@ class Settings(BaseSettings):
     # affects are registered behind is_publisher and do not exist there at all.
     site_base_url: str = ""
 
+    # The public TestFlight invitation for the iPhone app, shown on /connect
+    # (routers/connectpage.py). Empty until there is one: the page then says
+    # how to ask for an invitation instead of showing a button to nowhere.
+    ios_testflight_url: str = ""
+
     # The domain customer subdomains hang off — "meera.example.com". Defaults to
     # whatever public_base_url is under, so a single-domain setup needs no extra
     # configuration.

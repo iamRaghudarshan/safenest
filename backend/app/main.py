@@ -18,7 +18,7 @@ from .models import (Album, AlbumPhoto, AppHost, Branding, Broadcast, AutoImport
                      DocumentFolder, DocumentVersion, Master, MasterList, Note,
                      NoteItem, PhotoLabel, Notification, NotificationPref, PhotoVector, PushSubscription, SiteStat, SyncOp, Ticket, TicketMessage,
                      UserModule, User)
-from .routers import (activity, admin, alerts, auth, branding, autoimports, connect, dashboard, devices, documents, habits, hosting, household, masters, briefing, cards, releases,
+from .routers import (activity, admin, alerts, auth, branding, autoimports, connect, connectpage, dashboard, devices, documents, habits, hosting, household, masters, briefing, cards, releases,
                       expenses, gallery, licences, loans, mail, memories, notes, notifications, people, reminders,
                       signins,
                       track,
@@ -1471,6 +1471,7 @@ app.include_router(releases.public)   # /api/licence/update, /download
 app.include_router(household.updater) # /api/update — the customer half
 app.include_router(mobile.router)     # /api/mobile/... — the phone's own updates
 app.include_router(connect.router)    # /api/connect/... — direct on home Wi-Fi
+app.include_router(connectpage.pages) # /connect — the page a phone's camera opens from the QR code
 # The storefront exists ONLY on the publisher — the box that holds the signing
 # key and issues licences. Registering it behind is_publisher means a customer
 # copy never even has these routes, on top of the admin+publisher gates inside.

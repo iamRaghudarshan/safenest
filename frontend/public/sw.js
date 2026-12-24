@@ -17,7 +17,12 @@ const SHELL = '/'
 
 // Never persist these to disk — a cached copy outlives the session and is readable
 // without a token. Offline access isn't worth it for secrets or private files.
-const NEVER_CACHE = ['/api/vault', '/api/documents', '/api/auth', '/api/gallery/media']
+//
+// '/connect' is the page a phone's camera opens from the QR code, and its script
+// (/connect and /connect.js, backend routers/connectpage.py). It is not the app:
+// handled as a navigation it would be saved AS the app's offline shell, and its
+// script would be served a build late.
+const NEVER_CACHE = ['/api/vault', '/api/documents', '/api/auth', '/api/gallery/media', '/connect']
 const isSensitive = (path) => NEVER_CACHE.some((p) => path.startsWith(p))
 
 self.addEventListener('install', () => self.skipWaiting())
