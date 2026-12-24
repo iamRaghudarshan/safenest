@@ -201,6 +201,11 @@ def compile_native() -> Path:
            f"--output-dir={out}"]
     if IS_WINDOWS:
         cmd.insert(4, "--zig")
+    # On a computer that is also serving the live site, compiling on every core
+    # can use up the memory and take the site down. BUILD_JOBS=2 keeps it small.
+    jobs = os.environ.get("BUILD_JOBS", "").strip()
+    if jobs.isdigit() and int(jobs) > 0:
+        cmd += [f"--jobs={int(jobs)}", "--low-memory"]
     subprocess.run(cmd, cwd=str(BACKEND), check=True)
 
     built = sorted(out.glob("app.*.pyd")) or sorted(out.glob("app.*.so"))
