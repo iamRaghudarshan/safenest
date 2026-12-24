@@ -406,6 +406,15 @@ def approve_request(req_id: int, request: Request, body: dict = Body(default={})
           {"label": f"{req.name} ({lic.key_id})", "email": req.email,
            "via": "storefront", "days": days, "seats": seats}, request=request)
 
+    # A free web address in their name, reserved now and carried inside their
+    # download, so the copy answers on it from its first start (E7). Never
+    # stops an approval; send {"reserve_address": false} to skip it.
+    reserved = ""
+    if body.get("reserve_address", True):
+        from .licences import reserve_address
+        reserved = reserve_address(db, lic)
+        db.refresh(lic)
+
     # Their own copy, with the licence inside, is prepared now so it is usually
     # ready before they open the email (personal_copy.py).
     plats = _platforms_for(req.platform or "", db)
@@ -434,6 +443,7 @@ def approve_request(req_id: int, request: Request, body: dict = Body(default={})
     except Exception as exc:
         print(f"[licence-request] could not email {lic.key_id}: {exc}")
     return {**_row(lic), "token": token, "emailed": emailed, "download_links": links,
+            "reserved_address": reserved,
             "download_link": next(iter(links.values()), "")}
 
 

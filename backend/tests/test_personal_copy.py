@@ -143,3 +143,35 @@ def test_unknown_platform_is_refused(world):
     r = world["client"].get(
         f"/api/public/my-copy/{personal_copy.make_link_token('L-TEST1')}/linux")
     assert "expired" in r.text
+
+
+def test_personal_copy_carries_a_reserved_address(world, db):
+    """An address reserved at approval rides inside the download (hosting.json)."""
+    import json
+    lic = db.query(models.License).filter_by(key_id="L-TEST1").one()
+    lic.hostname = "asha.example.test"
+    lic.tunnel_token = "connector-token-for-asha-0123456789"
+    db.commit()
+    c = world["client"]
+    url = f"/api/public/my-copy/{personal_copy.make_link_token('L-TEST1')}/windows"
+    c.get(url)
+    assert _wait("L-TEST1", "windows", "9.9") == "ready"
+    out = Path(bundler.PROJECT_ROOT) / "dl-addr.zip"
+    out.write_bytes(c.get(url).content)
+    with zipfile.ZipFile(out) as z:
+        carried = [n for n in z.namelist() if n.endswith("data/hosting.json")]
+        assert carried, z.namelist()
+        info = json.loads(z.read(carried[0]))
+    assert info["hostname"] == "asha.example.test"
+    assert info["tunnel_token"] == "connector-token-for-asha-0123456789"
+
+
+def test_personal_copy_without_an_address_carries_none(world):
+    c = world["client"]
+    url = f"/api/public/my-copy/{personal_copy.make_link_token('L-TEST1')}/windows"
+    c.get(url)
+    assert _wait("L-TEST1", "windows", "9.9") == "ready"
+    out = Path(bundler.PROJECT_ROOT) / "dl-none.zip"
+    out.write_bytes(c.get(url).content)
+    with zipfile.ZipFile(out) as z:
+        assert not [n for n in z.namelist() if n.endswith("hosting.json")]

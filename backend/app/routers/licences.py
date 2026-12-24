@@ -1197,8 +1197,56 @@ def address_claim(request: Request, body: dict = Body(...), db: Session = Depend
     audit(db, None, "licence_address", "licence", lic.id,
           {"label": f"{lic.name} ({lic.key_id})", "hostname": lic.hostname,
            "port": port})
+    _forget_copies(lic)
     return {"ok": True, "hostname": lic.hostname, "url": f"https://{lic.hostname}",
             "tunnel_id": lic.tunnel_id, "tunnel_token": lic.tunnel_token}
+
+
+def reserve_address(db: Session, lic: License) -> str:
+    """Give a newly approved licence a free address before its owner has even
+    downloaded the program, so their copy answers on it from the first start.
+
+    The name is the first free one of those their own screen would have offered
+    (`cftunnel.free_name_candidates`: Priya Sharma -> priya, priyasharma, ...).
+    They can rename it later from Profile; the old name is then given up.
+
+    Returns the hostname, or "" when nothing was reserved. NEVER raises: an
+    approval must not fail because Cloudflare was slow, and a copy without a
+    reserved name simply asks for one on its welcome screen as before.
+    """
+    try:
+        if not settings.licence_hosting_enabled or lic.hostname or lic.revoked_at:
+            return lic.hostname or ""
+        for label in cftunnel.free_name_candidates(lic.name or "", lic.email or ""):
+            host = cftunnel.hostname_for(label)
+            if db.query(License).filter(License.hostname == host).first():
+                continue
+            try:
+                made = cftunnel.provision_free(label, f"safenest-{lic.key_id}-{label}")
+            except cftunnel.NameTaken:
+                continue
+            lic.hostname = made["hostname"]
+            lic.tunnel_id = made["tunnel_id"]
+            lic.tunnel_token = made["token"]
+            lic.updated_at = ist.now()
+            db.commit()
+            audit(db, None, "licence_address", "licence", lic.id,
+                  {"label": f"{lic.name} ({lic.key_id})", "hostname": lic.hostname,
+                   "port": 8080, "via": "approval"})
+            return lic.hostname
+    except Exception as exc:    # Cloudflare, the database, anything: approve anyway
+        db.rollback()
+        print(f"[licence] no address reserved for {lic.key_id}: {exc}", flush=True)
+    return ""
+
+
+def _forget_copies(lic: License) -> None:
+    """A kept download carries the old address: have the next one built fresh."""
+    try:
+        from .. import personal_copy
+        personal_copy.forget(lic.key_id)
+    except Exception as exc:
+        print(f"[licence] kept copies of {lic.key_id} not cleared: {exc}", flush=True)
 
 
 @public.post("/address/release")
@@ -1218,4 +1266,5 @@ def address_release(request: Request, body: dict = Body(...), db: Session = Depe
     db.commit()
     audit(db, None, "licence_address_release", "licence", lic.id,
           {"label": f"{lic.name} ({lic.key_id})", "hostname": was})
+    _forget_copies(lic)
     return {"ok": True}

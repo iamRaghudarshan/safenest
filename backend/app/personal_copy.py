@@ -151,15 +151,38 @@ def status(kid: str, platform: str, version: str) -> str:
 
 
 # ---------------------------------------------------------------- building
+def forget(kid: str) -> int:
+    """Drop every copy kept for this licence, so the next download is built fresh.
+
+    A copy carries the licence's web address (bundler._carry_hosting). When that
+    address is renamed or given up, a kept copy would hand the next install a
+    connector token that no longer works, so it is rebuilt instead.
+    """
+    gone = 0
+    with _lock:
+        for key in [k for k in _jobs if k[0] == kid and _jobs[k] != "building"]:
+            _jobs.pop(key, None)
+    folder = _root() / _safe(kid)
+    if folder.is_dir():
+        for f in folder.iterdir():
+            try:
+                if f.is_file():
+                    f.unlink()
+                    gone += 1
+            except OSError:
+                pass
+    return gone
+
+
 def _build(kid: str, platform: str, version: str, release_path: Path,
-           licence_token: str) -> Path:
+           licence_token: str, hosting: dict | None = None) -> Path:
     target = copy_path(kid, platform, version)
     tmp = Path(tempfile.mkdtemp(prefix="personal-copy-"))
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         if platform == bundler.MAC:
             res = bundler.build_licensed(platform, licence_token, out_root=tmp / "out",
-                                         tarball=release_path)
+                                         tarball=release_path, hosting=hosting)
         else:
             # The released Windows archive is the compiled folder zipped with
             # `App/` at the top (releases.publish), so it unpacks straight into
@@ -173,7 +196,7 @@ def _build(kid: str, platform: str, version: str, release_path: Path,
             if src is None:
                 raise FileNotFoundError("the release archive holds no app folder")
             res = bundler.build_licensed(platform, licence_token, out_root=tmp / "out",
-                                         source=src)
+                                         source=src, hosting=hosting)
             if target.suffix == ".exe":
                 # One Setup.exe instead of a zip to unpack. If it cannot be made
                 # the zip is a complete copy too, so the customer gets that
@@ -230,13 +253,18 @@ def _run() -> None:
             if not rel or not rel.path or not Path(rel.path).is_file():
                 raise FileNotFoundError("That release's file is missing")
             token, rpath = lic.token, Path(rel.path)
+            # The address reserved for them when the licence was approved, if
+            # any: the copy then answers on it from its first start.
+            hosting = ({"hostname": lic.hostname, "tunnel_token": lic.tunnel_token}
+                       if lic.hostname and lic.tunnel_token and not lic.revoked_at
+                       else None)
         except Exception as exc:
             _jobs[key] = str(exc)[:200]
             db.close()
             continue
         db.close()
         try:
-            built = _build(kid, platform, version, rpath, token)
+            built = _build(kid, platform, version, rpath, token, hosting)
             _jobs.pop(key, None)
             print(f"[personal-copy] ready: {built.name} for {kid}")
             _cleanup({built})

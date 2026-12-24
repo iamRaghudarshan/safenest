@@ -989,6 +989,11 @@ def _on_startup() -> None:
     # connector alive too — not just this process. Inside the startup hook, not
     # at import: importing this module must not launch a subprocess, or every
     # tool that merely inspects the app would start a tunnel.
+    #
+    # First, the address that came inside this copy's download, if it has one
+    # and has not been taken up yet (carried_address.py). Never raises.
+    from . import carried_address
+    carried_address.adopt_at_startup()
     tunnelrun.start()
 
     # "Don't sleep while plugged in" (Profile > Keep it running). Off unless the

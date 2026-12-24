@@ -950,6 +950,27 @@ three cards: web address, phone, spare copy. Things to know before touching it:
 - Known limit: a licence holder who is not admin gets a spare copy of their own
   records (`scope: 'mine'`), not other household members'.
 
+**A free address is reserved when a licence is approved (24 December 2026).**
+`storefront.approve_request` calls `licences.reserve_address` (first free name
+from the holder's name; never raises; `{"reserve_address": false}` skips it).
+The personal download carries it as `data/hosting.json`, and the copy takes it
+up at start-up through `app/carried_address.py`, called just before
+`tunnelrun.start()`. Things to know:
+
+- **Taken up once.** `hosting.adopted` is left beside the file. The launcher
+  restores `hosting.json` on every start (`runner._SEED_ESSENTIALS`), so without
+  the marker an address the owner gave up would come back.
+- **Only on port 8080**, the port the tunnel was pointed at. On any other port
+  nothing is taken up (and no marker left); the welcome screen's own claim
+  repoints the same name at the real port.
+- **A kept download is stale when the address changes**, so `address_claim` and
+  `address_release` call `personal_copy.forget`.
+- **Each approval now costs one Cloudflare tunnel + DNS name**, held until the
+  address is released, even if the copy is never installed.
+- `bundle/setup.py` (the source bundle) has its own older reader,
+  `carried_hosting`; the compiled program uses only `carried_address.py`.
+- Tests: `tests/test_reserved_address.py`. Not seen on a customer's computer.
+
 **`/connect` is the page a phone's camera will open from the QR code (E8,
 24 December 2026). The QR itself is NOT a link yet.** `routers/connectpage.py`
 serves the page and `/connect.js` on every copy. Things to know:
