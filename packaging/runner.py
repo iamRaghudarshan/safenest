@@ -222,6 +222,68 @@ def _chosen_location(root: Path) -> Path | None:
     return Path(text) if text else None
 
 
+#: What the first-run window was told, held for ensure_account(). The window has
+#: to open before the records folder is settled, which is before the database
+#: exists, and the account can only be made after. In memory only, never
+#: written anywhere, and let go of the moment it is used.
+_first_run: dict | None = None
+
+
+def _licence_holder(folder: Path) -> tuple[str, str]:
+    """(name, email) the licence in `folder` was issued to; ("", "") without one.
+
+    Read, not checked: the app checks the signature when it starts, and a copy
+    whose licence fails that never gets as far as signing anybody in.
+    """
+    import base64
+    try:
+        body = (folder / "licence.key").read_text(encoding="utf-8").strip().split(".")[1]
+        payload = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+        return str(payload.get("name") or ""), str(payload.get("email") or "")
+    except Exception:
+        return "", ""
+
+
+def _ask_first_run(default: Path) -> str | None:
+    """The first run's one window. Returns the records folder chosen, or None
+    for the one already picked.
+
+    It asks for the password in the same window (idea E6: it was two windows),
+    so that answer is kept in _first_run for ensure_account() to use once there
+    is a database to put the account in.
+
+    Closing the window ends the program with nothing made: no secrets, no
+    folder, no account. The next start is a first run again.
+    """
+    global _first_run
+    try:
+        # The window opens before the database exists, so the name it shows
+        # comes from the executable rather than the branding row.
+        os.environ.setdefault("APP_BRAND", early_brand())
+        import wizard
+    except Exception:
+        return None
+    name, email = _licence_holder(default)
+    try:
+        answer = wizard.ask_first_run(
+            str(default), {"name": name, "email": email} if email else None,
+            in_use=lambda path: _has_records(Path(path)))
+    except Exception:
+        answer = None
+    if answer == wizard.CLOSED:
+        raise SystemExit(0)
+    if isinstance(answer, dict):
+        # No password means the folder chosen holds records already, and their
+        # sign-in with them: there is no account to make.
+        _first_run = answer if answer.get("password") else None
+        return answer.get("path")
+    # That window could not be drawn here. The two older ones need less.
+    try:
+        return wizard.ask_location(str(default))
+    except Exception:
+        return None
+
+
 def resolve_data_dir() -> Path:
     """Where this copy's records live — asking on first run, refusing to guess after.
 
@@ -325,14 +387,7 @@ def resolve_data_dir() -> Path:
     # "Records kept in" (that flow refuses unsafe volumes). The picker is kept for
     # other platforms, where the app can land in a full Downloads folder.
     if not (default / "instance.env").exists() and not in_app_bundle():
-        try:
-            # The window opens before the database exists, so the name it shows
-            # comes from the executable rather than the branding row.
-            os.environ.setdefault("APP_BRAND", early_brand())
-            import wizard
-            picked = wizard.ask_location(str(default))
-        except Exception:
-            picked = None
+        picked = _ask_first_run(default)
         if picked and Path(picked).resolve() != default.resolve():
             target = Path(picked)
             target.mkdir(parents=True, exist_ok=True)
@@ -620,6 +675,10 @@ def ensure_account(data: Path) -> str:
     from app.database import Base, SessionLocal, engine
     from app.models import User
 
+    # Taken out of the module at once, whatever happens next: it holds a password.
+    global _first_run
+    told, _first_run = _first_run, None
+
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
@@ -628,22 +687,19 @@ def ensure_account(data: Path) -> str:
     finally:
         db.close()
 
-    import json
-    import base64
     from create_account import create
 
-    name, email, role = "", "", "user"
-    token_file = data / "licence.key"
-    if token_file.exists():
-        try:
-            body = token_file.read_text(encoding="utf-8").strip().split(".")[1]
-            payload = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
-            name, email = payload.get("name", ""), payload.get("email", "")
-        except Exception:
-            pass
+    # Already answered, in the first-run window that also asked for the folder.
+    if told:
+        create(told["name"], told["email"], told["password"], told["role"])
+        print(f"\n  Account created — sign in as {told['email']}\n")
+        return told["email"]
+
+    (name, email), role = _licence_holder(data), "user"
 
     # A window first. Someone who was handed this app should never have to meet a
     # console, and a shortcut-launched copy has no console to meet anyway.
+    closed = False
     try:
         # wizard.py is bytecode inside the executable, so the build-time rename the
         # source bundle relies on cannot reach it. Handing it the name and colour
@@ -662,9 +718,19 @@ def ensure_account(data: Path) -> str:
         except Exception:
             pass        # the window is worth opening even unbranded
         import wizard
-        picked = wizard.ask_account({"name": name, "email": email} if email else None)
+        licensed = {"name": name, "email": email} if email else None
+        # The same one window as a first run, without the folder card: this is a
+        # Mac, which keeps its records in one fixed place, or a copy whose folder
+        # was settled on an earlier start that got no further.
+        picked = wizard.ask_first_run(None, licensed)
+        closed = picked == wizard.CLOSED
+        if picked is None:
+            picked = wizard.ask_account(licensed)
     except Exception:
         picked = None
+    if closed:
+        # They closed it. Nothing was made, and the next start asks again.
+        raise SystemExit(0)
     if picked:
         create(picked["name"], picked["email"], picked["password"], picked["role"])
         print(f"\n  Account created — sign in as {picked['email']}\n")

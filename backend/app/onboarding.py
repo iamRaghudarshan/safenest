@@ -332,7 +332,7 @@ def ready_email(db, *, name: str, links: dict[str, str], reason: str = "approved
                "Open the download and follow the README inside: one double-click "
                "installs it.")
     text += (f"2. {open_it}\n"
-             "3. Create your account in the window that opens. That's it.\n\n"
+             "3. Choose a password in the window that opens. That's it.\n\n"
              f"On your phone: install the {brand} app.\n"
              f"  Android: {base}/api/public/download?platform=android\n"
              "  iPhone: it installs through TestFlight.\n"
@@ -358,7 +358,7 @@ def ready_email(db, *, name: str, links: dict[str, str], reason: str = "approved
         extra += _button(f"Download {brand}", f"{base}/get")
     extra += _steps("Then, on your computer", [
         open_it,
-        "Create your account in the window that opens.",
+        "Choose a password in the window that opens.",
     ])
     android = f"{base}/api/public/download?platform=android"
     extra += _panel("On your phone", [

@@ -64,7 +64,7 @@ def test_email_says_how_to_connect_the_phone(db, monkeypatch):
 def test_email_phone_steps_come_after_the_computer(db, monkeypatch):
     _, sent = _approve(db, monkeypatch)
     body = sent[0][2]
-    assert body.index("Create your account") < body.index("On your phone")
+    assert body.index("Choose a password") < body.index("On your phone")
 
 
 def test_the_android_link_in_the_email_serves_the_app(tmp_path, monkeypatch, db):

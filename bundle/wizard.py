@@ -8,9 +8,15 @@ Everything here is optional. `run()` returns None when there is no display, no
 tkinter, or the person closes the window, and setup.py falls back to asking the
 same questions at the prompt. A missing GUI toolkit must never be the reason
 somebody cannot install the app.
+
+One window is the exception to "tkinter and nothing else": ask_first_run(), the
+packaged copy's first run, is painted with Pillow, which that copy always
+carries. It imports Pillow only when it is called, and answers None where
+there is none, so the caller falls back to the two plain windows below it.
 """
 from __future__ import annotations
 
+import math
 import os
 import queue
 import sys
@@ -19,7 +25,7 @@ from pathlib import Path
 
 try:
     import tkinter as tk
-    from tkinter import filedialog, ttk
+    from tkinter import filedialog, font as tkfont, ttk
     # macOS ships an ancient Tk 8.5 with its Command Line Tools Python. Apple has
     # deprecated it and it is known to hang or crash outright on recent macOS —
     # which is worse than having no window at all, because a crash takes the whole
@@ -1200,5 +1206,782 @@ def ask_account(licensed: dict | None = None) -> dict | None:
                       f"+{max(0, (root.winfo_screenheight() - root.winfo_height()) // 3)}")
         root.mainloop()
         return out or None
+    except Exception:
+        return None
+
+
+# --------------------------------------------------- the one first-run window
+#: What ask_first_run() returns when the window was closed and not finished.
+CLOSED = "closed"
+
+# The same two rules the server enforces (security.check_password_strength).
+# Shown in the window while the password is typed, so nobody first meets them
+# as a refusal.
+MIN_PASSWORD = 12
+MIN_DISTINCT = 5
+
+
+def password_problem(pw: str) -> str:
+    """Why this password is refused, in words for the person typing; "" if fine."""
+    if len(pw) < MIN_PASSWORD:
+        return f"Use at least {MIN_PASSWORD} characters in your password."
+    if len(set(pw)) < MIN_DISTINCT:
+        return "That password repeats too much. Mix in other letters."
+    return ""
+
+
+def records_folder_for(picked: str, in_use=None) -> str:
+    """The records folder meant by a folder picked in the dialog.
+
+    A folder that already holds the records is used as it is. Anywhere else gets
+    a `data` folder of its own inside, so the records never land loose among
+    somebody's other files.
+    """
+    try:
+        if in_use and in_use(picked):
+            return str(Path(picked))
+    except Exception:
+        pass
+    return str(Path(picked) / "data")
+
+
+def review_folder(path: str, in_use=None) -> dict:
+    """What the first-run window says about a records folder.
+
+    kind   "bad"      it is refused, and `note` says why
+           "used"     it already holds this copy's records, sign-in included
+                      (the window says so in the password's place)
+           "caution"  it works, and `note` is the warning that goes with it
+           "ok"       nothing to add
+    pill   the short label beside the heading
+    """
+    blocked = _blocked_location(path)
+    if blocked:
+        return {"kind": "bad", "pill": "Cannot be used", "note": blocked}
+    ok, why = writability(path)
+    if not ok:
+        return {"kind": "bad", "pill": "Cannot be used", "note": why}
+    try:
+        used = bool(in_use and in_use(path))
+    except Exception:
+        used = False
+    if used:
+        return {"kind": "used", "pill": "Your records are here", "note": ""}
+    caution = _caution_location(path)
+    return {"kind": "caution" if caution else "ok",
+            "pill": free_space(path) or "Ready", "note": caution}
+
+
+def wrap_words(text: str, measure, width: int) -> list[str]:
+    """`text` as lines no wider than `width`, broken between words."""
+    lines, line = [], ""
+    for word in text.split():
+        trial = f"{line} {word}" if line else word
+        if line and measure(trial) > width:
+            lines.append(line)
+            line = word
+        else:
+            line = trial
+    return lines + [line] if line else lines
+
+
+def wrap_anywhere(text: str, measure, width: int, seps: str) -> list[str]:
+    """`text` as lines no wider than `width`, for text with no spaces to break at.
+
+    A folder path or an email address. Broken after one of `seps` where the line
+    has one, and in the middle of a word only when it has none.
+    """
+    lines, line = [], ""
+    for ch in text:
+        if line and measure(line + ch) > width:
+            cut = max(line.rfind(s) for s in seps) if seps else -1
+            if 0 <= cut < len(line) - 1:
+                lines.append(line[:cut + 1])
+                line = line[cut + 1:] + ch
+            else:
+                lines.append(line)
+                line = ch
+        else:
+            line += ch
+    return lines + [line] if line else lines
+
+
+def fit(text: str, measure, width: int) -> str:
+    """`text`, cut short with "…" if it is wider than `width`."""
+    if measure(text) <= width:
+        return text
+    while text and measure(text + "…") > width:
+        text = text[:-1]
+    return text.rstrip() + "…"
+
+
+def _rgb(colour: str) -> tuple:
+    return tuple(int(colour[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def _curve(p0, c1, c2, p3, n: int = 10) -> list:
+    """Points along a cubic curve, without its first point."""
+    out = []
+    for i in range(1, n + 1):
+        t = i / n
+        a = 1 - t
+        out.append((a ** 3 * p0[0] + 3 * a * a * t * c1[0] + 3 * a * t * t * c2[0] + t ** 3 * p3[0],
+                    a ** 3 * p0[1] + 3 * a * a * t * c1[1] + 3 * a * t * t * c2[1] + t ** 3 * p3[1]))
+    return out
+
+
+def _turn(cx, cy, r, a0, a1, n: int = 8) -> list:
+    """Points round a circle from angle a0 to a1, in degrees, with y pointing down."""
+    return [(cx + r * math.cos(math.radians(a0 + (a1 - a0) * i / n)),
+             cy + r * math.sin(math.radians(a0 + (a1 - a0) * i / n)))
+            for i in range(n + 1)]
+
+
+def _box(x, y, w, h, r) -> list:
+    """The outline of a rounded box, as one closed line."""
+    pts = (_turn(x + w - r, y + r, r, -90, 0) + _turn(x + w - r, y + h - r, r, 0, 90)
+           + _turn(x + r, y + h - r, r, 90, 180) + _turn(x + r, y + r, r, 180, 270))
+    return pts + [pts[0]]
+
+
+# The window's pictures, as lines on a 24-unit square (the size the design drew
+# them at). Lines only, so one routine paints every one of them.
+_ICONS = {
+    "check": [[(5, 12.5), (9.5, 17), (19, 7.5)]],
+    "ring": [_turn(12, 12, 7.5, 0, 360, 28)],
+    "alert": [_turn(12, 12, 8, 0, 360, 28), [(12, 7.8), (12, 12.6)], [(12, 16), (12, 16.05)]],
+    "arrow": [[(5, 12), (19, 12)], [(13, 6), (19, 12), (13, 18)]],
+    "person": [_turn(12, 8, 3.6, 0, 360, 24),
+               [(4.8, 20)] + _curve((4.8, 20), (5.7, 16.4), (8.6, 14.4), (12, 14.4))
+               + _curve((12, 14.4), (15.4, 14.4), (18.3, 16.4), (19.2, 20))],
+    "lock": [_box(4.5, 10.5, 15, 10, 2.2),
+             [(8, 10.5), (8, 7.5)] + _turn(12, 7.5, 4, 180, 360, 12) + [(16, 10.5)]],
+    "folder": [[(3, 7)] + _turn(5, 7, 2, 180, 270) + [(9, 5), (11, 7)]
+               + _turn(19, 9, 2, 270, 360) + _turn(19, 17, 2, 0, 90)
+               + _turn(5, 17, 2, 90, 180) + [(3, 7)]],
+    "shield": [[(12, 3), (19, 6), (19, 11)]
+               + _curve((19, 11), (19, 15.6), (16, 19.3), (12, 21))
+               + _curve((12, 21), (8, 19.3), (5, 15.6), (5, 11)) + [(5, 6), (12, 3)],
+               [(8.8, 12.2), (11.1, 14.5), (15.3, 10)]],
+}
+
+
+class _FirstRun:
+    """The window behind ask_first_run().
+
+    Painted, not assembled from widgets. tk has no rounded corners and no smooth
+    edges, so every shape is drawn with Pillow at four times its size and scaled
+    down, and tk is left to place the words and the boxes that are typed into.
+    All sizes are the design's, multiplied by the screen's scale (px).
+    """
+
+    SS = 4                      # how much larger the shapes are painted
+    PAGE = "#F4F7FD"
+    INK = "#0F172A"
+    MUTED = "#475569"
+    EDGE = "#DBE3F0"
+    BLUE = "#2549E0"
+    BLUE2 = "#4F46E5"
+    VIOLET = "#7C3AED"
+    AMBER = "#B45309"
+    GREEN = "#15803D"
+    GOOD = ("#DCFCE7", "#166534")       # (fill, ink) of a pill
+    IDLE = ("#F1F5F9", "#475569")
+    WARNED = ("#FEF3C7", "#92400E")
+    RULES = (("12 characters or more", lambda p: len(p) >= MIN_PASSWORD),
+             ("Not one letter repeated", lambda p: len(set(p)) >= MIN_DISTINCT))
+
+    def __init__(self, default, licensed, in_use):
+        from PIL import Image, ImageDraw
+        self.Image, self.Draw = Image, ImageDraw
+        self._lanczos = getattr(Image, "Resampling", Image).LANCZOS
+        self.licensed = dict(licensed) if (licensed or {}).get("email") else {}
+        self.in_use = in_use
+        self.default = self.folder = str(default) if default else None
+        self.fstate = review_folder(self.folder, in_use) if self.folder else None
+        self.error = ""
+        self.out = None
+        self.failed = False
+        self.cache: dict = {}
+        self.chips: list = []
+        self.show = True
+        self.show_text = None
+        _dpi_aware()
+        self.root = root = tk.Tk()
+        try:
+            root.withdraw()             # shown once it is laid out, not while
+            root.title(_title())
+            root.configure(bg=self.PAGE)
+            root.resizable(False, False)
+            if sys.platform == "win32" and getattr(sys, "frozen", False):
+                try:                    # the program's own icon, not tk's feather
+                    root.iconbitmap(default=sys.executable)
+                except Exception:
+                    pass
+            self.s = (1.0 if sys.platform == "darwin"
+                      else max(1.0, root.winfo_fpixels("1i") / 96.0))
+            self.canvas = tk.Canvas(root, bg=self.PAGE, highlightthickness=0, bd=0)
+            self.canvas.pack()
+            self.pw = tk.StringVar(root)
+            self.who = {k: tk.StringVar(root) for k in ("name", "email")}
+            self.entry = self._typed_into(self.pw, "#FAF8FF")
+            self.fields = {k: self._typed_into(v, "#FFFFFF") for k, v in self.who.items()}
+            self._fonts()
+            self.draw()
+            room = root.winfo_screenheight() - 90
+            if self.height > room and self.s > 0.75:
+                # A short screen. Smaller is better than a button below its edge.
+                self.s = max(0.75, self.s * room / self.height)
+                self.cache.clear()
+                self._fonts()
+                self.draw()
+            self.pw.trace_add("write", self._typed)
+            for var in self.who.values():
+                var.trace_add("write", self._typed)
+            root.bind("<Return>", self._finish)
+            root.protocol("WM_DELETE_WINDOW", root.quit)
+        except Exception:
+            root.destroy()
+            raise
+
+    # ------------------------------------------------------------ the tools
+    def px(self, v) -> int:
+        return int(v * self.s + 0.5)
+
+    def _typed_into(self, var, fill):
+        return tk.Entry(self.canvas, textvariable=var, relief="flat", bd=0,
+                        highlightthickness=0, bg=fill, fg=self.INK,
+                        insertbackground=self.INK)
+
+    def _fonts(self):
+        root = self.root
+        have = set(tkfont.families(root))
+        base = ("Segoe UI" if "Segoe UI" in have
+                else tkfont.nametofont("TkDefaultFont").actual("family"))
+        semi = "Segoe UI Semibold" if "Segoe UI Semibold" in have else ""
+        mono = (next((f for f in ("Consolas", "Cascadia Mono", "Menlo", "DejaVu Sans Mono")
+                      if f in have), "")
+                or tkfont.nametofont("TkFixedFont").actual("family"))
+
+        def f(size, kind=""):
+            size = -max(8, self.px(size))            # negative: pixels, not points
+            if kind == "mono":
+                return tkfont.Font(root=root, family=mono, size=size)
+            if kind == "semi" and semi:
+                return tkfont.Font(root=root, family=semi, size=size)
+            return tkfont.Font(root=root, family=base, size=size,
+                               weight="bold" if kind else "normal")
+
+        # Kept on the object: a tk font is deleted when Python lets go of it.
+        self.fonts = {"title": f(22, "bold"), "sub": f(13.5), "small": f(12.5),
+                      "pill": f(12.5, "semi"), "strong": f(15, "bold"),
+                      "input": f(15, "semi"), "btn": f(13.5, "semi"),
+                      "path": f(12, "mono"), "go": f(15.5, "bold")}
+        for entry in (self.entry, *self.fields.values()):
+            entry.config(font=self.fonts["input"])
+
+    def _photo(self, img):
+        # Plain PPM: tk reads it with no decoder, and nothing here is see-through
+        # (every shape is painted on the colour it will sit on).
+        data = b"P6 %d %d 255\n" % img.size + img.tobytes()
+        try:
+            return tk.PhotoImage(master=self.root, data=data, format="ppm")
+        except tk.TclError:
+            import base64
+            import io
+            buf = io.BytesIO()
+            img.save(buf, "PNG")
+            return tk.PhotoImage(master=self.root, data=base64.b64encode(buf.getvalue()),
+                                 format="png")
+
+    def _make(self, key, w, h, backdrop, paint):
+        """The picture called `key`, painted once: paint(d, sheet) draws on a w x h
+        sheet of `backdrop`. Kept, because tk drops a picture nothing refers to."""
+        got = self.cache.get(key)
+        if got is None:
+            k = self.SS
+            sheet = self.Image.new("RGB", (w * k, h * k), backdrop)
+            paint(self.Draw.Draw(sheet), sheet)
+            got = self.cache[key] = self._photo(sheet.resize((w, h), self._lanczos))
+        return got
+
+    def _rrect(self, d, x0, y0, x1, y1, r, fill, edge=None, width=0.0):
+        """A rounded box. Places and radius in screen pixels, `width` in the design's."""
+        k = self.SS
+        box = (x0 * k, y0 * k, x1 * k - 1, y1 * k - 1)
+        if edge:
+            d.rounded_rectangle(box, radius=r * k, fill=fill, outline=edge,
+                                width=max(1, int(width * self.s * k + 0.5)))
+        else:
+            d.rounded_rectangle(box, radius=r * k, fill=fill)
+
+    def _strokes(self, d, name, x, y, size, colour, sw):
+        """One of _ICONS at `size` pixels from (x, y), `sw` thick on its own square."""
+        k = self.SS
+        u = size / 24.0
+        w = max(1, int(sw * u * k + 0.5))
+        for pts in _ICONS[name]:
+            xy = [((x + a * u) * k, (y + b * u) * k) for a, b in pts]
+            d.line(xy, fill=colour, width=w, joint="curve")
+            for cx, cy in (xy[0], xy[-1]):          # round ends, as drawn
+                d.ellipse((cx - w / 2, cy - w / 2, cx + w / 2, cy + w / 2), fill=colour)
+
+    def _gradient(self, w, h):
+        """The header's colour, running corner to corner as the design's does."""
+        a, b = _rgb(self.BLUE), _rgb(self.BLUE2)
+        n = w + h
+        strip = b"".join(bytes(int(a[i] + (b[i] - a[i]) * t / (n - 1) + 0.5) for i in range(3))
+                         for t in range(n))
+        return self.Image.frombytes(
+            "RGB", (w, h), b"".join(strip[3 * y:3 * (y + w)] for y in range(h)))
+
+    def _card(self, d, w, h):
+        self._rrect(d, 0, 0, w, h, self.px(14), "#FFFFFF", self.EDGE, 1)
+
+    def _tile(self, d, x, y, colour, icon):
+        P = self.px
+        self._rrect(d, x, y, x + P(40), y + P(40), P(12), colour)
+        self._strokes(d, icon, x + P(10), y + P(10), P(20), "#FFFFFF",
+                      2.8 if icon == "check" else 2.2)
+
+    def _pill_w(self, text, gap=5) -> int:
+        P = self.px
+        return P(9) + P(13) + P(gap) + self.fonts["pill"].measure(text) + P(11)
+
+    def _pill(self, d, x, y, w, colours, icon):
+        P = self.px
+        self._rrect(d, x, y, x + w, y + P(28), P(28) / 2, colours[0])
+        self._strokes(d, icon, x + P(9), y + (P(28) - P(13)) // 2, P(13), colours[1],
+                      3.2 if icon == "check" else 2.6)
+
+    def _pill_text(self, x, y, text, colours, gap=5):
+        P = self.px
+        return self.canvas.create_text(x + P(9) + P(13) + P(gap), y + P(28) // 2, anchor="w",
+                                       text=text, font=self.fonts["pill"], fill=colours[1])
+
+    def _head_room(self, w, hint, pill_w):
+        """(the hint's lines, the height of a card's heading row)."""
+        P = self.px
+        room = w - self._tx() - P(16) - (pill_w + P(12) if pill_w else 0)
+        lines = wrap_words(hint, self.fonts["small"].measure, room)
+        return lines, max(P(40), P(21) + P(2) + P(17) * len(lines))
+
+    def _tx(self) -> int:
+        P = self.px
+        return P(16) + P(40) + P(12)        # past the coloured tile
+
+    def _head_text(self, x, y, head, title, lines):
+        c, P, F = self.canvas, self.px, self.fonts
+        top = y + P(14) + (head - (P(21) + P(2) + P(17) * len(lines))) // 2
+        c.create_text(x + self._tx(), top + P(21) // 2, anchor="w", text=title,
+                      font=F["strong"], fill=self.INK)
+        for i, line in enumerate(lines):
+            c.create_text(x + self._tx(), top + P(21) + P(2) + P(17) * i + P(17) // 2,
+                          anchor="w", text=line, font=F["small"], fill=self.MUTED)
+
+    def _button(self, tag, x, y, w, h, r, text, font, ink, fills, edge, backdrop,
+                command, icon=""):
+        """A drawn button. `fills` are its colours at rest, under the mouse, pressed."""
+        c, P = self.canvas, self.px
+        tw = font.measure(text)
+        gap, isz = (P(10), P(18)) if icon else (0, 0)
+        gx = (w - tw - gap - isz) // 2
+
+        def shot(fill):
+            def paint(d, _sheet):
+                self._rrect(d, 0, 0, w, h, r, fill, edge, 1.5)
+                if icon:
+                    self._strokes(d, icon, gx + tw + gap, (h - isz) // 2, isz, ink, 2.6)
+            return self._make(("button", tag, w, h, fill, gx, tw), w, h, backdrop, paint)
+
+        shots = [shot(fill) for fill in fills]
+        img = c.create_image(x, y, anchor="nw", image=shots[0], tags=(tag,))
+        txt = c.create_text(x + gx + tw // 2, y + h // 2, text=text, font=font, fill=ink,
+                            tags=(tag,))
+
+        def look(i, cursor):
+            c.itemconfigure(img, image=shots[i])
+            c.config(cursor=cursor)
+
+        def released(_e):
+            look(1, "hand2")
+            # Not from inside the button's own event. What it starts may redraw
+            # the window, which removes this very button, or close it: doing
+            # either here crashed tk outright ("alloc: invalid block").
+            c.after_idle(command)
+
+        c.tag_bind(tag, "<Enter>", lambda e: look(1, "hand2"))
+        c.tag_bind(tag, "<Leave>", lambda e: look(0, ""))
+        c.tag_bind(tag, "<ButtonPress-1>", lambda e: look(2, "hand2"))
+        c.tag_bind(tag, "<ButtonRelease-1>", released)
+        return txt
+
+    # ----------------------------------------------------------- the layout
+    @property
+    def asks_password(self) -> bool:
+        # A folder that already holds the records holds their sign-in too.
+        return not (self.fstate and self.fstate["kind"] == "used")
+
+    def draw(self):
+        c, P = self.canvas, self.px
+        c.delete("all")
+        self.chips = []
+        w, pad = P(560), P(24)
+        inner = w - 2 * pad
+        y = self._header(w) + P(16)
+        y = self._who(pad, y, inner)
+        y = self._password(pad, y, inner) if self.asks_password else self._kept(pad, y, inner)
+        if self.folder is not None:
+            y = self._where(pad, y + P(12), inner)
+        if self.error:
+            words, ink = self.error, "#B91C1C"
+        elif self.asks_password:
+            words, ink = "Your browser opens next, already signed in.", self.MUTED
+        else:
+            words, ink = ("Your browser opens next. Sign in with the password you "
+                          "already use."), self.MUTED
+        lines = wrap_words(words, self.fonts["small"].measure, inner)
+        block = P(52) + P(8) + P(18) * len(lines)
+        # The design's window is 620 tall with the button at the bottom. Taller
+        # only when a card needed more room; shorter when there is no folder card.
+        height = max(P(620) if self.folder is not None else 0,
+                     y + P(16) + block + P(18))
+        self._go(pad, height - P(18) - block, inner, lines, ink)
+        c.config(width=w, height=height)
+        self.height = height
+
+    def _header(self, w) -> int:
+        c, P, F = self.canvas, self.px, self.fonts
+        h = P(80)
+        first = (self.licensed.get("name") or "").split()
+        tag = "Takes 1 minute"
+        tw, th = F["pill"].measure(tag) + 2 * P(12), P(28)
+        tx0, ty0 = w - P(24) - tw, (h - th) // 2
+
+        def paint(d, sheet):
+            sheet.paste(self._gradient(*sheet.size))
+            veil = self.Image.new("L", sheet.size, 0)       # white, laid on thinly
+            v = self.Draw.Draw(veil)
+            self._rrect(v, P(24), P(16), P(24) + P(48), P(16) + P(48), P(13), 46)
+            self._rrect(v, tx0, ty0, tx0 + tw, ty0 + th, th / 2, 36)
+            sheet.paste((255, 255, 255), (0, 0), veil)
+            self._strokes(d, "shield", P(24) + P(12), P(16) + P(12), P(24), "#FFFFFF", 2)
+
+        c.create_image(0, 0, anchor="nw",
+                       image=self._make(("header", w, h, tw), w, h, self.BLUE, paint))
+        x = P(24) + P(48) + P(14)
+        room = tx0 - P(14) - x
+        c.create_text(x, P(29.5), anchor="w", font=F["title"], fill="#FFFFFF",
+                      text=fit(f"Welcome, {first[0]}" if first else "Welcome",
+                               F["title"].measure, room))
+        c.create_text(x, P(54.5), anchor="w", font=F["sub"], fill="#E0E7FF",
+                      text=fit(f"One small step and {brand()} opens.", F["sub"].measure, room))
+        c.create_text(tx0 + tw // 2, ty0 + th // 2, text=tag, font=F["pill"], fill="#FFFFFF")
+        return h
+
+    def _who(self, x, y, w) -> int:
+        """Who signs in: read from the licence, or typed where there is none."""
+        c, P, F = self.canvas, self.px, self.fonts
+        if self.licensed:
+            tag = "Licence inside"
+            tw = self._pill_w(tag)
+            lines = wrap_anywhere(self.licensed["email"], F["strong"].measure,
+                                  w - self._tx() - P(12) - tw - P(16), "@.")
+            text_h = P(17) + P(1) + P(21) * len(lines)
+            h = 2 * P(14) + max(P(40), text_h)
+            px0, py0 = w - P(16) - tw, (h - P(28)) // 2
+
+            def paint(d, _sheet):
+                self._card(d, w, h)
+                self._tile(d, P(16), P(14), self.BLUE, "person")
+                self._pill(d, px0, py0, tw, self.GOOD, "check")
+
+            c.create_image(x, y, anchor="nw",
+                           image=self._make(("who", w, h, tw), w, h, self.PAGE, paint))
+            top = y + (h - text_h) // 2
+            c.create_text(x + self._tx(), top + P(17) // 2, anchor="w", text="You sign in as",
+                          font=F["small"], fill=self.MUTED)
+            for i, line in enumerate(lines):
+                c.create_text(x + self._tx(), top + P(17) + P(1) + P(21) * i + P(21) // 2,
+                              anchor="w", text=line, font=F["strong"], fill=self.INK)
+            self._pill_text(x + px0, y + py0, tag, self.GOOD)
+            return y + h + P(12)
+        if not self.asks_password:
+            return y            # the folder's own sign-in is kept: nothing to type
+        lines, head = self._head_room(w, "You will sign in with this email.", 0)
+        half = (w - 2 * P(16) - P(8)) // 2
+        by = P(14) + head + P(10) + P(17) + P(4)
+        h = by + P(46) + P(14)
+
+        def paint(d, _sheet):
+            self._card(d, w, h)
+            self._tile(d, P(16), P(14), self.BLUE, "person")
+            for i in (0, 1):
+                bx = P(16) + i * (half + P(8))
+                self._rrect(d, bx, by, bx + half, by + P(46), P(11), "#FFFFFF", "#94A3B8", 1.5)
+
+        c.create_image(x, y, anchor="nw",
+                       image=self._make(("typed", w, h), w, h, self.PAGE, paint))
+        self._head_text(x, y, head, "Your sign-in", lines)
+        for i, (label, key) in enumerate((("Your name", "name"), ("Email address", "email"))):
+            bx = x + P(16) + i * (half + P(8))
+            c.create_text(bx, y + by - P(4) - P(17) // 2, anchor="w", text=label,
+                          font=F["small"], fill=self.MUTED)
+            c.create_window(bx + P(12), y + by + P(23), anchor="w", window=self.fields[key],
+                            width=half - 2 * P(12), height=P(30))
+        return y + h + P(12)
+
+    def _password(self, x, y, w) -> int:
+        c, P, F = self.canvas, self.px, self.fonts
+        lines, head = self._head_room(w, "Typed once. Shown so you can check it. "
+                                         "Keep it safe.", 0)
+        iy = P(14) + head + P(10)
+        bw = P(76)
+        iw = w - 2 * P(16) - P(8) - bw
+        cx, cy, spots = P(16), iy + P(46) + P(10), []
+        for text, _test in self.RULES:              # side by side, wrapping if they must
+            cw = self._pill_w(text, gap=6)
+            if cx > P(16) and cx + cw > w - P(16):
+                cx, cy = P(16), cy + P(28) + P(8)
+            spots.append((cx, cy, cw))
+            cx += cw + P(8)
+        h = cy + P(28) + P(14)
+
+        def paint(d, _sheet):
+            self._card(d, w, h)
+            self._tile(d, P(16), P(14), self.VIOLET, "lock")
+            self._rrect(d, P(16), iy, P(16) + iw, iy + P(46), P(11), "#FAF8FF", self.VIOLET, 1.5)
+
+        c.create_image(x, y, anchor="nw",
+                       image=self._make(("password", w, h), w, h, self.PAGE, paint))
+        self._head_text(x, y, head, "Choose a password", lines)
+        c.create_window(x + P(16) + P(12), y + iy + P(23), anchor="w", window=self.entry,
+                        width=iw - 2 * P(12), height=P(30))
+        self.show_text = self._button(
+            "show", x + P(16) + iw + P(8), y + iy, bw, P(46), P(11),
+            "Hide" if self.show else "Show", F["btn"], "#6D28D9",
+            ("#FFFFFF", "#F5F3FF", "#EDE9FE"), "#DDD0FB", "#FFFFFF", self._toggle)
+        for (text, test), (sx, sy, cw) in zip(self.RULES, spots):
+            shots = [self._make(("rule", cw, good), cw, P(28), "#FFFFFF",
+                                lambda d, _s, cw=cw, good=good: self._pill(
+                                    d, 0, 0, cw, self.GOOD if good else self.IDLE,
+                                    "check" if good else "ring"))
+                     for good in (False, True)]
+            img = c.create_image(x + sx, y + sy, anchor="nw", image=shots[0])
+            txt = self._pill_text(x + sx, y + sy, text, self.IDLE, gap=6)
+            self.chips.append((img, txt, shots, test))
+        self._mark()
+        return y + h
+
+    def _kept(self, x, y, w) -> int:
+        """In the password's place, when the folder chosen has a sign-in already."""
+        c, P = self.canvas, self.px
+        lines, head = self._head_room(w, "Nothing is replaced. You sign in with the "
+                                         "password you already use.", 0)
+        h = 2 * P(14) + head
+
+        def paint(d, _sheet):
+            self._card(d, w, h)
+            self._tile(d, P(16), P(14), self.GREEN, "check")
+
+        c.create_image(x, y, anchor="nw", image=self._make(("kept", w, h), w, h, self.PAGE, paint))
+        self._head_text(x, y, head, "Your records are already here", lines)
+        return y + h
+
+    def _where(self, x, y, w) -> int:
+        c, P, F = self.canvas, self.px, self.fonts
+        st = self.fstate
+        bad = st["kind"] == "bad"
+        colours, icon = (self.WARNED, "alert") if bad else (self.GOOD, "check")
+        tw = self._pill_w(st["pill"])
+        same = Path(self.folder) == Path(self.default)
+        lines, head = self._head_room(
+            w, "Picked for you. Change it only if you want to." if same
+            else "You picked this folder.", tw)
+        bw = F["btn"].measure("Change") + 2 * P(16)
+        box_w = w - 2 * P(16) - P(10) - bw
+        path = wrap_anywhere(self.folder, F["path"].measure, box_w - 2 * P(12), "\\/")
+        box_h = 2 * P(12) + P(18) * len(path)
+        row_h = max(box_h, P(44))
+        ry = P(14) + head + P(10)
+        by = ry + (row_h - box_h) // 2
+        note = wrap_words(st["note"], F["small"].measure, w - 2 * P(16)) if st["note"] else []
+        h = ry + row_h + (P(8) + P(18) * len(note) if note else 0) + P(14)
+        px0, py0 = w - P(16) - tw, P(14) + (P(40) - P(28)) // 2
+
+        def paint(d, _sheet):
+            self._card(d, w, h)
+            self._tile(d, P(16), P(14), self.AMBER, "folder")
+            self._pill(d, px0, py0, tw, colours, icon)
+            self._rrect(d, P(16), by, P(16) + box_w, by + box_h, P(10), "#FFFBEB", "#FDE68A", 1)
+
+        c.create_image(x, y, anchor="nw", image=self._make(
+            ("where", w, h, tw, bad, box_w, box_h, by), w, h, self.PAGE, paint))
+        self._head_text(x, y, head, "Where everything is kept", lines)
+        self._pill_text(x + px0, y + py0, st["pill"], colours)
+        for i, line in enumerate(path):
+            c.create_text(x + P(16) + P(12), y + by + P(12) + P(18) * i + P(18) // 2,
+                          anchor="w", text=line, font=F["path"], fill=self.INK)
+        self._button("change", x + w - P(16) - bw, y + ry + (row_h - P(44)) // 2, bw, P(44),
+                     P(11), "Change", F["btn"], "#92400E", ("#FFFFFF", "#FFFBEB", "#FEF3C7"),
+                     "#FCD34D", "#FFFFFF", self._change)
+        ink = "#B91C1C" if bad else "#92400E"
+        for i, line in enumerate(note):
+            c.create_text(x + P(16), y + ry + row_h + P(8) + P(18) * i + P(18) // 2,
+                          anchor="w", text=line, font=F["small"], fill=ink)
+        return y + h
+
+    def _go(self, x, y, w, lines, ink):
+        c, P, F = self.canvas, self.px, self.fonts
+        label = (f"Create my account and open {brand()}" if self.asks_password
+                 else f"Open {brand()}")
+        self._button("go", x, y, w, P(52), P(12),
+                     fit(label, F["go"].measure, w - 2 * P(16) - P(28)), F["go"], "#FFFFFF",
+                     (self.BLUE, _shade(self.BLUE, 0.90), _shade(self.BLUE, 0.80)),
+                     None, self.PAGE, self._finish, icon="arrow")
+        for i, line in enumerate(lines):
+            c.create_text(x + w // 2, y + P(52) + P(8) + P(18) * i + P(18) // 2, text=line,
+                          font=F["small"], fill=ink)
+
+    # ------------------------------------------------------- what it does
+    def _mark(self):
+        """Tick the password rules that are met, as it is typed."""
+        pw = self.pw.get()
+        for img, txt, shots, test in self.chips:
+            good = bool(test(pw))
+            self.canvas.itemconfigure(img, image=shots[good])
+            self.canvas.itemconfigure(txt, fill=(self.GOOD if good else self.IDLE)[1])
+
+    def _typed(self, *_a):
+        if self.error:                  # they are putting it right: stop saying so
+            self.error = ""
+            self._redraw()
+        else:
+            self._mark()
+
+    def _toggle(self):
+        self.show = not self.show
+        self.entry.config(show="" if self.show else "•")
+        self.canvas.itemconfigure(self.show_text, text="Hide" if self.show else "Show")
+        self.entry.focus_set()
+
+    def _change(self):
+        picked = filedialog.askdirectory(
+            title=f"Where should {brand()} keep your records?", mustexist=True,
+            parent=self.root)
+        if not picked:
+            return
+        self.folder = records_folder_for(picked, self.in_use)
+        self.fstate = review_folder(self.folder, self.in_use)
+        self.error = ""
+        self._redraw()
+
+    def _redraw(self):
+        try:
+            had = self.root.focus_get()
+        except Exception:
+            had = None
+        try:
+            self.draw()
+        except Exception:
+            # Half a window is worse than none. Close it; the caller falls back.
+            self.failed = True
+            self.root.quit()
+            return
+        if had is not None:             # redrawing lifts the box out and back in
+            try:
+                had.focus_set()
+            except Exception:
+                pass
+
+    def _finish(self, *_a):
+        lic = self.licensed
+        if self.folder is not None:     # asked again: a drive can be pulled out meanwhile
+            self.fstate = review_folder(self.folder, self.in_use)
+        name = (lic.get("name") or self.who["name"].get()).strip()
+        email = (lic.get("email") or self.who["email"].get()).strip().lower()
+        problem = ""
+        if self.asks_password:
+            if not lic and len(name) < 2:
+                problem = "Type your name."
+            elif not lic and ("@" not in email or "." not in email.split("@")[-1]):
+                problem = "Type your email address, like name@example.com."
+            else:
+                problem = password_problem(self.pw.get())
+        if not problem and self.fstate and self.fstate["kind"] == "bad":
+            problem = "That folder cannot be used. Press Change and pick another."
+        if problem:
+            self.error = problem
+            self._redraw()
+            return
+        self.out = {"name": name or email.split("@")[0], "email": email,
+                    "password": self.pw.get() if self.asks_password else "",
+                    "role": "user" if lic else "admin", "path": self.folder}
+        self.root.quit()
+
+    def run(self):
+        root = self.root
+        root.update_idletasks()
+        w, h = self.canvas.winfo_reqwidth(), self.canvas.winfo_reqheight()
+        root.geometry(f"+{(root.winfo_screenwidth() - w) // 2}"
+                      f"+{max(0, (root.winfo_screenheight() - h) // 3)}")
+        root.deiconify()
+        try:
+            # In front of whatever started it, once; not pinned there.
+            root.lift()
+            root.attributes("-topmost", True)
+            root.after(400, self._settle)
+            root.focus_force()
+        except Exception:
+            pass
+        (self.entry if self.licensed else self.fields["name"]).focus_set()
+        # Every way out (the button, Enter, the X, a failed redraw) only LEAVES
+        # this loop. The window is taken down here, once nothing of its own is
+        # still running.
+        root.mainloop()
+        try:
+            root.destroy()
+        except Exception:
+            pass
+        if self.failed:
+            return None
+        return self.out if self.out is not None else CLOSED
+
+    def _settle(self):
+        try:
+            self.root.attributes("-topmost", False)
+        except Exception:
+            pass
+
+
+def ask_first_run(default: str | None, licensed: dict | None = None, in_use=None):
+    """The packaged copy's whole first run in ONE window: a password, and the folder.
+
+    It was two windows, one after the other: where to keep the records, then an
+    account with the password typed twice. The name and email are in the licence,
+    the folder is already picked, and a password that is shown needs typing once.
+
+    Returns
+      a dict  name, email, password, role, path -- the button was pressed
+      CLOSED  the window was closed: nothing was chosen, nothing must be made
+      None    no such window can be drawn here (no tk, or no Pillow to paint it
+              with). The caller falls back to ask_location() and ask_account(),
+              which need neither.
+
+    `default` is the records folder already picked for them. None leaves the
+    folder card out: a Mac keeps its records in one fixed place, and a copy that
+    has its folder already is not asked twice. "path" is None then.
+
+    `licensed` is {"name", "email"} from the licence; without one both are typed
+    and the account is this installation's administrator.
+
+    `in_use(path)` says whether a folder already holds this copy's records. Such
+    a folder has its sign-in already, so no password is asked for and "password"
+    comes back "".
+    """
+    if not HAVE_TK:
+        return None
+    try:
+        return _FirstRun(default, licensed, in_use).run()
     except Exception:
         return None

@@ -890,8 +890,37 @@ A packaged copy asks on first run and remembers the answer in
 `data-location.txt` beside the executable. Photos and scanned documents grow
 without limit, and the folder someone unzipped into is usually Downloads on a full
 C: drive; an external disk is a reasonable answer and moving afterwards is not.
-`wizard.ask_location()` shows free space and refuses a read-only path before
+`wizard.ask_first_run()` shows free space and refuses a read-only path before
 anything is written.
+
+**The first run is ONE window (E6, 24 December 2026), and it is drawn, not built
+from widgets.** `wizard.ask_first_run()` asks for the password and shows the
+folder together: the name and email come from the licence, the folder is already
+picked, and the password is typed once and shown. It replaced two windows in a
+row (`ask_location`, then `ask_account` with the password twice), which stay in
+the file only as the fallback for a copy that cannot draw the new one. Things
+to know before touching it:
+
+- **It opens before the database exists**, so `runner._ask_first_run` keeps the
+  answer in `runner._first_run` (memory only) and `ensure_account` makes the
+  account from it later. A Mac, and a copy whose folder is already settled, get
+  the same window without the folder card, from `ensure_account` itself.
+- **Closing it makes nothing** (`wizard.CLOSED` → `SystemExit(0)`): no secrets,
+  no folder, no account. It used to fall through to a console prompt.
+- **Nothing may close or redraw the window from inside a button's own event.**
+  Doing so crashed tk outright ("alloc: invalid block"), on the very click that
+  finishes setup. Buttons run their command with `after_idle`, every way out
+  only calls `root.quit()`, and `run()` destroys the window after the loop ends.
+- **The shapes are painted with Pillow** at 4x and scaled down (tk has no
+  rounded corners or smooth edges); tk places only the words and the boxes
+  typed into. All sizes are the design's times the screen scale (`px`).
+- **A folder that already holds records asks for no password** (the launcher's
+  own `_has_records` rule is handed in as `in_use`): those records have their
+  sign-in already, and a password typed there would be silently unused.
+- Check it with `tools/first_run_window_check.py <work dir>` (opens the real
+  window on this screen and presses its buttons; 32 checks, saves pictures),
+  `tools/first_run_check.py` (the launcher's use of the answer, 19 checks) and
+  `tests/test_first_run_window.py`.
 
 **"Has this copy been used yet?" is `instance.env`, not `finmate.db`.** A licensed
 bundle *ships* `data/finmate.db` already made — an empty database carrying the

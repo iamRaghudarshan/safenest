@@ -3,10 +3,13 @@
     venv/Scripts/python.exe tools/first_run_check.py
 
 What it checks is the promise "the browser opens already signed in" (idea E6):
-the launcher's own open_browser() (packaging/runner.py) runs beside a real
-uvicorn serving the real app, exactly as on a customer's first start. The one
-thing a script cannot do, opening a browser, is swapped for a function that
-then does what the page does with the address (frontend/src/handoff.ts).
+the launcher's own steps (packaging/runner.py) run beside a real uvicorn
+serving the real app, exactly as on a customer's first start. It takes the
+first-run window's answer, makes the account from it, and opens the browser.
+Two things a script cannot do are swapped out. The window is answered for
+(it is opened for real by tools/first_run_window_check.py), and opening a
+browser becomes a function that then does what the page does with the address
+(frontend/src/handoff.ts).
 
 Throwaway everything, the way tools/pair_test_server.py does it: an EMPTY temp
 database, fresh random secrets, the tunnel off, backups sent to the temp
@@ -19,6 +22,7 @@ any change to the launcher's start, to the handoff, or to the first-run window.
 from __future__ import annotations
 
 import atexit
+import base64
 import http.client
 import importlib.util
 import json
@@ -77,10 +81,9 @@ _spec.loader.exec_module(runner)
 from create_account import create  # noqa: E402  (what the launcher calls)
 from app.routers.auth import first_run_code  # noqa: E402
 
-TYPED = "Priya.Sharma@Example.com"       # as typed into the first-run window
+TYPED = "Priya.Sharma@Example.com"       # as the licence carries it
 EMAIL = "priya.sharma@example.com"
 PASSWORD = "sunflower-road-2026"
-create("Priya Sharma", TYPED, PASSWORD, "user")
 
 with socket.socket() as _s:
     _s.bind(("127.0.0.1", 0))
@@ -137,6 +140,46 @@ def fresh(n: int) -> tuple[str, str]:
     email = f"fresh{n}@example.com"
     create(f"Fresh {n}", email, PASSWORD, "user")
     return email, first_run_code(email)
+
+
+def first_run_window() -> str:
+    """The launcher's two steps around the first-run window: the folder, then
+    the account once there is a database. Returns the email it made."""
+    sys.path.insert(0, str(REPO / "bundle"))
+    import wizard
+
+    home = Path(_TMP) / "Programs" / "SafeNest"         # where the program would sit
+    (home / "data").mkdir(parents=True)
+    body = base64.urlsafe_b64encode(json.dumps({"name": "Priya Sharma", "email": TYPED}).encode())
+    (home / "data" / "licence.key").write_text(f"head.{body.decode().rstrip('=')}.sig",
+                                               encoding="utf-8")
+    runner.install_dir = lambda: home
+    asked: list = []
+
+    def window(default, licensed=None, in_use=None):
+        # What the real window returns when its button is pressed.
+        asked.append((default, licensed))
+        return {"name": licensed["name"], "email": licensed["email"].strip().lower(),
+                "password": PASSWORD, "role": "user", "path": default}
+
+    def older(*_a, **_k):
+        asked.append("an older window")
+
+    wizard.ask_first_run, wizard.ask_location, wizard.ask_account = window, older, older
+    records = runner.resolve_data_dir()
+    check("one window is asked, with the name and email from the licence",
+          asked == [(str(home / "data"), {"name": "Priya Sharma", "email": TYPED})], str(asked))
+    made = runner.ensure_account(records)
+    db = SessionLocal()
+    try:
+        users = [(u.name, u.email, u.role) for u in db.query(User).all()]
+    finally:
+        db.close()
+    check("the account is made from its answer, and nothing more is asked",
+          made == EMAIL and len(asked) == 1 and users == [("Priya Sharma", EMAIL, "user")],
+          f"made {made!r}; accounts {users}")
+    check("the password is not kept once the account exists", runner._first_run is None)
+    return made
 
 
 def page(url: str, took: float) -> None:
@@ -238,9 +281,12 @@ def the_browser(url: str) -> bool:
 
 
 runner.webbrowser.open = the_browser
-print(f"throwaway copy on {LOCAL} (data in {_TMP})\n\n-- the launcher", flush=True)
+print(f"throwaway copy on {LOCAL} (data in {_TMP})\n\n-- the first-run window's answer",
+      flush=True)
+created = first_run_window()
+print("\n-- the launcher", flush=True)
 # In the launcher's own order: the browser thread first, then the app is loaded.
-threading.Thread(target=runner.open_browser, args=(LOCAL, PORT, TYPED), daemon=True).start()
+threading.Thread(target=runner.open_browser, args=(LOCAL, PORT, created), daemon=True).start()
 
 import uvicorn  # noqa: E402
 from app.main import app  # noqa: E402
