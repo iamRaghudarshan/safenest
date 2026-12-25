@@ -406,10 +406,9 @@ def resolve_data_dir() -> Path:
 #: with that one. Restoring the other key would make those permanently unreadable,
 #: which is a worse fault than the one being repaired.
 #:
-#: hosting.json is the web address reserved for this copy (app/carried_address.py).
-#: It is taken up once and a marker left beside it, so restoring the file on a
-#: later start gives nobody an address they gave up.
-_SEED_ESSENTIALS = ("licence.json", "licence.key", "media", "hosting.json")
+#: No web address either: a copy asks its supplier for the one kept for it
+#: (app/reserved_address.py) instead of carrying it in a file.
+_SEED_ESSENTIALS = ("licence.json", "licence.key", "media")
 
 
 def _seed_source(data: Path) -> Path | None:

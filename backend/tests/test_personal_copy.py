@@ -145,11 +145,17 @@ def test_unknown_platform_is_refused(world):
     assert "expired" in r.text
 
 
-def test_personal_copy_carries_a_reserved_address(world, db):
-    """An address reserved at approval rides inside the download (hosting.json)."""
-    import json
+def test_personal_copy_never_carries_the_web_address(world, db):
+    """The licence holds a web address; the download must not.
+
+    The copy asks its supplier for the address on its first start instead
+    (reserved_address.py). A file could be installed on two computers, which
+    would then both answer on one address, or be used after the name was changed
+    or given up.
+    """
     lic = db.query(models.License).filter_by(key_id="L-TEST1").one()
     lic.hostname = "asha.example.test"
+    lic.tunnel_id = "tid-asha"
     lic.tunnel_token = "connector-token-for-asha-0123456789"
     db.commit()
     c = world["client"]
@@ -159,19 +165,10 @@ def test_personal_copy_carries_a_reserved_address(world, db):
     out = Path(bundler.PROJECT_ROOT) / "dl-addr.zip"
     out.write_bytes(c.get(url).content)
     with zipfile.ZipFile(out) as z:
-        carried = [n for n in z.namelist() if n.endswith("data/hosting.json")]
-        assert carried, z.namelist()
-        info = json.loads(z.read(carried[0]))
-    assert info["hostname"] == "asha.example.test"
-    assert info["tunnel_token"] == "connector-token-for-asha-0123456789"
-
-
-def test_personal_copy_without_an_address_carries_none(world):
-    c = world["client"]
-    url = f"/api/public/my-copy/{personal_copy.make_link_token('L-TEST1')}/windows"
-    c.get(url)
-    assert _wait("L-TEST1", "windows", "9.9") == "ready"
-    out = Path(bundler.PROJECT_ROOT) / "dl-none.zip"
-    out.write_bytes(c.get(url).content)
-    with zipfile.ZipFile(out) as z:
-        assert not [n for n in z.namelist() if n.endswith("hosting.json")]
+        names = z.namelist()
+        assert not [n for n in names if n.endswith("hosting.json")], names
+        # Not under another name either: the connector token is nowhere in it.
+        for n in names:
+            body = z.read(n)
+            assert b"connector-token-for-asha" not in body, n
+            assert b"asha.example.test" not in body, n

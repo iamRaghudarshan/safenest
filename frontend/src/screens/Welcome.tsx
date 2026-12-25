@@ -83,6 +83,14 @@ export default function Welcome() {
     } catch { if (alive.current) setFailed(true) }
   }, [])
   useEffect(() => { load() }, [load])
+  // An address on its way (asked for on the first start): look again until
+  // it has arrived or the copy has stopped waiting for it.
+  const coming = !!s && !s.address.done && !!s.address.pending
+  useEffect(() => {
+    if (!coming) return
+    const t = window.setInterval(load, 3000)
+    return () => window.clearInterval(t)
+  }, [coming, load])
 
   // The steps are the owner's to do. Anyone else has nothing to do here.
   useEffect(() => { if (s && !s.mine) go('home') }, [s, go])
@@ -250,6 +258,21 @@ function AddressCard({ s, onChanged, onOwn }: {
         </OkBox>
         <span className="wl-grow" />
         <button type="button" className="wl-btn line" onClick={copy}>{copied ? 'Copied' : 'Copy the address'}</button>
+      </Card>
+    )
+  }
+
+  if (s.address.pending) {
+    return (
+      <Card {...frame} done={false}>
+        <p className="wl-lead">{s.address.coming
+          ? 'A web address was kept for you. It is being set up now.'
+          : 'Checking whether a web address was kept for you…'}</p>
+        {s.address.coming && (
+          <div className="wl-note sky" role="status" aria-live="polite">
+            Getting <b>{s.address.coming}</b> ready. The first time takes about a minute.
+          </div>
+        )}
       </Card>
     )
   }

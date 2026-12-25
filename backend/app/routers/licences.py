@@ -10,7 +10,7 @@ Three audiences, three prefixes, and the split matters:
   /api/licence         the local copy's own state, for its own screens.
 """
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from .. import cftunnel, ist, licensing, onboarding, weburl
@@ -881,15 +881,32 @@ def bind(request: Request, body: dict = Body(...), db: Session = Depends(get_db)
         raise HTTPException(403, "This licence could not be activated.")
     if lic.revoked_at:
         raise HTTPException(403, "This licence has been withdrawn.")
-    if not lic.machine_id:
-        lic.machine_id = mid
-        lic.activated_at = ist.now()
-        db.commit()
+    if _bind_first(db, lic, mid):
         return {"ok": True, "bound": True}
     if lic.machine_id == mid:
         return {"ok": True, "bound": False}          # same computer, e.g. a reinstall
     raise HTTPException(409, "This licence is already active on another computer. "
                             "Ask your supplier to move it to this one.")
+
+
+def _bind_first(db: Session, lic: License, mid: str) -> bool:
+    """Tie a licence nobody has claimed to this computer. True when THIS call
+    did it; False when it was already tied (to this computer or another: the
+    caller compares `lic.machine_id`, which is fresh on return).
+
+    One UPDATE with the "still unclaimed" test inside it, not a read and then a
+    write: two computers asking in the same moment must not both be told yes.
+    """
+    if lic.machine_id:
+        return False
+    won = (db.query(License)
+           .filter(License.id == lic.id,
+                   or_(License.machine_id.is_(None), License.machine_id == ""))
+           .update({License.machine_id: mid, License.activated_at: ist.now()},
+                   synchronize_session=False))
+    db.commit()
+    db.refresh(lic)
+    return bool(won)
 
 
 def _record_checkin(request: Request, lic: License, db: Session) -> None:
@@ -1018,6 +1035,13 @@ def activate(request: Request, body: dict = Body(...),
 
     licensing.install_token(settings.license_path, token)
     licensing.forget()          # reopen the gate now, not in up to CACHE_SECONDS
+    # Until now this copy had no licence to prove itself with, so it could not
+    # ask whether a web address is kept for it. Ask now, behind this answer.
+    try:
+        from .. import reserved_address
+        reserved_address.ask_soon()
+    except Exception as exc:
+        print(f"[licence] activated; the kept address was not asked for: {exc}", flush=True)
 
     state = licensing.status(settings.license_path, settings.license_public_key_hex)
     return {
@@ -1053,9 +1077,21 @@ def _public_key_hex() -> str:
 
 def _address_owner(body: dict, db: Session) -> License:
     """The licence asking, proven: the signed licence itself (not just its id),
-    live, and bound to the very machine that is asking. An activated copy is
-    always bound (see /bind), so an unbound licence is refused rather than
-    letting a copied key claim an address before its owner activates."""
+    live, and on the one computer it belongs to.
+
+    A licence no computer has claimed yet is TIED HERE to the computer asking,
+    by the same rule /bind uses for a pasted key. Until 25 December 2026 an
+    unclaimed licence was refused instead, on the reasoning that an activated
+    copy is always bound. That is only true of a pasted key: a personal download
+    has its key inside, never goes through /bind, and so could never have a free
+    address at all. Tying it here gives away nothing /bind did not already give,
+    since whoever holds the signed licence could always have bound it first.
+
+    From then on only that computer may take, rename or give up the address. A
+    second computer installed from the same download is refused, which is what
+    stops two computers answering on one address. Moving to a new computer is
+    the supplier's "Reset activation", as it is for a pasted key.
+    """
     pub = _public_key_hex()
     seen = licensing.parse(str(body.get("licence") or "")[:8192], pub) if pub \
         else {"state": licensing.INVALID}
@@ -1063,6 +1099,8 @@ def _address_owner(body: dict, db: Session) -> License:
     lic = None
     if seen.get("state") == licensing.OK and mid:
         lic = db.query(License).filter(License.key_id == seen.get("kid")).first()
+    if lic and not (lic.revoked_at or lic.suspended_at):
+        _bind_first(db, lic, mid)
     # One answer for every refusal, so this cannot be used to probe licences.
     if not lic or lic.revoked_at or lic.suspended_at or lic.machine_id != mid:
         raise HTTPException(403, "This copy cannot have a free address. Check its "
@@ -1158,12 +1196,7 @@ def address_claim(request: Request, body: dict = Body(...), db: Session = Depend
     _hosting_ready()
     lic = _address_owner(body, db)
     label = (body.get("name") or "").strip().lower()
-    try:
-        port = int(body.get("port") or 8080)
-    except (TypeError, ValueError):
-        port = 8080
-    if not 1 <= port <= 65535:
-        raise HTTPException(422, "Invalid port.")
+    port = _port_of(body)
     problem = cftunnel.free_label_problem(label)
     if problem:
         raise HTTPException(422, problem)
@@ -1197,9 +1230,79 @@ def address_claim(request: Request, body: dict = Body(...), db: Session = Depend
     audit(db, None, "licence_address", "licence", lic.id,
           {"label": f"{lic.name} ({lic.key_id})", "hostname": lic.hostname,
            "port": port})
-    _forget_copies(lic)
     return {"ok": True, "hostname": lic.hostname, "url": f"https://{lic.hostname}",
             "tunnel_id": lic.tunnel_id, "tunnel_token": lic.tunnel_token}
+
+
+def _port_of(body: dict) -> int:
+    """The port the copy says it is listening on (8080 when it does not say)."""
+    try:
+        port = int(body.get("port") or 8080)
+    except (TypeError, ValueError):
+        port = 8080
+    if not 1 <= port <= 65535:
+        raise HTTPException(422, "Invalid port.")
+    return port
+
+
+@public.post("/address/mine")
+def address_mine(request: Request, body: dict = Body(...), db: Session = Depends(get_db)):
+    """The address this licence already holds, for its copy to start answering on.
+
+    A copy asks this once, on its first start (app/reserved_address.py): "was a
+    name kept for me?". The answer is the address as it is NOW, pointed at the
+    port that copy is really on, with the connector token to run it. A licence
+    holding nothing is answered `{"hostname": ""}`, and the copy then offers the
+    name box on its welcome screen.
+
+    This is how a name reserved at approval reaches its copy. It is asked for,
+    not carried inside the download, because only this server knows the three
+    things a file cannot: which computer the licence belongs to (the first to
+    ask; any other is refused by `_address_owner`), whether the name was since
+    renamed or given up, and which port to point it at.
+    """
+    rate_limit(request, "address-mine", limit=20, window=600)
+    _hosting_ready()
+    lic = _address_owner(body, db)
+    port = _port_of(body)
+    if not (lic.hostname and lic.tunnel_id):
+        return {"ok": True, "hostname": ""}
+    try:
+        cftunnel.set_ingress(lic.tunnel_id, lic.hostname, port)
+        token = lic.tunnel_token or cftunnel.tunnel_token(lic.tunnel_id)
+    except cftunnel.CloudflareError as exc:
+        raise HTTPException(502, f"Could not get the address ready: {exc}")
+    audit(db, None, "licence_address", "licence", lic.id,
+          {"label": f"{lic.name} ({lic.key_id})", "hostname": lic.hostname,
+           "port": port, "via": "first start"})
+    return {"ok": True, "hostname": lic.hostname, "url": f"https://{lic.hostname}",
+            "tunnel_id": lic.tunnel_id, "tunnel_token": token}
+
+
+#: The first desktop version whose copies ask for the address kept for them
+#: (`/address/mine` above). An older copy never asks, so a name reserved for it
+#: is never used -- and worse, its own welcome screen then reports the holder's
+#: best name as taken, because this licence is holding it. Nothing is reserved
+#: until every desktop platform on offer has reached this version.
+#:
+#: If the build that first carries app/reserved_address.py is ever given another
+#: number, change this to match. Too high only means "no name is reserved yet",
+#: which is the safe side.
+ASKS_FOR_ADDRESS_FROM = "3.50"
+
+
+def copies_ask_for_their_address(db: Session) -> bool:
+    """Would a copy downloaded today take up a name reserved for it?
+
+    True only when there IS a desktop release on offer and every platform's
+    current one is at least `ASKS_FOR_ADDRESS_FROM`.
+    """
+    from .. import updates
+    from .releases import _current_for
+    versions = [r.version for p in onboarding.live_platforms(db)
+                if (r := _current_for(p, db)) is not None]
+    return bool(versions) and not any(
+        updates.is_newer(ASKS_FOR_ADDRESS_FROM, v) for v in versions)
 
 
 def reserve_address(db: Session, lic: License) -> str:
@@ -1210,6 +1313,9 @@ def reserve_address(db: Session, lic: License) -> str:
     (`cftunnel.free_name_candidates`: Priya Sharma -> priya, priyasharma, ...).
     They can rename it later from Profile; the old name is then given up.
 
+    Nothing is reserved while the desktop version on offer is too old to ask for
+    it (`copies_ask_for_their_address`).
+
     Returns the hostname, or "" when nothing was reserved. NEVER raises: an
     approval must not fail because Cloudflare was slow, and a copy without a
     reserved name simply asks for one on its welcome screen as before.
@@ -1217,6 +1323,8 @@ def reserve_address(db: Session, lic: License) -> str:
     try:
         if not settings.licence_hosting_enabled or lic.hostname or lic.revoked_at:
             return lic.hostname or ""
+        if not copies_ask_for_their_address(db):
+            return ""
         for label in cftunnel.free_name_candidates(lic.name or "", lic.email or ""):
             host = cftunnel.hostname_for(label)
             if db.query(License).filter(License.hostname == host).first():
@@ -1240,15 +1348,6 @@ def reserve_address(db: Session, lic: License) -> str:
     return ""
 
 
-def _forget_copies(lic: License) -> None:
-    """A kept download carries the old address: have the next one built fresh."""
-    try:
-        from .. import personal_copy
-        personal_copy.forget(lic.key_id)
-    except Exception as exc:
-        print(f"[licence] kept copies of {lic.key_id} not cleared: {exc}", flush=True)
-
-
 @public.post("/address/release")
 def address_release(request: Request, body: dict = Body(...), db: Session = Depends(get_db)):
     """Give the free address up (they moved to their own domain, or turned it off)."""
@@ -1266,5 +1365,4 @@ def address_release(request: Request, body: dict = Body(...), db: Session = Depe
     db.commit()
     audit(db, None, "licence_address_release", "licence", lic.id,
           {"label": f"{lic.name} ({lic.key_id})", "hostname": was})
-    _forget_copies(lic)
     return {"ok": True}

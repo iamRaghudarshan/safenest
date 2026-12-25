@@ -19,6 +19,10 @@ import { spawn } from 'node:child_process'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
+// With --kept it checks only the first start of a copy whose supplier kept an
+// address for it ("getting it ready", then done). Use a fresh server for it too.
+const KEPT = process.argv.includes('--kept')
+process.argv = process.argv.filter((a) => a !== '--kept')
 const WORK = resolve(process.argv[2] || '')
 const CHROME = process.argv[3] || process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 if (!process.argv[2]) { console.error('usage: node tools/welcome_browser_check.mjs <work dir> [chrome]'); process.exit(2) }
@@ -144,6 +148,48 @@ try {
   await send('Emulation.setFocusEmulationEnabled', { enabled: true })
   await send('Browser.grantPermissions', { origin: BASE, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
   await size(1366, 900)
+
+  if (KEPT) {
+    console.log('\n-- first start, with an address kept for this copy')
+    await send('Page.navigate', { url: BASE }); await sleep(1500)
+    await ev(`localStorage.setItem('finmate.token', ${JSON.stringify(seed.token)}); 'ok'`)
+    const started = await (await fetch(`${BASE}/__test/kept-address`, { method: 'POST',
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'priya', ask: 25, fetch: 9 }) })).json()
+    check(started.asking === true, 'the copy starts asking its supplier')
+    const t0 = Date.now()
+    await fresh(welcome)
+    await waitFor(`document.querySelector('${card(1)}')`)
+    const asking = await cardText(1)
+    check(/Checking whether a web address was kept for you/.test(asking) && !(await ev(`!!document.querySelector('#wl-name')`)),
+      'while the supplier is asked: a waiting line, no name box', asking.slice(0, 100))
+    check(Date.now() - t0 >= 3000, 'the page held its first answer a moment for the supplier', `${Date.now() - t0} ms`)
+    await shot('k1-checking')
+    const got = await waitFor(`/Getting priya\.safenesthub\.in ready/.test(document.querySelector('${card(1)}').innerText) && 'yes'`, 40000)
+    check(got === 'yes', 'then names the kept address while the connector is fetched', (await cardText(1)).slice(0, 120))
+    check(await ev(`!!document.querySelector('${card(1)} [role="status"]')`) === true, 'and says so to a screen reader')
+    check(await ev(pillsJs) === 'on:Address todo:Phone todo:Spare copy', 'the address is still the step in hand', await ev(pillsJs))
+    await shot('k2-getting-ready')
+    const done = await waitFor(`document.querySelector('${card(1)} .wl-ok')?.innerText`, 20000)
+    check(/Your address is ready/.test(done || '') && /priya\.safenesthub\.in/.test(done || ''),
+      'then shows it ready, by itself', (done || 'never').replace(/\s+/g, ' '))
+    check(/done:Address/.test(await ev(pillsJs)), 'and step 1 is ticked', await ev(pillsJs))
+    await shot('k3-ready')
+    const again = await (await fetch(`${BASE}/api/welcome`, { headers: { authorization: `Bearer ${seed.token}` } })).json()
+    check(again.address.done && !again.address.pending && again.address.url === 'https://priya.safenesthub.in',
+      'the copy now answers on it', JSON.stringify(again.address))
+    await size(390, 844)
+    await fresh(welcome)
+    await waitFor(`document.querySelector('${card(1)} .wl-ok')`)
+    check(await ev(noOverflow) === true, 'phone width fits')
+    console.log('\n-- what the browser complained about')
+    if (problems.length) for (const p of [...new Set(problems)]) console.log('   ', p)
+    else console.log('    nothing')
+    check(problems.length === 0, 'no errors, no failed requests')
+    ws.close()
+    proc.kill()
+    console.log(`\n${passed} passed, ${failed} failed`)
+    process.exit(failed ? 1 : 0)
+  }
 
   // ---------------------------------------------------------------- arriving
   console.log('\n-- arriving from the launcher')

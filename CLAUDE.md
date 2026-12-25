@@ -950,27 +950,40 @@ three cards: web address, phone, spare copy. Things to know before touching it:
 - Known limit: a licence holder who is not admin gets a spare copy of their own
   records (`scope: 'mine'`), not other household members'.
 
-**A free address is reserved when a licence is approved (24 December 2026).**
-`storefront.approve_request` calls `licences.reserve_address` (first free name
-from the holder's name; never raises; `{"reserve_address": false}` skips it).
-The personal download carries it as `data/hosting.json`, and the copy takes it
-up at start-up through `app/carried_address.py`, called just before
-`tunnelrun.start()`. Things to know:
+**A free address is reserved when a licence is approved, and the copy asks for
+it (24-25 December 2026).** `storefront.approve_request` calls
+`licences.reserve_address` (first free name from the holder's name; never
+raises; `{"reserve_address": false}` skips it). The copy asks for it on its first
+start, and again after a pasted key: `app/reserved_address.py` posts to the
+supplier's `POST /api/licence/address/mine` with its licence, machine id and real
+port. Things to know:
 
-- **Taken up once.** `hosting.adopted` is left beside the file. The launcher
-  restores `hosting.json` on every start (`runner._SEED_ESSENTIALS`), so without
-  the marker an address the owner gave up would come back.
-- **Only on port 8080**, the port the tunnel was pointed at. On any other port
-  nothing is taken up (and no marker left); the welcome screen's own claim
-  repoints the same name at the real port.
-- **A kept download is stale when the address changes**, so `address_claim` and
-  `address_release` call `personal_copy.forget`.
-- **Each approval now costs one Cloudflare tunnel + DNS name**, held until the
-  address is released, even if the copy is never installed.
-- `bundle/setup.py` (the source bundle) has its own older reader,
-  `carried_hosting`; the compiled program uses only `carried_address.py`.
-- The Approved sheet on the Licences screen shows the reserved address.
-- Tests: `tests/test_reserved_address.py`. Not seen on a customer's computer.
+- **Never carry the address in the download.** The first version did
+  (`hosting.json`) and it was unsafe: one download on two computers ran one
+  tunnel, and a kept download took up a renamed or reused name. Only the
+  supplier knows which computer, which name today, which port.
+- **First computer wins.** `_address_owner` ties an unclaimed licence to the
+  computer asking (`_bind_first`, one guarded UPDATE, same rule as /bind) and
+  refuses any other. Personal downloads never go through /bind, so before this
+  they could never claim an address. Moving computers = Reset activation.
+- **Version gate.** Nothing is reserved until every desktop release on offer is
+  at least `ASKS_FOR_ADDRESS_FROM` (3.50): older copies never ask, and their own
+  name box would call the held name taken. Bump it if 3.50 is skipped.
+- **Asked until answered.** Marker `address.asked` beside the licence after a
+  yes or "nothing kept"; no marker after no answer (retries 30 s, 2 min, 10 min,
+  then next start) or a refusal. `SAFENEST_NO_TUNNEL` also stops it asking, so a
+  launch test never ties the real licence to this PC.
+- **Welcome screen**: `/api/welcome` holds up to 4 s for the supplier's answer
+  and returns `address.pending` / `address.coming`; the card shows "Checking…"
+  then "Getting <name> ready" and polls every 3 s.
+- Each approval costs one Cloudflare tunnel + DNS name until released.
+- `bundler._carry_hosting` is still used by the admin's own "licensed copy"
+  export (Licences issue screen) and read by `bundle/setup.py`; the compiled
+  program ignores the file and asks instead.
+- Tests: `test_reserved_address.py`, `test_free_address.py`,
+  `test_personal_copy.py`; browser: `welcome_test_server.py` +
+  `welcome_browser_check.mjs <dir> --kept` (fresh server). Not seen on a
+  customer's computer.
 
 **The download page no longer hands out the generic download (E1, 25 December
 2026).** After a request, `/get` says the download link comes by email, already

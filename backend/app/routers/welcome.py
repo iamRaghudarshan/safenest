@@ -27,7 +27,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from .. import ist, signins, weburl
+from .. import ist, reserved_address, signins, weburl
 from ..config import settings
 from ..database import get_db
 from ..models import AuditLog, User
@@ -73,8 +73,12 @@ def spare_copy_at(db: Session, user: User) -> datetime | None:
     return None
 
 
-def state(db: Session, user: User) -> dict:
+def state(db: Session, user: User, wait: float = 0.0) -> dict:
     mine = hosting.can_manage(user, db)
+    # The address the supplier may be keeping for this copy, being fetched on
+    # its first start (reserved_address.py). Read BEFORE the address itself, so
+    # one that lands in between shows as done rather than as neither.
+    coming = reserved_address.progress(wait if mine else 0.0)
     url = weburl.public_url(db)
     phones = signins.phone_apps(db, user)
     made = spare_copy_at(db, user)
@@ -90,7 +94,9 @@ def state(db: Session, user: User) -> dict:
         "all_done": all_done,
         "name": (user.name or "").strip().split(" ")[0],
         "platform": this_platform(),
-        "address": {"done": bool(url), "url": url, "host": weburl.hostname_of(url)},
+        "address": {"done": bool(url), "url": url, "host": weburl.hostname_of(url),
+                    "pending": bool(coming["pending"] and not url),
+                    "coming": coming["host"] if not url else ""},
         "free": {"available": bool(domain), "domain": domain},
         "phone": {"done": bool(phones), "device": phones[0] if phones else "",
                   "count": len(phones)},
@@ -104,4 +110,6 @@ def state(db: Session, user: User) -> dict:
 def read(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Which of the three steps are done, for the welcome screen and for the
     reminder in Profile."""
-    return state(db, user)
+    # Held for a moment while the supplier is asked about a kept address, so
+    # the first screen is not the name box swapped out a second later.
+    return state(db, user, wait=4.0)

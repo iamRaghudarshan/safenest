@@ -990,10 +990,11 @@ def _on_startup() -> None:
     # at import: importing this module must not launch a subprocess, or every
     # tool that merely inspects the app would start a tunnel.
     #
-    # First, the address that came inside this copy's download, if it has one
-    # and has not been taken up yet (carried_address.py). Never raises.
-    from . import carried_address
-    carried_address.adopt_at_startup()
+    # Also ask the supplier, in the background, whether it is keeping a web
+    # address for this copy (reserved_address.py). Only until it has answered
+    # once; returns at once and never raises.
+    from . import reserved_address
+    reserved_address.ask_soon()
     tunnelrun.start()
 
     # "Don't sleep while plugged in" (Profile > Keep it running). Off unless the

@@ -123,15 +123,148 @@ def test_claim_needs_the_signed_licence_and_the_bound_machine(db, keys, cf):
     assert cf["made"] == []
 
 
-def test_claim_refuses_an_unbound_or_withdrawn_licence(db, keys, cf):
+def test_an_unclaimed_licence_is_tied_to_the_first_computer_that_asks(db, keys, cf):
+    """A personal download has its key inside and never goes through /bind, so
+    its licence arrives here unclaimed. It used to be refused, which meant such
+    a copy could never have a free address at all."""
+    lic, token = _licence(db, keys, bound=None)
+    c = _publisher()
+    r = c.post("/api/licence/address",
+               json={"licence": token, "machine_id": MID, "name": "meera"})
+    assert r.status_code == 200, r.text
+    db.refresh(lic)
+    assert lic.machine_id == MID and lic.activated_at is not None
+    # The same download on a second computer: refused, and nothing changes.
+    r = c.post("/api/licence/address",
+               json={"licence": token, "machine_id": "o" * 64, "name": "meera-two"})
+    assert r.status_code == 403
+    db.refresh(lic)
+    assert lic.machine_id == MID and lic.hostname == "meera.safenesthub.in"
+    assert len(cf["made"]) == 1
+
+
+def test_claim_refuses_a_withdrawn_or_suspended_licence(db, keys, cf):
     lic, token = _licence(db, keys, bound=None)
     c = _publisher()
     body = {"licence": token, "machine_id": MID, "name": "meera"}
+    lic.suspended_at = ist.now()
+    db.commit()
     assert c.post("/api/licence/address", json=body).status_code == 403
-    lic.machine_id = MID
+    db.refresh(lic)
+    assert not lic.machine_id          # a stopped licence is not tied to anyone
+    lic.suspended_at = None
     lic.revoked_at = ist.now()
     db.commit()
     assert c.post("/api/licence/address", json=body).status_code == 403
+    db.refresh(lic)
+    assert not lic.machine_id and cf["made"] == []
+
+
+def test_two_computers_asking_at_once_cannot_both_be_tied(db, keys):
+    """The tie is one UPDATE with the "still unclaimed" test inside it. Here the
+    other computer's write lands after this request read the row and before it
+    wrote: the row in hand still says unclaimed."""
+    from sqlalchemy import text
+    lic, _ = _licence(db, keys, bound=None)
+    assert lic.machine_id is None
+    db.execute(text("UPDATE licenses SET machine_id = :m WHERE id = :i"),
+               {"m": "f" * 64, "i": lic.id})
+    assert not lic.machine_id          # stale, as it would be mid-request
+    assert licences._bind_first(db, lic, "s" * 64) is False
+    assert lic.machine_id == "f" * 64
+
+
+def test_bind_ties_once_and_knows_the_same_computer(db, keys):
+    lic, token = _licence(db, keys, bound=None)
+    c = _publisher()
+    body = {"key_id": "K1", "machine_id": MID, "licence": token}
+    assert c.post("/api/licence/bind", json=body).json() == {"ok": True, "bound": True}
+    assert c.post("/api/licence/bind", json=body).json() == {"ok": True, "bound": False}
+    assert c.post("/api/licence/bind",
+                  json={**body, "machine_id": "o" * 64}).status_code == 409
+    db.refresh(lic)
+    assert lic.machine_id == MID
+
+
+# ------------------------------------------- publisher: "what is my address?"
+def _mine(c, token, mid=MID, **more):
+    return c.post("/api/licence/address/mine",
+                  json={"licence": token, "machine_id": mid, **more})
+
+
+def test_mine_hands_over_the_kept_address_pointed_at_the_real_port(db, keys, cf):
+    lic, token = _licence(db, keys, bound=None, hostname="meera.safenesthub.in",
+                          tunnel_id="tid-meera", tunnel_token="tok-meera")
+    r = _mine(_publisher(), token, port=8093)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"ok": True, "hostname": "meera.safenesthub.in",
+                        "url": "https://meera.safenesthub.in",
+                        "tunnel_id": "tid-meera", "tunnel_token": "tok-meera"}
+    # Repointed, nothing made or removed, and the licence is now this computer's.
+    assert cf["ingress"] == [("tid-meera", "meera.safenesthub.in", 8093)]
+    assert cf["made"] == [] and cf["gone"] == []
+    db.refresh(lic)
+    assert lic.machine_id == MID
+
+
+def test_mine_with_nothing_kept_says_so(db, keys, cf):
+    lic, token = _licence(db, keys, bound=None)
+    r = _mine(_publisher(), token)
+    assert r.status_code == 200 and r.json() == {"ok": True, "hostname": ""}
+    assert cf["ingress"] == []
+    db.refresh(lic)
+    assert lic.machine_id == MID       # still tied: it proved itself
+
+
+def test_mine_refuses_a_second_computer_and_a_forged_licence(db, keys, cf):
+    """The same download installed twice must not put two computers on one
+    address: only the first is ever given the connector token."""
+    _, token = _licence(db, keys, hostname="meera.safenesthub.in",
+                        tunnel_id="tid-meera", tunnel_token="tok-meera")
+    c = _publisher()
+    for r in (_mine(c, token, mid="o" * 64), _mine(c, token + "x"),
+              c.post("/api/licence/address/mine", json={"machine_id": MID})):
+        assert r.status_code == 403
+        assert "tok-meera" not in r.text
+    assert cf["ingress"] == []
+
+
+def test_mine_refuses_a_stopped_licence(db, keys, cf):
+    lic, token = _licence(db, keys, hostname="meera.safenesthub.in",
+                          tunnel_id="tid-meera", tunnel_token="tok-meera")
+    lic.suspended_at = ist.now()
+    db.commit()
+    assert _mine(_publisher(), token).status_code == 403
+    assert cf["ingress"] == []
+
+
+def test_mine_fetches_the_token_when_the_row_has_none(db, keys, cf):
+    _, token = _licence(db, keys, hostname="meera.safenesthub.in", tunnel_id="tid-meera")
+    assert _mine(_publisher(), token).json()["tunnel_token"] == "tok-again"
+
+
+def test_mine_says_try_later_when_cloudflare_fails(db, keys, cf, monkeypatch):
+    _, token = _licence(db, keys, hostname="meera.safenesthub.in",
+                        tunnel_id="tid-meera", tunnel_token="tok-meera")
+
+    def boom(tid, host, port):
+        raise cftunnel.CloudflareError("Cloudflare is not answering")
+
+    monkeypatch.setattr(cftunnel, "set_ingress", boom)
+    r = _mine(_publisher(), token)
+    assert r.status_code == 502 and "tok-meera" not in r.text
+
+
+def test_mine_is_unavailable_without_cloudflare_and_rejects_a_bad_port(db, keys, cf,
+                                                                      monkeypatch):
+    _, token = _licence(db, keys, hostname="meera.safenesthub.in",
+                        tunnel_id="tid-meera", tunnel_token="tok-meera")
+    c = _publisher()
+    assert _mine(c, token, port=70000).status_code == 422
+    assert _mine(c, token, port="eighty").status_code == 200      # falls back to 8080
+    assert cf["ingress"][-1] == ("tid-meera", "meera.safenesthub.in", 8080)
+    monkeypatch.setattr(settings, "cf_api_token", "")
+    assert _mine(c, token).status_code == 503
 
 
 def test_claim_makes_the_address_and_returns_the_connector_token(db, keys, cf):

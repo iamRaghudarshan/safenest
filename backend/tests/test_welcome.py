@@ -85,7 +85,8 @@ def test_a_new_copy_has_three_things_left(db):
     s = welcome.state(db, _user(db))
     assert s["mine"] is True and s["show"] is True and s["all_done"] is False
     assert s["name"] == "Priya"
-    assert s["address"] == {"done": False, "url": "", "host": ""}
+    assert s["address"] == {"done": False, "url": "", "host": "",
+                            "pending": False, "coming": ""}
     assert s["phone"] == {"done": False, "device": "", "count": 0}
     assert s["spare"] == {"done": False, "at": None, "days": None}
 
@@ -117,7 +118,8 @@ def test_an_address_is_done_once_the_copy_has_one(db):
     u = _user(db)
     _address(db)
     assert welcome.state(db, u)["address"] == {
-        "done": True, "url": "https://priya.safenesthub.in", "host": "priya.safenesthub.in"}
+        "done": True, "url": "https://priya.safenesthub.in", "host": "priya.safenesthub.in",
+        "pending": False, "coming": ""}
     _address(db, "")
     assert welcome.state(db, u)["address"]["done"] is False
 
@@ -266,3 +268,16 @@ def test_the_app_serves_the_route():
     c = TestClient(app, base_url="http://127.0.0.1:8080")
     assert c.get("/api/welcome").status_code in (401, 403)     # asked to sign in, not 404
     assert c.get("/api/no-such-route").status_code == 404
+
+
+def test_an_address_on_its_way_is_shown_until_it_lands(db, monkeypatch):
+    """The copy is asking its supplier for a kept address (reserved_address.py)."""
+    from app import reserved_address
+    u = _user(db)
+    monkeypatch.setattr(reserved_address, "progress",
+                        lambda wait=0.0: {"pending": True, "host": "priya.safenesthub.in"})
+    a = welcome.state(db, u)["address"]
+    assert a["done"] is False and a["pending"] is True and a["coming"] == "priya.safenesthub.in"
+    _address(db)            # landed: done, and no longer "on its way"
+    a = welcome.state(db, u)["address"]
+    assert a["done"] is True and a["pending"] is False and a["coming"] == ""

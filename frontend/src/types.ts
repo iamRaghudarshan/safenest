@@ -763,7 +763,9 @@ export interface WelcomeState {
   name: string
   /** The kind of computer the copy runs on, in the copy tool's words. */
   platform: 'windows' | 'mac' | ''
-  address: { done: boolean; url: string; host: string }
+  /** pending: the supplier's kept address is still being fetched on this
+   *  copy's first start; coming: its name, once the supplier has said. */
+  address: { done: boolean; url: string; host: string; pending?: boolean; coming?: string }
   /** Whether this copy can have a free <name>.<domain> address. */
   free: { available: boolean; domain: string }
   phone: { done: boolean; device: string; count: number }

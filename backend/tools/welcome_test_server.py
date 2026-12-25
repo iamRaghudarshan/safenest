@@ -36,6 +36,11 @@ Two routes exist only here, for the checks to set a scene:
 
     POST /__test/firewall {"allowed": false}    Windows hides this computer
     POST /__test/app-links {"android": "https://...", "ios": "https://..."}
+    POST /__test/kept-address {"name": "priya", "ask": 2, "fetch": 8}
+                                                start the first-start ask for a
+                                                kept address, as a licensed copy
+                                                does (reserved_address.py); the
+                                                supplier and connector are stand-ins
                                                 where /connect says the phone app is
 
 Set FRONTEND_DIST to try a build that is not the live one:
@@ -241,9 +246,46 @@ async def _app_links(request):
     _links.update({"android": str(body.get("android") or ""), "ios": str(body.get("ios") or "")})
     return JSONResponse(_links)
 
+async def _kept_address(request):
+    """A licensed copy's first start, with an address kept for it.
+
+    This server is not in licensed mode (the licence gate would block every
+    screen), so the asker's own "should I ask?" is stood in for. Everything
+    after it is the real code: the progress the welcome screen reads, the save,
+    the marker. `ask` and `fetch` are the seconds the supplier and the connector
+    download take.
+    """
+    import threading as _th
+    from app import reserved_address as ra
+    body = await request.json()
+    name = str(body.get("name") or "priya")
+    ask_s, fetch_s = float(body.get("ask", 2)), float(body.get("fetch", 8))
+    marks = Path(_TMP) / "kept-address"
+    marks.mkdir(exist_ok=True)
+
+    def ask(ctx, port):
+        time.sleep(ask_s)
+        return {"hostname": f"{name}.{DOMAIN}", "url": f"https://{name}.{DOMAIN}",
+                "tunnel_token": "stand-in-connector-token-0123456789", "tunnel_id": "stand-in"}
+
+    def ensure(timeout=240):
+        time.sleep(fetch_s)
+        return "stand-in"
+
+    ra.wanted = lambda db, directory=None: not ra._has_address(db) and not ra.asked(directory)
+    ra._ask = ask
+    cfbinary.ensure = ensure
+    with ra._lock:
+        ra._first.update(going=True, since=time.monotonic(), host="")
+        ra._answered.clear()
+        ra._thread = _th.Thread(target=ra._run, args=(marks,), daemon=True)
+        ra._thread.start()
+    return JSONResponse({"asking": True})
+
 # First in the list: the web app is mounted at "/" and would answer for it.
 app.router.routes.insert(0, Route("/__test/firewall", _firewall, methods=["POST"]))
 app.router.routes.insert(0, Route("/__test/app-links", _app_links, methods=["POST"]))
+app.router.routes.insert(0, Route("/__test/kept-address", _kept_address, methods=["POST"]))
 
 (WORK / "seed.json").write_text(json.dumps(seed, indent=1), encoding="utf-8")
 print(f"\nA new copy is at {LOCAL} (owner: Priya, nothing set up).")

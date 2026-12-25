@@ -1,23 +1,40 @@
-"""A free web address reserved when a licence is approved, and taken up by the
+"""A free web address reserved when a licence is approved, and asked for by the
 copy on its first start.
 
-  supplier  routers/licences.py reserve_address, storefront.approve_request,
-            personal_copy.forget
-  copy      carried_address.py
+  supplier  routers/licences.py reserve_address (and its version gate),
+            storefront.approve_request
+  copy      reserved_address.py
 """
-import json
+import threading
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import requests
 
-from app import carried_address, cftunnel, ist, mailer, models, personal_copy, weburl
+from app import cfbinary, cftunnel, ist, mailer, models, reserved_address, tunnelrun, weburl
 from app.config import settings
-from app.routers import licences, storefront
+from app.routers import hosting, licences, storefront
+
+
+@pytest.fixture
+def offered(db, tmp_path):
+    """Desktop releases on offer: {platform: version}. 3.50 everywhere by default."""
+    def offer(**versions):
+        db.query(models.Release).delete()
+        for plat, ver in versions.items():
+            f = tmp_path / f"rel-{plat}-{ver}.zip"
+            f.write_bytes(b"x")
+            db.add(models.Release(version=ver, platform=plat, path=str(f), is_current=1,
+                                  filename=f.name, created_at=ist.now()))
+        db.commit()
+    offer(windows=licences.ASKS_FOR_ADDRESS_FROM, mac=licences.ASKS_FOR_ADDRESS_FROM)
+    return offer
 
 
 # ----------------------------------------------------------------- fixtures
 @pytest.fixture
-def cf(monkeypatch):
+def cf(monkeypatch, offered):
     """A fake Cloudflare: records what was made."""
     monkeypatch.setattr(settings, "cf_api_token", "t" * 40)
     monkeypatch.setattr(settings, "cf_account_id", "acc")
@@ -159,165 +176,288 @@ def test_approval_goes_through_when_cloudflare_is_down(db, cf, monkeypatch):
     assert out["reserved_address"] == "" and out["token"] == "SIGNED"
 
 
-# ------------------------------------------------- supplier: kept downloads
-def test_forget_drops_the_kept_copies_of_one_licence(tmp_path, monkeypatch):
-    monkeypatch.setattr(personal_copy, "_root", lambda: tmp_path)
-    mine = tmp_path / personal_copy._safe("L-RSV1")
-    other = tmp_path / personal_copy._safe("L-OTHER")
-    mine.mkdir()
-    other.mkdir()
-    (mine / "copy-9.9.zip").write_bytes(b"old")
-    (other / "copy-9.9.zip").write_bytes(b"theirs")
-    personal_copy._jobs[("L-RSV1", "windows", "9.9")] = "failed earlier"
-    personal_copy._jobs[("L-RSV1", "macos", "9.9")] = "building"
-    try:
-        assert personal_copy.forget("L-RSV1") == 1
-        assert not list(mine.iterdir())
-        assert (other / "copy-9.9.zip").exists()
-        assert ("L-RSV1", "windows", "9.9") not in personal_copy._jobs
-        # One being made now is left to finish.
-        assert personal_copy._jobs[("L-RSV1", "macos", "9.9")] == "building"
-    finally:
-        personal_copy._jobs.clear()
 
 
-def test_forget_with_nothing_kept_is_quiet(tmp_path, monkeypatch):
-    monkeypatch.setattr(personal_copy, "_root", lambda: tmp_path)
-    assert personal_copy.forget("L-NONE") == 0
+# ------------------------------------------- supplier: only for copies that ask
+def test_nothing_is_reserved_while_an_older_copy_is_on_offer(db, cf, offered):
+    """3.46 copies never ask for their address, and their own name box would
+    then call the held name taken."""
+    offered(windows="3.50", mac="3.46")
+    lic = _licence(db)
+    assert licences.reserve_address(db, lic) == ""
+    assert cf["made"] == [] and not lic.hostname
 
 
-# --------------------------------------------------- the copy: reading the file
-TOKEN = "eyJhIjoiYWNjIiwidCI6InRpZCIsInMiOiJzZWNyZXQifQ=="
+def test_nothing_is_reserved_with_no_release_on_offer(db, cf, offered):
+    offered()
+    assert licences.reserve_address(db, _licence(db)) == ""
+    assert cf["made"] == []
 
 
-def _carried(folder, **over):
-    info = {"hostname": "priya.safenesthub.in", "url": "https://priya.safenesthub.in",
-            "tunnel_token": TOKEN, **over}
-    (folder / carried_address.FILE).write_text(json.dumps(info), encoding="utf-8")
-
-
-def test_read_gives_the_address(tmp_path):
-    _carried(tmp_path, hostname="Priya.SafeNestHub.in")
-    assert carried_address.read(tmp_path) == {
-        "hostname": "priya.safenesthub.in", "url": "https://priya.safenesthub.in",
-        "tunnel_token": TOKEN}
-
-
-@pytest.mark.parametrize("over", [
-    {"hostname": ""}, {"hostname": "localhost"}, {"hostname": "bad host.in"},
-    {"hostname": "evil.in/path"}, {"hostname": "a.in --flag"},
-    {"tunnel_token": ""}, {"tunnel_token": "short"}, {"tunnel_token": "has space " * 5},
-    {"tunnel_token": "x" * 5000},
+@pytest.mark.parametrize("versions", [
+    {"windows": "3.50", "mac": "3.50"}, {"windows": "3.51", "mac": "4.0"},
+    {"windows": "3.50"}, {"windows": "3.50.1", "mac": "3.100"},
 ])
-def test_read_refuses_a_damaged_file(tmp_path, over):
-    _carried(tmp_path, **over)
-    assert carried_address.read(tmp_path) == {}
+def test_reserved_once_every_copy_on_offer_asks(db, cf, offered, versions):
+    offered(**versions)
+    assert licences.reserve_address(db, _licence(db)).endswith(".safenesthub.in")
 
 
-def test_read_survives_no_file_and_rubbish(tmp_path):
-    assert carried_address.read(tmp_path) == {}
-    (tmp_path / carried_address.FILE).write_text("not json", encoding="utf-8")
-    assert carried_address.read(tmp_path) == {}
-    (tmp_path / carried_address.FILE).write_text("[1, 2]", encoding="utf-8")
-    assert carried_address.read(tmp_path) == {}
+def test_a_release_whose_file_is_gone_does_not_count(db, cf, offered, tmp_path):
+    offered(windows="3.50", mac="3.46")
+    rel = db.query(models.Release).filter_by(platform="mac").one()
+    Path(rel.path).unlink()
+    assert licences.copies_ask_for_their_address(db) is True
 
 
-def test_the_url_in_the_file_is_not_trusted(tmp_path):
-    """Only the hostname is read; the url is rebuilt from it."""
-    _carried(tmp_path, url="https://somewhere-else.example")
-    assert carried_address.read(tmp_path)["url"] == "https://priya.safenesthub.in"
+# ------------------------------------------------------- the copy: asking
+MID = "m" * 64
+TOKEN = "eyJhIjoiYWNjIiwidCI6InRpZCIsInMiOiJzZWNyZXQifQ=="
+KEPT = {"ok": True, "hostname": "priya.safenesthub.in", "url": "https://priya.safenesthub.in",
+        "tunnel_id": "4f3c2a10-aaaa-bbbb-cccc-0123456789ab", "tunnel_token": TOKEN}
 
 
-# ---------------------------------------------------- the copy: taking it up
+class _Answer:
+    def __init__(self, status, body):
+        self.status_code, self._body = status, body
+
+    def json(self):
+        if isinstance(self._body, Exception):
+            raise self._body
+        return self._body
+
+
+@pytest.fixture(autouse=True)
+def _reset_asker():
+    yield
+    t = reserved_address._thread
+    if t is not None:
+        t.join(5)
+    reserved_address._thread = None
+    reserved_address._first.update(going=False, since=0.0, host="")
+    reserved_address._answered.set()
+
+
 @pytest.fixture
-def copy(monkeypatch):
-    """A customer's licensed copy, not the supplier's."""
+def copy(monkeypatch, tmp_path):
+    """A customer's licensed copy that can prove itself, and a stand-in supplier."""
     monkeypatch.setattr(settings, "license_signing_key_hex", "")
     monkeypatch.setattr(settings, "licensed_mode", True)
-    monkeypatch.setattr(carried_address, "ist", ist)
+    monkeypatch.setattr(settings, "public_base_url", "")
+    monkeypatch.delenv("SAFENEST_NO_TUNNEL", raising=False)
+    monkeypatch.setenv("PORT", "8093")
+    monkeypatch.setattr(hosting, "_licence_ctx", lambda: {
+        "licence": "SIGNED", "machine_id": MID, "issuer": "https://app.safenesthub.in"})
     import app.helpers as helpers
     monkeypatch.setattr(helpers, "audit", lambda *a, **k: None)
+    state = {"answer": _Answer(200, KEPT), "sent": [], "ensure": 0, "restarts": 0}
+
+    def post(url, json=None, timeout=None):
+        state["sent"].append((url, json))
+        a = state["answer"]
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+    def ensure():
+        state["ensure"] += 1
+        if state.get("no_connector"):
+            raise cfbinary.ConnectorError("no connector")
+        return "cloudflared"
+
+    def restart():
+        state["restarts"] += 1
+
+    monkeypatch.setattr(requests, "post", post)
+    monkeypatch.setattr(cfbinary, "ensure", ensure)
+    monkeypatch.setattr(tunnelrun, "restart", restart)
+    state["dir"] = tmp_path
+    return state
 
 
-def test_a_new_copy_takes_up_its_address(db, tmp_path, copy):
-    _carried(tmp_path)
-    assert carried_address.adopt(db, port=8080, directory=tmp_path) == "priya.safenesthub.in"
+def test_a_new_copy_takes_up_the_kept_address(db, copy):
+    assert reserved_address.run_once(copy["dir"]) == reserved_address.TAKEN
+    url, sent = copy["sent"][0]
+    assert url == "https://app.safenesthub.in/api/licence/address/mine"
+    assert sent == {"licence": "SIGNED", "machine_id": MID, "port": 8093}
     row = weburl._row(db)
+    db.refresh(row)
     assert row.public_url == "https://priya.safenesthub.in"
-    assert row.tunnel_hostname == "priya.safenesthub.in"
-    assert row.tunnel_token == TOKEN
-    assert (tmp_path / carried_address.MARKER).exists()
-
-
-def test_it_is_taken_up_only_once(db, tmp_path, copy):
-    """Given up later, it must not come back at the next start."""
-    _carried(tmp_path)
-    assert carried_address.adopt(db, port=8080, directory=tmp_path)
-    row = weburl._row(db)
+    assert row.tunnel_hostname == "priya.safenesthub.in" and row.tunnel_token == TOKEN
+    assert row.tunnel_id == KEPT["tunnel_id"]
+    assert copy["ensure"] == 1 and copy["restarts"] == 1
+    assert reserved_address.asked(copy["dir"])
+    # Answered: never asked again, even once the address is given up.
     row.public_url = row.tunnel_hostname = row.tunnel_token = ""
     db.commit()
-    assert carried_address.adopt(db, port=8080, directory=tmp_path) == ""
+    assert reserved_address.run_once(copy["dir"]) == reserved_address.SKIP
+    assert len(copy["sent"]) == 1
+
+
+def test_nothing_kept_is_remembered(db, copy):
+    copy["answer"] = _Answer(200, {"ok": True, "hostname": ""})
+    assert reserved_address.run_once(copy["dir"]) == reserved_address.NONE
+    assert reserved_address.asked(copy["dir"]) and copy["ensure"] == 0
     assert weburl._row(db).public_url == ""
 
 
-def test_a_copy_with_its_own_address_keeps_it(db, tmp_path, copy):
+@pytest.mark.parametrize("status", [403, 404, 405, 503])
+def test_a_refusal_is_not_repeated_but_not_remembered(db, copy, status):
+    """Refused today (another computer has the licence) may be fine once the
+    supplier moves the licence here, so nothing is written down."""
+    copy["answer"] = _Answer(status, {"detail": "no"})
+    assert reserved_address.run_once(copy["dir"]) == reserved_address.REFUSED
+    assert not reserved_address.asked(copy["dir"]) and weburl._row(db).public_url == ""
+
+
+@pytest.mark.parametrize("answer", [
+    requests.ConnectionError("offline"), _Answer(500, {}), _Answer(502, {}),
+    _Answer(200, ValueError("not json")), _Answer(200, [1, 2]),
+    _Answer(200, {**KEPT, "hostname": "bad host.in"}),
+    _Answer(200, {**KEPT, "hostname": "a.in --flag"}),
+    _Answer(200, {**KEPT, "tunnel_token": "short"}),
+    _Answer(200, {**KEPT, "tunnel_token": "has space " * 5}),
+])
+def test_no_usable_answer_is_tried_again_later(db, copy, answer):
+    copy["answer"] = answer
+    assert reserved_address.run_once(copy["dir"]) == reserved_address.LATER
+    assert not reserved_address.asked(copy["dir"])
+    assert weburl._row(db).public_url == "" and copy["ensure"] == 0
+
+
+def test_the_url_and_tunnel_id_are_not_taken_on_trust(db, copy):
+    copy["answer"] = _Answer(200, {**KEPT, "url": "https://elsewhere.example",
+                                   "tunnel_id": "id with; stuff"})
+    assert reserved_address.run_once(copy["dir"]) == reserved_address.TAKEN
+    row = weburl._row(db)
+    db.refresh(row)
+    assert row.public_url == "https://priya.safenesthub.in" and row.tunnel_id == ""
+
+
+def test_no_connector_saves_nothing_yet(db, copy):
+    copy["no_connector"] = True
+    assert reserved_address.run_once(copy["dir"]) == reserved_address.LATER
+    assert weburl._row(db).public_url == "" and not reserved_address.asked(copy["dir"])
+
+
+def test_an_address_set_by_hand_meanwhile_stands(db, copy, monkeypatch):
+    def ensure():
+        row = weburl._row(db)
+        row.public_url = "https://photos.example.net"
+        db.commit()
+        return "cloudflared"
+
+    monkeypatch.setattr(cfbinary, "ensure", ensure)
+    assert reserved_address.run_once(copy["dir"]) == reserved_address.SKIP
+    row = weburl._row(db)
+    db.refresh(row)
+    assert row.public_url == "https://photos.example.net" and copy["restarts"] == 0
+
+
+def test_a_copy_with_its_own_address_never_asks(db, copy):
     row = weburl._row(db)
     row.public_url = "https://photos.example.net"
     db.commit()
-    _carried(tmp_path)
-    assert carried_address.adopt(db, port=8080, directory=tmp_path) == ""
-    assert weburl._row(db).public_url == "https://photos.example.net"
-    # And it is not asked again.
-    assert (tmp_path / carried_address.MARKER).exists()
+    assert reserved_address.run_once(copy["dir"]) == reserved_address.SKIP
+    assert copy["sent"] == [] and reserved_address.asked(copy["dir"])
 
 
-def test_a_copy_on_another_port_waits_for_the_welcome_screen(db, tmp_path, copy):
-    """The address points at 8080. On 8081 it would open on nothing."""
-    _carried(tmp_path)
-    assert carried_address.adopt(db, port=8081, directory=tmp_path) == ""
-    assert weburl._row(db).public_url == ""
-    # No marker: on a later start at 8080 it may still be taken up.
-    assert not (tmp_path / carried_address.MARKER).exists()
-    assert carried_address.adopt(db, port=8080, directory=tmp_path) == "priya.safenesthub.in"
+def test_no_licence_installed_yet_asks_nothing(db, copy, monkeypatch):
+    from fastapi import HTTPException
+
+    def no_licence():
+        raise HTTPException(409, "Activate this copy's licence first.")
+
+    monkeypatch.setattr(hosting, "_licence_ctx", no_licence)
+    assert reserved_address.run_once(copy["dir"]) == reserved_address.SKIP
+    assert copy["sent"] == [] and not reserved_address.asked(copy["dir"])
 
 
-def test_the_port_comes_from_the_launcher(db, tmp_path, copy, monkeypatch):
-    _carried(tmp_path)
-    monkeypatch.setenv("PORT", "8085")
-    assert carried_address.adopt(db, directory=tmp_path) == ""
-    monkeypatch.setenv("PORT", "8080")
-    assert carried_address.adopt(db, directory=tmp_path) == "priya.safenesthub.in"
+@pytest.mark.parametrize("who", ["publisher", "unlicensed"])
+def test_the_supplier_and_unlicensed_copies_never_ask(db, copy, monkeypatch, who):
+    if who == "publisher":
+        monkeypatch.setattr(settings, "license_signing_key_hex", "ab" * 32)
+    else:
+        monkeypatch.setattr(settings, "licensed_mode", False)
+    assert reserved_address.run_once(copy["dir"]) == reserved_address.SKIP
+    assert reserved_address.ask_soon(copy["dir"]) is False
+    assert copy["sent"] == []
 
 
-def test_the_supplier_never_takes_one_up(db, tmp_path, copy, monkeypatch):
-    monkeypatch.setattr(settings, "license_signing_key_hex", "ab" * 32)
-    _carried(tmp_path)
-    assert carried_address.adopt(db, port=8080, directory=tmp_path) == ""
-    assert weburl._row(db).public_url == ""
+def test_no_answer_is_tried_a_few_more_times(db, copy, monkeypatch):
+    outcomes = iter([reserved_address.LATER, reserved_address.LATER, reserved_address.TAKEN])
+    monkeypatch.setattr(reserved_address, "run_once", lambda d: next(outcomes))
+    waits = []
+    reserved_address._run(copy["dir"], sleep=waits.append)
+    assert waits == list(reserved_address.RETRY_AFTER[:2])
 
 
-def test_an_unlicensed_copy_never_takes_one_up(db, tmp_path, copy, monkeypatch):
-    monkeypatch.setattr(settings, "licensed_mode", False)
-    _carried(tmp_path)
-    assert carried_address.adopt(db, port=8080, directory=tmp_path) == ""
+def test_it_gives_up_until_the_next_start(db, copy, monkeypatch):
+    monkeypatch.setattr(reserved_address, "run_once", lambda d: reserved_address.LATER)
+    waits = []
+    reserved_address._run(copy["dir"], sleep=waits.append)
+    assert waits == list(reserved_address.RETRY_AFTER)
 
 
-def test_no_file_changes_nothing(db, tmp_path, copy):
-    assert carried_address.adopt(db, port=8080, directory=tmp_path) == ""
-    assert not (tmp_path / carried_address.MARKER).exists()
-
-
-def test_startup_never_raises(monkeypatch):
-    def boom(db, port=None, directory=None):
+def test_a_crash_inside_counts_as_no_answer(db, copy, monkeypatch):
+    def boom(d):
         raise RuntimeError("database is locked")
 
-    monkeypatch.setattr(carried_address, "adopt", boom)
-    carried_address.adopt_at_startup()      # prints, does not raise
+    monkeypatch.setattr(reserved_address, "run_once", boom)
+    assert reserved_address._try(copy["dir"]) == reserved_address.LATER
 
 
-def test_the_launcher_restores_the_file():
-    """A records folder chosen elsewhere still gets the carried address."""
-    from pathlib import Path
-    src = (Path(__file__).resolve().parents[2] / "packaging" / "runner.py").read_text(encoding="utf-8")
+def test_the_screen_is_told_while_the_address_is_on_its_way(db, copy, monkeypatch):
+    asked_ev, release_ask = threading.Event(), threading.Event()
+    fetching, release_fetch = threading.Event(), threading.Event()
+    real_post = requests.post
+
+    def slow_post(url, json=None, timeout=None):
+        asked_ev.set()
+        release_ask.wait(5)
+        return real_post(url, json=json, timeout=timeout)
+
+    def slow_ensure():
+        fetching.set()
+        release_fetch.wait(5)
+        return "cloudflared"
+
+    monkeypatch.setattr(requests, "post", slow_post)
+    monkeypatch.setattr(cfbinary, "ensure", slow_ensure)
+    assert reserved_address.ask_soon(copy["dir"]) is True
+    assert reserved_address.ask_soon(copy["dir"]) is False      # one at a time
+    assert asked_ev.wait(5)
+    assert reserved_address.progress() == {"pending": True, "host": ""}
+    release_ask.set()
+    assert fetching.wait(5)
+    assert reserved_address.progress(wait=2) == {"pending": True,
+                                                 "host": "priya.safenesthub.in"}
+    release_fetch.set()
+    reserved_address._thread.join(5)
+    assert reserved_address.progress() == {"pending": False, "host": ""}
+    assert weburl._row(db).public_url == "https://priya.safenesthub.in"
+
+
+def test_a_test_copy_never_asks(db, copy, monkeypatch):
+    """SAFENEST_NO_TUNNEL: asking would tie the licence to the test computer."""
+    monkeypatch.setenv("SAFENEST_NO_TUNNEL", "1")
+    assert reserved_address.ask_soon(copy["dir"]) is False
+
+
+def test_starting_never_raises(db, copy, monkeypatch):
+    class Boom:
+        def __init__(self, *a, **k):
+            raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(reserved_address.threading, "Thread", Boom)
+    assert reserved_address.ask_soon(copy["dir"]) is False
+    assert reserved_address.progress(wait=0.1) == {"pending": False, "host": ""}
+
+
+def test_the_app_asks_at_start_and_the_launcher_carries_no_address():
+    root = Path(__file__).resolve().parents[2]
+    main = (root / "backend" / "app" / "main.py").read_text(encoding="utf-8")
+    assert "reserved_address.ask_soon()" in main and "carried_address" not in main
+    src = (root / "packaging" / "runner.py").read_text(encoding="utf-8")
     line = next(l for l in src.splitlines() if l.startswith("_SEED_ESSENTIALS"))
-    assert '"hosting.json"' in line and '"licence.key"' in line
+    assert "hosting.json" not in line and '"licence.key"' in line
