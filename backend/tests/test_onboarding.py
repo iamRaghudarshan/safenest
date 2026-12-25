@@ -422,3 +422,51 @@ def test_the_email_explains_the_windows_warning_when_the_download_is_a_setup(db,
     monkeypatch.setattr(installer, "available", lambda: False)
     _, text, _ = onboarding.ready_email(db, name="Priya", links=win_first, brand="SafeNest")
     assert "README" in text
+
+
+# ------------------------------------------- E1: "we got your request" email
+def test_the_person_who_asked_gets_an_email_at_once(db, mail, site, monkeypatch):
+    monkeypatch.setattr(mailer, "enqueue_alert", lambda *a, **k: None)
+    site.post("/api/public/licence-request",
+              json={"name": "Priya Sharma", "email": "Priya@Example.in",
+                    "message": "For my shop <b>now</b> https://evil.example"})
+    (ack,) = mail
+    assert ack.to == "priya@example.in" and ack.kind == "request-ack"
+    assert ack.subject.startswith("We got your ") and ack.subject.endswith(" request")
+    assert "Hello Priya," in ack.body and "already activated" in ack.body
+    assert "no key to paste" in ack.body and "no key to paste" in ack.html
+    # Sent to an address a stranger typed: nothing of theirs but the first name.
+    for part in (ack.body, ack.html):
+        assert "evil.example" not in part and "For my shop" not in part
+        assert "http" not in part.replace("http://www.w3.org", "")
+
+
+def test_a_second_press_sends_one_acknowledgement(db, mail, site, monkeypatch):
+    monkeypatch.setattr(mailer, "enqueue_alert", lambda *a, **k: None)
+    for _ in range(2):
+        site.post("/api/public/licence-request", json={"name": "Priya", "email": "p@example.in"})
+    assert len(mail) == 1
+
+
+def test_no_acknowledgement_when_mail_is_not_set_up(db, mail, site, monkeypatch):
+    monkeypatch.setattr(mailer, "is_configured", lambda db: False)
+    monkeypatch.setattr(mailer, "enqueue_alert", lambda *a, **k: None)
+    r = site.post("/api/public/licence-request", json={"name": "Priya", "email": "p@example.in"})
+    assert r.json() == {"ok": True, "queued": True} and mail == []
+
+
+def test_a_mail_fault_never_fails_the_request(db, mail, site, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("queue is down")
+
+    monkeypatch.setattr(mailer, "enqueue_alert", lambda *a, **k: None)
+    monkeypatch.setattr(mailer, "enqueue", boom)
+    r = site.post("/api/public/licence-request", json={"name": "Priya", "email": "p@example.in"})
+    assert r.status_code == 200 and db.query(models.LicenceRequest).count() == 1
+
+
+def test_a_name_with_markup_is_escaped_in_the_acknowledgement(db, mail):
+    req = models.LicenceRequest(name="<script>x</script> Rao", email="r@example.in",
+                                status="pending", created_at=ist.now())
+    _, text, html = onboarding.request_received(db, req, brand="SafeNest")
+    assert "<script>" not in html

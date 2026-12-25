@@ -62,7 +62,7 @@ onnxruntime==1.28.0
 tokenizers==0.22.2       # CLIP's tokeniser; brings huggingface_hub for download_models.py
 # Reading the text layer out of a PDF. Pure Python, ~400 KB, no native
 # dependency -- which is why this and not a rasterising engine: see ocr.read_pdf.
-pypdf==6.21.4            # 6.19.0 carried 17 parser CVEs (pip-audit, Dec 2026); reads untrusted PDFs
+pypdf==7.2.0             # 6.21.4 carried CVE-2026-150312 (pip-audit, 25 Dec 2026); reads untrusted PDFs
 pypdfium2==5.15.2        # first-page thumbnails of PDFs (PDFium, Apache/BSD; PyMuPDF is AGPL)
 # --- spreadsheets (see app/sheetfile.py) ---
 # Reading and WRITING .xlsx with its styles for the in-app editor. Pure Python,

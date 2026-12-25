@@ -239,11 +239,10 @@ if (reqForm) {
       reqForm.style.display = 'none';
       const okEl = document.getElementById('req-ok');
       okEl.style.display = 'block'; okEl.focus();
-      // Downloading is gated behind requesting: the buttons live hidden in
-      // #req-download and are revealed only now, so every downloader is a captured
-      // request. (The buttons were populated with availability on page load.)
-      const dld = document.getElementById('req-download');
-      if (dld) { dld.style.display = 'block'; dld.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+      // The generic download (#req-download) is NOT revealed any more (E1). It
+      // needed a key pasted in; the approval email carries each person's own
+      // copy, already activated, and an instant email confirms the request.
+      okEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } catch (ex) {
       err.textContent = ex.message;
       btn.disabled = false; btn.textContent = 'Request a licence →';

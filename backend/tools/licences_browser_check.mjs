@@ -4,13 +4,18 @@
 //     node tools/licences_browser_check.mjs <work dir> [path to chrome.exe]
 //
 // <work dir> is the one given to the server: seed.json is read from it, and
-// the pictures are saved into it (1-list.png ... 5-phone.png, mail-*.png).
-// Look at the pictures afterwards: the checks prove the flow, not the looks.
+// the pictures are saved into it (1-list.png ... 9-get-form-phone.png,
+// mail-*.png). Look at the pictures afterwards: the checks prove the flow, not
+// the looks.
 //
 // It checks what the owner does with a new customer: the list and its four
-// steps, Approve starting from the last approval, the Approved sheet and its
-// download link, Copy link and Send again on a row, the link in the "new
-// request" email, and the phone width. Needs Node 22+ (WebSocket, fetch).
+// steps, Approve starting from the last approval, the Approved sheet with its
+// download link and the web address reserved for them, Copy link and Send
+// again on a row, the link in the "new request" email, and the phone width.
+// Then where it starts: the request form on the download page (/get), which
+// after a request must say the download comes by email and must not reveal
+// the generic download. Start the server fresh for each run: the check sends
+// one request and approves one. Needs Node 22+ (WebSocket, fetch).
 import { spawn } from 'node:child_process'
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -161,6 +166,11 @@ try {
   check(!!done, 'the Approved sheet opened', done.slice(0, 300))
   check(done.includes('No email was sent'), 'it says no email was sent')
   check(done.includes('Copy download link'), 'Copy download link is offered')
+  // Approving reserves a web address for them (a stand-in here: no Cloudflare).
+  const reserved = (done.match(/[a-z0-9-]+\.example\.invalid/) || [''])[0]
+  check(done.includes('Web address') && !!reserved, 'the address reserved for her is shown', reserved || 'none')
+  check(/reserved for Priya Nair/.test(done) && /change the name later in Profile/.test(done),
+    'and it says her copy uses it and she can rename it')
   await shot('3-approved-sheet')
   check(await clickInDialog('Copy download link') === 'clicked', 'pressed Copy download link')
   await sleep(600)
@@ -207,13 +217,67 @@ try {
   check(wide <= 0, 'no sideways scroll at phone width', `${wide}px over`)
   await shot('5-phone')
 
+  // 7. Where it all starts: the request form on the download page (/get).
+  //    After a request the page must say the download comes by email, already
+  //    activated, and must NOT reveal the generic download that needs a key.
+  const visibleJs = (id) => `(() => { const el = document.getElementById(${JSON.stringify(id)}); return !!el && getComputedStyle(el).display !== 'none' })()`
+  const textJs = (id) => `(() => { const el = document.getElementById(${JSON.stringify(id)}); return el ? el.innerText.replace(/\\s+/g, ' ').trim() : '' })()`
+  await send('Page.navigate', { url: 'about:blank' }); await sleep(300)
+  await size(1366, 900)
+  await send('Page.navigate', { url: `${BASE}/get` })
+  check(!!await waitFor(`!!document.getElementById('req')`), 'the download page opened')
+  await sleep(1500)
+  const how = await ev(`[...document.querySelectorAll('#how .stp')].map((s) => s.innerText.replace(/\\s+/g, ' ').trim()).join(' || ')`) || ''
+  check(/We reply by email/.test(how) && /already activated/.test(how) && /No key to paste/.test(how),
+    'the three steps say: ask, open your download, choose a password', how.slice(0, 320))
+  const seen = await ev(`document.body.innerText`) || ''
+  check(!/paste the key|activation screen|paste it in when it arrives|unlocks on this page/i.test(seen),
+    'nothing on the page still tells them to paste a key')
+  const heading = await ev(`(document.querySelector('#licence h2') || {}).innerText || ''`) || ''
+  check(heading.trim() === 'Request a licence.', 'the heading asks for a licence, not a key', heading)
+  check(await ev(visibleJs('req-download')) === false, 'the generic download is hidden before a request')
+  await ev(`document.getElementById('how').scrollIntoView(); 'ok'`); await sleep(900)
+  await shot('6-get-steps')
+  await ev(`(() => {
+    const set = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })) }
+    set('rn', 'Kavya Reddy'); set('re', 'kavya@example.com'); set('rm', 'For my family.')
+    document.getElementById('req-btn').click(); return 'ok' })()`)
+  const sent = await waitFor(`${visibleJs('req-ok')} ? ${textJs('req-ok')} : ''`) || ''
+  check(/Request received/.test(sent), 'the page says the request was received', sent.slice(0, 260))
+  check(/emailed you/.test(sent) && /comes by email/.test(sent) && /already activated/.test(sent) && /no key to paste/.test(sent),
+    'and that the download comes by email, already activated, no key to paste')
+  check(await ev(visibleJs('req-download')) === false, 'the generic download is NOT revealed after a request')
+  check(await ev(visibleJs('req')) === false, 'the form is put away')
+  check(await ev(`(document.activeElement || {}).id`) === 'req-ok', 'the message has the focus')
+  await sleep(1200)                             // the smooth scroll to the message
+  const inView = await ev(`(() => { const r = document.getElementById('req-ok').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight })()`)
+  check(inView === true, 'and it is on screen')
+  await shot('7-get-sent')
+  const listed = await (await fetch(`${BASE}/api/licence-requests?status=pending`,
+    { headers: { Authorization: `Bearer ${seed.token}` } })).json()
+  const kavya = (listed.requests || []).find((r) => r.email === 'kavya@example.com')
+  check(!!kavya && kavya.name === 'Kavya Reddy' && kavya.message === 'For my family.',
+    'the request reached the publisher', kavya ? `${kavya.name} · ${kavya.platform || 'no platform'}` : 'not found')
+
+  // 8. The same page at phone width: the steps and the form.
+  await send('Page.navigate', { url: 'about:blank' }); await sleep(300)
+  await size(390, 844)
+  await send('Page.navigate', { url: `${BASE}/get` })
+  await waitFor(`!!document.getElementById('req')`); await sleep(1500)
+  const wideGet = await ev(`document.documentElement.scrollWidth - window.innerWidth`)
+  check(wideGet <= 0, 'the download page does not scroll sideways at phone width', `${wideGet}px over`)
+  await ev(`document.getElementById('how').scrollIntoView(); 'ok'`); await sleep(900)
+  await shot('8-get-steps-phone')
+  await ev(`document.getElementById('licence').scrollIntoView(); 'ok'`); await sleep(900)
+  await shot('9-get-form-phone')
+
   // "Send again" asks first, and the copy refuses to send: both are expected.
   const expected = (p) => /^HTTP 409 \/api\/licences\/\d+\/send-link$/.test(p)
   const real = problems.filter((p) => !expected(p))
   check(real.length === 0, 'the browser saw no errors', real.join(' || ').slice(0, 400))
   console.log('--- questions the page asked:', dialogs.length ? dialogs.join(' || ') : 'none')
 
-  // 7. The emails the server wrote, as an inbox about 640 px wide would show them.
+  // 9. The emails the server wrote, as an inbox about 640 px wide would show them.
   const mails = readdirSync(WORK).filter((f) => /^mail-.*\.html$/.test(f)).sort()
   for (const f of mails) {
     await size(640, 600)
@@ -224,7 +288,7 @@ try {
     await shot(f.replace(/\.html$/, ''), { width: 640, height: h })
     check(w <= 640, `${f} fits a 640 px inbox`, `${w}x${h}`)
   }
-  check(mails.length === 4, 'four emails pictured', `${mails.length}`)
+  check(mails.length === 5, 'five emails pictured', `${mails.length}`)
   ws.close()
 } finally {
   proc.kill()

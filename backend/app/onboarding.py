@@ -285,6 +285,37 @@ def request_alert(db, req: LicenceRequest) -> tuple[str, str, str]:
     return subject, text, html
 
 
+# ------------------------------------------ E1: "we got your request" email
+def request_received(db, req: LicenceRequest, brand: str | None = None) -> tuple[str, str, str]:
+    """(subject, text, html) telling the person who asked that it arrived.
+
+    Sent the moment they press the button, so the wait is not silent. It goes
+    to an address a stranger typed, so it carries nothing but their own name:
+    no link, none of their message, and nothing about whether that address
+    already holds a licence.
+    """
+    brand = brand or _brand(db)
+    first = (req.name or "").split()[0] if (req.name or "").split() else "there"
+    steps = ["We look at your request. This is done by a person, usually within a day.",
+             "You get a second email with your own download link.",
+             f"Open it on your computer. Your copy of {brand} is already activated: "
+             "there is no key to paste."]
+    subject = f"We got your {brand} request"
+    text = (f"Hello {first},\n\n"
+            f"We got your request for {brand}. Nothing more is needed from you now.\n\n"
+            "What happens next:\n"
+            + "".join(f"{n}. {s}\n" for n, s in enumerate(steps, 1))
+            + "\nIf you did not ask for this, ignore this email. Nothing was created.\n")
+    html = mailer.alert_html(
+        db, title="We got your request",
+        intro=f"Hello {first}, your request for {brand} has arrived. "
+              "Nothing more is needed from you now.",
+        rows=[], accent=BLUE, emoji="📬",
+        extra_html=_steps("What happens next", steps),
+        footer="If you did not ask for this, ignore this email. Nothing was created.")
+    return subject, text, html
+
+
 # --------------------------------------------- E3: "your copy is ready" email
 def ready_email(db, *, name: str, links: dict[str, str], reason: str = "approved",
                 token: str = "", brand: str | None = None) -> tuple[str, str, str]:

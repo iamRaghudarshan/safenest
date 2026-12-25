@@ -343,6 +343,15 @@ def request_licence(request: Request, body: dict = Body(...),
             mailer.enqueue_alert(db, subject, text, kind="request", html=html)
         except Exception as exc:        # the request is saved; never fail it over mail
             print(f"[licence-request] could not queue the alert: {exc}")
+        # And tell the person who asked that it arrived, so the wait is not
+        # silent. Only for a NEW request: pressing twice sends one email, and
+        # one open request per address means nobody can be flooded through it.
+        try:
+            if mailer.is_configured(db):
+                subject, text, html = onboarding.request_received(db, req)
+                mailer.enqueue(db, email, subject, text, kind="request-ack", html=html)
+        except Exception as exc:
+            print(f"[licence-request] could not queue the acknowledgement: {exc}")
     return {"ok": True, "queued": True}
 
 

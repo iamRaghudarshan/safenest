@@ -539,7 +539,14 @@ function ApprovedSheet({ licence, onClose, onShowKey }: {
         <div><dt>{licence.emailed ? 'Sent to' : 'For'}</dt><dd>{licence.email}</dd></div>
         <div><dt>Valid</dt><dd>{licence.perpetual ? 'Never expires' : `Until ${licence.expires_on || '—'}`}</dd></div>
         <div><dt>People</dt><dd>{people}</dd></div>
+        {licence.hostname && <div><dt>Web address</dt><dd>{licence.hostname}</dd></div>}
       </dl>
+      {licence.hostname && (
+        <p className="form-hint">
+          This address is reserved for {licence.name}. Their copy uses it from
+          the first start. They can change the name later in Profile.
+        </p>
+      )}
       {link ? (
         <>
           <button className="btn primary block" style={{ marginTop: 14 }} onClick={copy}>Copy download link</button>

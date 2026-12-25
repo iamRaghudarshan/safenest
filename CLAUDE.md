@@ -969,7 +969,38 @@ up at start-up through `app/carried_address.py`, called just before
   address is released, even if the copy is never installed.
 - `bundle/setup.py` (the source bundle) has its own older reader,
   `carried_hosting`; the compiled program uses only `carried_address.py`.
+- The Approved sheet on the Licences screen shows the reserved address.
 - Tests: `tests/test_reserved_address.py`. Not seen on a customer's computer.
+
+**The download page no longer hands out the generic download (E1, 25 December
+2026).** After a request, `/get` says the download link comes by email, already
+activated, with no key to paste; `storefront.js` (v7.3-e1) no longer reveals
+`#req-download`. That block is still in `index.html`, hidden and unused: the
+load script fills its buttons, so removing the markup means reading that script
+first. The person who asked gets an instant "We got your request" email
+(`onboarding.request_received`, mail kind `request-ack`). Things to know:
+
+- **The email goes to an address a stranger typed**, so it carries their first
+  name and nothing else of theirs: no link, none of their message, nothing about
+  whether that address already holds a licence. One per open request.
+- **The page says "We have emailed you"**, which is only true while SMTP is set
+  up on the publisher. If mail is ever switched off, change that sentence.
+- Checked in a real browser on the throwaway publisher, never on the live form
+  (that would create a real request and send real email):
+  `tools/publisher_test_server.py <work dir>` then
+  `node tools/licences_browser_check.mjs <work dir>` (52 checks: the Licences
+  screen, the Approved sheet and its reserved address, the `/get` form, phone
+  width, five emails pictured). Start the server fresh for each run. In that
+  server the reserved address is a stand-in (`_reserve_stand_in`); Cloudflare is
+  never reached.
+
+**`ocr.read_pdf` is the only code that uses pypdf, and no test read a real PDF
+until 25 December 2026.** Every other test hands the app a few bytes starting
+with `%PDF` or replaces `read_pdf`, so the 6 → 7 upgrade (for CVE-2026-150312,
+which had turned the GitHub security check red) passed all 745 tests while
+proving nothing. `tests/test_read_pdf.py` builds real PDFs by hand and reads
+them through the app's own function. Before trusting a green suite after a
+dependency bump, check that something actually calls the library.
 
 **`/connect` is the page a phone's camera will open from the QR code (E8,
 24 December 2026). The QR itself is NOT a link yet.** `routers/connectpage.py`

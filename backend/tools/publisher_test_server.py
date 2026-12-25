@@ -17,8 +17,13 @@ last approval is 90 days for 4 people: the next approve sheet must start there.
 Into <work dir> it writes:
 
     seed.json     the owner's session token and the seeded ids
-    mail-*.html   the four getting-started emails, built by the real builders
+    mail-*.html   the five getting-started emails, built by the real builders
                   (nothing is sent: this database has no email settings)
+
+An approval made in the browser gets a web address from a stand-in (Cloudflare
+is off, so the real reserve step would do nothing): see _reserve_stand_in.
+The download page (/get) is the real one, served from backend/storefront; a
+request sent from it lands in the temp database.
 
 Then drive a real browser through it:
 
@@ -195,6 +200,7 @@ def _save(name: str, parts: tuple[str, str, str]) -> None:
 # The emails, built and saved, never sent.
 print("emails written, not sent:", flush=True)
 sanjay = db.get(LicenceRequest, seeded["requests"]["sanjay@example.com"])
+_save("mail-0-request-received", onboarding.request_received(db, sanjay))
 _save("mail-1-request-alert", onboarding.request_alert(db, sanjay))
 links = onboarding.personal_links(
     db, arun.key_id, onboarding.platforms_for(onboarding.platform_of(db, arun), db))
@@ -205,6 +211,35 @@ divya.hostname = "divya.example.invalid"          # for the email only; rolled b
 _save("mail-4-address-off", onboarding.address_off_email(db, divya, now - timedelta(days=2)))
 db.rollback()
 db.close()
+
+# The seeding above used up the five requests an hour one visitor is allowed
+# (it all came from 127.0.0.1). The browser check sends one more from the
+# download page, as a new visitor would, so start that count again.
+from app import cftunnel, ratelimit  # noqa: E402
+from app.routers import licences as _licences  # noqa: E402
+
+ratelimit.reset()
+
+
+def _reserve_stand_in(db, lic) -> str:
+    """Approving reserves a free web address (licences.reserve_address). That
+    asks Cloudflare, which is off here, so the real one would reserve nothing
+    and the Approved sheet would have no address to show. This writes the name
+    the real one would have tried first, and makes nothing anywhere.
+
+    Put in place AFTER the seeding, so only an approval made in the browser
+    gets one and the seeded rows stay as they were.
+    """
+    if not lic.hostname:
+        label = cftunnel.free_name_candidates(lic.name or "", lic.email or "")[0]
+        lic.hostname = cftunnel.hostname_for(label)
+        lic.tunnel_id = "stand-in"
+        lic.tunnel_token = "stand-in-token-made-nothing-0123456789"
+        db.commit()
+    return lic.hostname
+
+
+_licences.reserve_address = _reserve_stand_in
 
 seed_file = WORK / "seed.json"
 seed_file.write_text(json.dumps(seeded), encoding="utf-8")
