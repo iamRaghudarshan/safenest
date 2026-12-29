@@ -49,11 +49,18 @@ export function Zoomable({ src, alt, onZoomChange, onSingleTap, fill, onSwipe, c
     const box = wrap.current?.getBoundingClientRect()
     const el = img.current
     if (!box || !el || s <= 1) return { s, x: 0, y: 0 }
-    // Pan range is however much the scaled image overflows its container.
-    const ox = Math.max(0, (el.offsetWidth * s - box.width) / 2)
-    const oy = Math.max(0, (el.offsetHeight * s - box.height) / 2)
+    // Pan range is however much the scaled PICTURE overflows its container.
+    // In fill mode the <img> box is the whole stage and object-fit draws the
+    // photo inside it, so the visible size comes from the natural size.
+    let w = el.offsetWidth, h = el.offsetHeight
+    if (fill && el.naturalWidth && el.naturalHeight) {
+      const r = Math.min(w / el.naturalWidth, h / el.naturalHeight)
+      w = el.naturalWidth * r; h = el.naturalHeight * r
+    }
+    const ox = Math.max(0, (w * s - box.width) / 2)
+    const oy = Math.max(0, (h * s - box.height) / 2)
     return { s, x: Math.max(-ox, Math.min(ox, n.x)), y: Math.max(-oy, Math.min(oy, n.y)) }
-  }, [])
+  }, [fill])
 
   /** Scale about a focal point so the pixel under the fingers stays put. */
   const zoomAt = useCallback((nextScale: number, fx: number, fy: number, base: T) => {
@@ -193,7 +200,11 @@ export function Zoomable({ src, alt, onZoomChange, onSingleTap, fill, onSwipe, c
     e.preventDefault()
     const sx = e.clientX, sy = e.clientY
     const { x: bx, y: by, s } = tRef.current
-    const move = (m: MouseEvent) => setT(clamp({ s, x: bx + (m.clientX - sx), y: by + (m.clientY - sy) }))
+    g.current.moved = false
+    const move = (m: MouseEvent) => {
+      if (Math.abs(m.clientX - sx) > 3 || Math.abs(m.clientY - sy) > 3) g.current.moved = true
+      setT(clamp({ s, x: bx + (m.clientX - sx), y: by + (m.clientY - sy) }))
+    }
     const up = () => {
       window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up)
       dragEnd.current = null
@@ -214,7 +225,12 @@ export function Zoomable({ src, alt, onZoomChange, onSingleTap, fill, onSwipe, c
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
       onMouseDown={onMouseDown}
-      onClick={(e) => { if (e.detail === 1) registerTap(e.clientX, e.clientY) }}
+      onClick={(e) => {
+        // The release of a drag-to-pan is also a click; it must not count as
+        // a tap, or every pan of a zoomed photo hid the viewer's buttons.
+        if (g.current.moved) { g.current.moved = false; return }
+        if (e.detail === 1) registerTap(e.clientX, e.clientY)
+      }}
       onDoubleClick={(e) => {
         // The first click of the pair already queued a single tap (which hides
         // the viewer's buttons). A double-click is a zoom, nothing else.
