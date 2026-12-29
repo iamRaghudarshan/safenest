@@ -7,7 +7,10 @@ const IDENT: T = { s: 1, x: 0, y: 0 }
 const MAX_SCALE = 6
 const DOUBLE_TAP_SCALE = 2.5
 
-export function Zoomable({ src, alt, onZoomChange, onSingleTap, fill }: {
+/** Buttons outside the picture drive the zoom through this handle. */
+export interface ZoomControls { zoomIn(): void; zoomOut(): void; reset(): void }
+
+export function Zoomable({ src, alt, onZoomChange, onSingleTap, fill, onSwipe, controls, onScale }: {
   src: string
   alt?: string
   /** Fires when zoom enters/leaves 1x — lets the parent disable swipe-to-dismiss. */
@@ -16,6 +19,11 @@ export function Zoomable({ src, alt, onZoomChange, onSingleTap, fill }: {
   onSingleTap?: () => void
   /** Stretch to fill the parent instead of sitting in a capped box. */
   fill?: boolean
+  /** A sideways swipe at 1x: 'next' for right-to-left, 'prev' for left-to-right. */
+  onSwipe?: (dir: 'next' | 'prev') => void
+  controls?: React.MutableRefObject<ZoomControls | null>
+  /** The current scale, for a percentage read-out beside the buttons. */
+  onScale?: (s: number) => void
 }) {
   const wrap = useRef<HTMLDivElement>(null)
   const img = useRef<HTMLImageElement>(null)
@@ -27,12 +35,13 @@ export function Zoomable({ src, alt, onZoomChange, onSingleTap, fill }: {
     mode: '' as '' | 'pan' | 'pinch',
     px: 0, py: 0, x0: 0, y0: 0,   // pointer start + transform at gesture start
     dist0: 0, s0: 1, fx: 0, fy: 0, // pinch baseline + focal point
-    lastTap: 0, moved: false,
+    lastTap: 0, moved: false, swipe: false,
   })
 
   // Reset when the picture changes.
   useEffect(() => { setT(IDENT) }, [src])
   useEffect(() => { onZoomChange?.(t.s > 1.01) }, [t.s, onZoomChange])
+  useEffect(() => { onScale?.(t.s) }, [t.s, onScale])
 
   /** Keep scale in range and stop the image being dragged off-screen. */
   const clamp = useCallback((n: T): T => {
@@ -62,6 +71,17 @@ export function Zoomable({ src, alt, onZoomChange, onSingleTap, fill }: {
     else zoomAt(DOUBLE_TAP_SCALE, fx, fy, cur)
   }, [zoomAt])
 
+  // Zoom buttons scale about the middle of the picture.
+  useEffect(() => {
+    if (!controls) return
+    const mid = (k: number) => {
+      const b = wrap.current?.getBoundingClientRect()
+      if (b) zoomAt(tRef.current.s * k, b.left + b.width / 2, b.top + b.height / 2, tRef.current)
+    }
+    controls.current = { zoomIn: () => mid(1.5), zoomOut: () => mid(1 / 1.5), reset: () => setT(IDENT) }
+    return () => { controls.current = null }
+  }, [controls, zoomAt])
+
   type Pt = { clientX: number; clientY: number }
   const dist = (a: Pt, b: Pt) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
 
@@ -81,6 +101,7 @@ export function Zoomable({ src, alt, onZoomChange, onSingleTap, fill }: {
       st.px = p.clientX; st.py = p.clientY
       st.x0 = tRef.current.x; st.y0 = tRef.current.y
       st.moved = false
+      st.swipe = tRef.current.s <= 1.01
     }
   }
 
@@ -90,6 +111,9 @@ export function Zoomable({ src, alt, onZoomChange, onSingleTap, fill }: {
       e.preventDefault()
       const d = dist(e.touches[0], e.touches[1])
       if (st.dist0 > 0) zoomAt(st.s0 * (d / st.dist0), st.fx, st.fy, { ...tRef.current, s: st.s0, x: st.x0, y: st.y0 })
+    } else if (st.swipe && e.touches.length === 1) {
+      const p = e.touches[0]
+      if (Math.abs(p.clientX - st.px) > 10 || Math.abs(p.clientY - st.py) > 10) st.moved = true
     } else if (st.mode === 'pan' && e.touches.length === 1) {
       e.preventDefault()
       const p = e.touches[0]
@@ -121,6 +145,13 @@ export function Zoomable({ src, alt, onZoomChange, onSingleTap, fill }: {
 
   function onTouchEnd(e: React.TouchEvent) {
     const st = g.current
+    // A sideways flick at 1x moves to the neighbouring photo.
+    if (st.swipe && onSwipe && e.changedTouches.length === 1 && e.touches.length === 0) {
+      const p = e.changedTouches[0]
+      const dx = p.clientX - st.px, dy = p.clientY - st.py
+      st.swipe = false
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) { onSwipe(dx < 0 ? 'next' : 'prev'); return }
+    }
     // Only a tap that didn't travel counts — anything else was a pan.
     if (!st.moved && e.changedTouches.length === 1 && st.mode !== 'pinch') {
       const p = e.changedTouches[0]
@@ -135,10 +166,17 @@ export function Zoomable({ src, alt, onZoomChange, onSingleTap, fill }: {
   useEffect(() => {
     const el = wrap.current
     if (!el) return
+    // Scaled by how far the wheel moved, not a fixed step per event: a laptop
+    // touchpad sends dozens of tiny wheel events for one light scroll, and a
+    // fixed x1.15 each blew the photo up to the 6x limit at the first touch.
+    // A touchpad pinch arrives as ctrl+wheel with small deltas, so it is
+    // geared higher to feel the same.
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
       const cur = tRef.current
-      zoomAt(cur.s * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX, e.clientY, cur)
+      const lines = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1
+      const k = Math.exp(-e.deltaY * lines * (e.ctrlKey ? 0.01 : 0.0015))
+      zoomAt(cur.s * Math.min(1.25, Math.max(0.8, k)), e.clientX, e.clientY, cur)
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
@@ -177,7 +215,13 @@ export function Zoomable({ src, alt, onZoomChange, onSingleTap, fill }: {
       onTouchEnd={onTouchEnd}
       onMouseDown={onMouseDown}
       onClick={(e) => { if (e.detail === 1) registerTap(e.clientX, e.clientY) }}
-      onDoubleClick={(e) => toggleZoom(e.clientX, e.clientY)}
+      onDoubleClick={(e) => {
+        // The first click of the pair already queued a single tap (which hides
+        // the viewer's buttons). A double-click is a zoom, nothing else.
+        if (tapTimer.current) { clearTimeout(tapTimer.current); tapTimer.current = null }
+        g.current.lastTap = 0
+        toggleZoom(e.clientX, e.clientY)
+      }}
     >
       <img
         ref={img}
@@ -189,7 +233,8 @@ export function Zoomable({ src, alt, onZoomChange, onSingleTap, fill }: {
           transition: g.current.mode ? 'none' : 'transform .22s cubic-bezier(.2,.8,.3,1)',
         }}
       />
-      {zoomed && (
+      {/* The viewer's own zoom buttons carry a reset already. */}
+      {zoomed && !controls && (
         <button className="zoom-badge" onClick={(e) => { e.stopPropagation(); setT(IDENT) }}>
           {t.s.toFixed(1)}× · Reset
         </button>

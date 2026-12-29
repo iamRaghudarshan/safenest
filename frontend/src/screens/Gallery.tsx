@@ -7,7 +7,7 @@ import { useToast } from '../toast'
 import { useUpload } from '../upload'
 import { TopBar, Spinner, Empty, Sheet, Field, Dropdown, MoreMenu, ActIc, NameDialog, NameIc, SelAct } from '../ui'
 import { PullToRefresh } from '../PullToRefresh'
-import { Zoomable } from '../Zoomable'
+import { Zoomable, type ZoomControls } from '../Zoomable'
 import { PhotoIndexCard } from '../PhotoIndex'
 import { PhotoTimeline, type TimelineGroup } from './PhotoTimeline'
 import { BinView } from './BinView'
@@ -735,7 +735,7 @@ export default function Gallery() {
         )}
 
       {view && <Lightbox photo={view} onClose={() => setView(null)} onFav={() => toggleFav(view)}
-        onTrash={() => trash(view)} canEdit={canEdit} />}
+        onTrash={() => trash(view)} canEdit={canEdit} list={shown} onNavigate={setView} />}
 
       {albumPick && (
         <AlbumPickSheet photoIds={albumPick} inAlbums={[]}
@@ -1607,10 +1607,13 @@ function fmtClock(sec: number) {
 }
 
 
-export function Lightbox({ photo, onClose, onFav, onTrash, canEdit, albumId, onRemoveFromAlbum }: {
+export function Lightbox({ photo, onClose, onFav, onTrash, canEdit, albumId, onRemoveFromAlbum, list, onNavigate }: {
   photo: Photo; onClose: () => void; onFav: () => void; onTrash: () => void; canEdit: boolean
   albumId?: number                    // set when viewing from inside an album
   onRemoveFromAlbum?: () => void
+  /** The photos around this one, in the order on screen, for next/previous. */
+  list?: Photo[]
+  onNavigate?: (p: Photo) => void
 }) {
   const toast = useToast()
   useOverlayBack(onClose) // back gesture / button closes the lightbox
@@ -1622,6 +1625,34 @@ export function Lightbox({ photo, onClose, onFav, onTrash, canEdit, albumId, onR
   const [saving, setSaving] = useState(false)
   const [chrome, setChrome] = useState(true)
   const [editing, setEditing] = useState(false)
+  const zoom = useRef<ZoomControls | null>(null)
+  const [scale, setScale] = useState(1)
+  const at = list ? list.findIndex((p) => p.id === photo.id) : -1
+  const prev = at > 0 ? list![at - 1] : null
+  const next = at >= 0 && at < list!.length - 1 ? list![at + 1] : null
+  const go = useCallback((dir: 'next' | 'prev') => {
+    const to = dir === 'next' ? next : prev
+    if (to && onNavigate) onNavigate(to)
+  }, [next, prev, onNavigate])
+  // Arrow keys page through the photos, + and - zoom, 0 resets. Not while a
+  // sheet (details, tagging, editing) is open and taking the keyboard.
+  const sheetOpen = tagging || detailsOpen || albumPick || editing
+  useEffect(() => {
+    if (sheetOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
+      if (e.key === 'ArrowRight') go('next')
+      else if (e.key === 'ArrowLeft') go('prev')
+      else if (e.key === '+' || e.key === '=') zoom.current?.zoomIn()
+      else if (e.key === '-') zoom.current?.zoomOut()
+      else if (e.key === '0') zoom.current?.reset()
+      else return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [go, sheetOpen])
   // The photo as it stands NOW. Saving an edit changes its dimensions and its
   // bytes, and the lightbox must show the new one without waiting for the
   // grid behind it to reload — otherwise Save appears to do nothing.
@@ -1683,10 +1714,11 @@ export function Lightbox({ photo, onClose, onFav, onTrash, canEdit, albumId, onR
 
   const isVideo = photo.kind === 'video'
 
-  // Chrome hides on a tap (and whenever you zoom in) so the photo owns the screen —
-  // the behaviour people expect from a phone photo viewer. A video hides it on
-  // play instead, since its own controls are the thing you are reaching for.
-  const showChrome = chrome && !zoomed
+  // Chrome hides on a tap so the photo owns the screen. It used to hide on
+  // zoom too, which on a laptop meant one touchpad scroll zoomed the photo AND
+  // took away every button, including Close — the viewer looked frozen. A
+  // video hides it on play, since its own controls are what you reach for.
+  const showChrome = chrome
 
   return (
     <div className="viewer">
@@ -1705,10 +1737,30 @@ export function Lightbox({ photo, onClose, onFav, onTrash, canEdit, albumId, onR
             controls playsInline preload="metadata"
             onPlay={() => setChrome(false)} onPause={() => setChrome(true)} />
         ) : (
-          <Zoomable fill src={shown.url} alt={shown.caption || ''}
+          <Zoomable fill src={shown.url} alt={shown.caption || ''} controls={zoom} onScale={setScale}
+            onSwipe={onNavigate ? go : undefined}
             onZoomChange={setZoomed} onSingleTap={() => setChrome((c) => !c)} />
         )}
       </div>
+
+      {prev && !zoomed && (
+        <button className={`viewer-nav prev${showChrome ? '' : ' hidden'}`} onClick={() => go('prev')}
+          aria-label="Previous photo" title="Previous (←)">‹</button>
+      )}
+      {next && !zoomed && (
+        <button className={`viewer-nav next${showChrome ? '' : ' hidden'}`} onClick={() => go('next')}
+          aria-label="Next photo" title="Next (→)">›</button>
+      )}
+      {!isVideo && (
+        <div className={`viewer-zoom${showChrome || zoomed ? '' : ' hidden'}`}>
+          <button onClick={() => zoom.current?.zoomOut()} disabled={scale <= 1.01} aria-label="Zoom out" title="Zoom out (−)">−</button>
+          <button className="pct" onClick={() => zoom.current?.reset()} title="Fit to screen (0)">{Math.round(scale * 100)}%</button>
+          <button onClick={() => zoom.current?.zoomIn()} disabled={scale >= 5.99} aria-label="Zoom in" title="Zoom in (+)">+</button>
+        </div>
+      )}
+      {at >= 0 && list!.length > 1 && !zoomed && (
+        <div className={`viewer-count${showChrome ? '' : ' hidden'}`}>{at + 1} / {list!.length}</div>
+      )}
 
       <div className={`viewer-top${showChrome ? '' : ' hidden'}`}>
         <button className="viewer-btn" onClick={onClose} aria-label="Close" title="Close">{ActIc.close}</button>
@@ -2097,7 +2149,7 @@ function PlaceView({ place, onBack, onOpen, view, setView, toggleFav, trash, can
           )}
       {view && <Lightbox photo={view} onClose={() => setView(null)}
         onFav={() => toggleFav(view)} onTrash={() => { trash(view); reload() }}
-        canEdit={canEdit} />}
+        canEdit={canEdit} list={items ?? undefined} onNavigate={setView} />}
     </div>
   )
 }
@@ -2285,7 +2337,7 @@ function PersonView({ person, onBack, onOpen, view, setView, toggleFav, trash, c
       {merging && <MergeSheet personId={person.id} onClose={() => setMerging(false)} onMerge={mergeInto} />}
       {fixing && <FacesSheet personId={person.id} name={name}
         onClose={() => setFixing(false)} onChanged={load} />}
-      {view && <Lightbox photo={view} onClose={() => setView(null)} onFav={() => toggleFav(view)} onTrash={() => { trash(view); load() }} canEdit={canEdit} />}
+      {view && <Lightbox photo={view} onClose={() => setView(null)} onFav={() => toggleFav(view)} onTrash={() => { trash(view); load() }} canEdit={canEdit} list={items ?? undefined} onNavigate={setView} />}
     </div>
   )
 }
@@ -2931,7 +2983,7 @@ function AlbumView({ album, onBack, canEdit }: {
         </Sheet>
       )}
       {view && <Lightbox photo={view} onClose={() => setView(null)} onFav={() => toggleFav(view)}
-        onTrash={() => trash(view)} canEdit={canEdit}
+        onTrash={() => trash(view)} canEdit={canEdit} list={items ?? undefined} onNavigate={setView}
         {...(isRule ? {} : { albumId: album.id,
                              onRemoveFromAlbum: () => removeFromAlbum(view) })} />}
     </div>

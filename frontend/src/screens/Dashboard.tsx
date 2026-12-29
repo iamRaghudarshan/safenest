@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import { useNav } from '../nav'
@@ -14,6 +14,10 @@ import { IcImage, IcDoc, IcWallet, IcBell } from '../icons'
 import { YourSafeNest } from './YourSafeNest'
 import { HcHead, HcVeil, useMask } from './homeCard'
 
+// The photo viewer lives with Media; loaded only when a Home photo is tapped,
+// so the landing page does not pay for the whole Media screen up front.
+const Lightbox = lazy(() => import('./Gallery').then((m) => ({ default: m.Lightbox })))
+
 export default function Dashboard() {
   const { user, can } = useAuth()
   const { go } = useNav()
@@ -26,6 +30,7 @@ export default function Dashboard() {
   const [hideMedia, toggleMedia] = useMask('media')
   const [hideDue, toggleDue] = useMask('due')
   const canGallery = can('gallery')
+  const [view, setView] = useState<Photo | null>(null)
 
   const load = useCallback(async () => {
     try { setData(await api<DashboardData>('/api/dashboard')) } catch { /* keep */ }
@@ -132,7 +137,7 @@ export default function Dashboard() {
             {photos.length > 0
               ? <div className="hc-photos mosaic">
                   {photos.slice(0, 21).map((p) => (
-                    <button key={p.id} onClick={() => go('gallery')} aria-label={p.caption || 'Open photo'}>
+                    <button key={p.id} onClick={() => setView(p)} aria-label={p.caption || 'Open photo'}>
                       <img src={p.thumb_url || p.url} alt="" loading="lazy" />
                     </button>
                   ))}
@@ -185,6 +190,21 @@ export default function Dashboard() {
           today's habits, the snapshot), not a launcher — the Modules tab is the
           launcher. */}
      </PullToRefresh>
+      {view && (
+        <Suspense fallback={null}>
+          <Lightbox photo={view} list={photos} onNavigate={setView} canEdit={canGallery}
+            onClose={() => setView(null)}
+            onFav={async () => {
+              await api(`/api/gallery/${view.id}/favourite`, { method: 'POST' })
+              const flip = (p: Photo) => p.id === view.id ? { ...p, is_favourite: p.is_favourite ? 0 : 1 } : p
+              setView(flip(view)); setPhotos((ps) => ps.map(flip))
+            }}
+            onTrash={async () => {
+              await api(`/api/gallery/${view.id}`, { method: 'DELETE' })
+              setView(null); toast('Moved to trash'); load()
+            }} />
+        </Suspense>
+      )}
     </div>
   )
 }
