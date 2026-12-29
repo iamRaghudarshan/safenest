@@ -211,9 +211,12 @@ for i, (build, mode, surf) in enumerate(GALLERY):
         print("   gallery upload said:", code, body[:200])
 print(f"  gallery: {ok}/{len(GALLERY)}")
 
-for name in ("Bills 2026", "Warranties", "Policies"):
-    call("/api/gallery/albums", {"name": name})
-print("  albums: 3")
+# Only with photos to hold: an empty album shows as a bare colour block with
+# "0 photos" in Memories, which is how it reached the storefront once.
+if ok:
+    for name in ("Bills 2026", "Warranties", "Policies"):
+        call("/api/gallery/albums", {"name": name})
+    print("  albums: 3")
 
 # ---------------------------------------------------------------- documents
 DOCS = [
