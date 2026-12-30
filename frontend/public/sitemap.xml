@@ -3,11 +3,15 @@
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://safenesthub.in/</loc>
-    <lastmod>2026-12-07</lastmod>
+    <lastmod>2026-12-30</lastmod>
     <image:image><image:loc>https://safenesthub.in/storefront-img/m-hero-desktop.webp</image:loc></image:image>
     <image:image><image:loc>https://safenesthub.in/storefront-img/m-media-desktop.webp</image:loc></image:image>
     <image:image><image:loc>https://safenesthub.in/storefront-img/m-files-desktop.webp</image:loc></image:image>
     <image:image><image:loc>https://safenesthub.in/storefront-img/m-phone-home.webp</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://safenesthub.in/guide</loc>
+    <lastmod>2026-12-30</lastmod>
   </url>
   <url>
     <loc>https://safenesthub.in/private-photo-backup/</loc>

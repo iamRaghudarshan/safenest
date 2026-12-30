@@ -529,8 +529,13 @@ def storefront_page(db: Session = Depends(get_db)):
 # The two public pages both app stores ask for by URL: the privacy policy, and
 # (Google Play) how to delete an account. Plain files beside the storefront,
 # read per request like it, so an edit needs no restart.
+#
+# The setup guide is served the same way. It is not a legal page, only the same
+# kind of file: the storefront's menu, its "How it works" section and its footer
+# all link to /guide, so a missing file there is three dead links at once.
 _LEGAL = {"privacy": _PAGE.parent / "privacy.html",
-          "delete-account": _PAGE.parent / "delete-account.html"}
+          "delete-account": _PAGE.parent / "delete-account.html",
+          "guide": _PAGE.parent / "guide.html"}
 
 
 @pages.get("/privacy", include_in_schema=False)
@@ -541,6 +546,13 @@ def privacy_page():
 @pages.get("/delete-account", include_in_schema=False)
 def delete_account_page():
     return _legal("delete-account")
+
+
+@pages.get("/guide", include_in_schema=False)
+def guide_page():
+    """Setting SafeNest up, in six steps. Every button it names is a real one:
+    the words come from Welcome.tsx, the phone app and onboarding.ready_email."""
+    return _legal("guide")
 
 
 def _legal(name: str):

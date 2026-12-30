@@ -1912,6 +1912,50 @@ before believing the Mac half cannot be built.**
     `DOCUMENT_MARGIN`, the label thresholds and the look margins. Do not
     re-propose it without new numbers.
 
+### 14.14 30 December 2026: the price and the setup guide are on the website
+
+- **The offer, as the owner set it:** free for 6 months with every feature,
+  then ₹499 a year.
+  - Nothing in the code charges anyone. The owner issues each licence by hand,
+    with 6 months of `days` and enough `seats` for the family.
+  - There is no payment step yet. One is needed before the first free users
+    reach month 6.
+- **Where the website says it.** All of it is in `backend/storefront/index.html`,
+  which is live on save and whose edits are never committed.
+  - The hero strip's 4th figure: "6 months / free, then ₹499 a year". This is
+    the only change in the first section. The owner's instruction was that its
+    look stays and only words change where they must.
+  - A `#price` section between `#how` and `#licence`.
+  - The licence copy, the closing band, the menu and the footer.
+  - One FAQ entry, "What does SafeNest cost?", mirrored in the FAQPage JSON-LD.
+- **The "If you stop" line is a promise about `licensing.py`.** The app stops
+  3 days after a licence runs out (`GRACE_DAYS`), and `/api/system/export` is
+  never blocked. Change either one and that line, the FAQ answer and its
+  JSON-LD copy must change too.
+- **`/guide` is `backend/storefront/guide.html`**, served by
+  `storefront.guide_page` the same way as the privacy page: a plain file, read
+  per request, so an edit needs no restart.
+  - It carries the same two Carlito font lines as the home page and no script.
+  - It names real buttons. `test_the_setup_guide_names_buttons_that_exist`
+    reads those names out of `Welcome.tsx`, `Profile.tsx`, `onboarding.py` and,
+    when the folder is there, `../safenest-mobile/lib`. Rename a button and the
+    test says the guide is out of date.
+  - From the guide, link home as `/get`, never `/`: on the app's own address
+    `/` is the sign-in screen.
+- **The menu's width was measured, not guessed.** With 11 items it needs a
+  1172px window at full size and 1000px in its tight form.
+  - The tight form now runs up to 1200px, and "Other products" is hidden from
+    901px to 1010px.
+  - Before this the menu ran off the right edge from 901 to 993px and from 1121
+    to 1157px, cutting "Get started" in half.
+  - The phone menu scrolls inside itself on a short screen, and its links are
+    tighter below 700px of height, so all of it fits on a 640px-high phone.
+- **`/private-photo-backup/` still says "No monthly fee".** That is still true
+  with a yearly price, so the page was left alone.
+- **The sitemap lists `/guide`.** `frontend/public/sitemap.xml` is the source;
+  the live copy in `frontend/dist/` was updated by hand to match.
+- The page as it was before this: `backend/storefront/index-before-price-20261230.html`.
+
 ### Earlier runs
 
 #### 23 August – 4 September 2026

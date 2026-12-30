@@ -141,9 +141,45 @@ def test_store_required_pages_are_served():
     app = FastAPI()
     app.include_router(storefront.pages)
     c = TestClient(app)
-    for path, words in (("/privacy", "Privacy Policy"), ("/delete-account", "Delete your SafeNest account")):
+    for path, words in (("/privacy", "Privacy Policy"), ("/delete-account", "Delete your SafeNest account"),
+                        ("/guide", "Set up SafeNest in 6 easy steps")):
         r = c.get(path)
         assert r.status_code == 200 and words in r.text
+
+
+def test_the_setup_guide_names_buttons_that_exist():
+    """The guide tells people what to press, so each name must be a real one.
+
+    A button renamed in the app and not in the guide sends a customer looking
+    for something that is not on their screen. The names are read out of the
+    screens themselves rather than repeated here.
+    """
+    import pathlib
+    import re
+    root = pathlib.Path(__file__).resolve().parents[2]
+    guide = (root / "backend" / "storefront" / "guide.html").read_text(encoding="utf-8")
+    # From the first step to the end of the page body: the steps and "Good to
+    # know". Bold there is always something to press; "What you need", above
+    # it, uses bold for plain labels and is left out.
+    named = set(re.findall(r"<b>([^<]+)</b>", guide.split('<ol class="steps">')[1].split("</main>")[0]))
+    assert named >= {"Use this address", "Scan QR code", "Back up my photos",
+                     "Make a spare copy", "Keep it running", "Who can sign in"}
+
+    text = "".join(p.read_text(encoding="utf-8") for p in (
+        root / "frontend" / "src" / "screens" / "Welcome.tsx",
+        root / "frontend" / "src" / "screens" / "Profile.tsx",
+        root / "backend" / "app" / "onboarding.py"))
+    # The phone app is its own project beside this one. Its one name is checked
+    # when the project is there; a checkout without it cannot know, and a test
+    # that fails for a missing folder would only teach people to ignore it.
+    phone = root.parent / "safenest-mobile" / "lib"
+    if phone.is_dir():
+        text += "".join(p.read_text(encoding="utf-8", errors="ignore")
+                        for p in sorted(phone.rglob("*.dart")))
+    else:
+        named -= {"Back up my photos"}
+    missing = sorted(n for n in named if n not in text)
+    assert not missing, f"the guide names buttons the app does not have: {missing}"
 
 
 def test_security_status_adds_up_and_reports_the_account(db):
