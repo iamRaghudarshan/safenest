@@ -1940,6 +1940,13 @@ before believing the Mac half cannot be built.**
     reads those names out of `Welcome.tsx`, `Profile.tsx`, `onboarding.py` and,
     when the folder is there, `../safenest-mobile/lib`. Rename a button and the
     test says the guide is out of date.
+  - Step 4 says the web address is made for the customer, because it is:
+    `licences.reserve_address` keeps one at approval, and the Welcome screen
+    opens with it ready. Only a copy with nothing kept for it asks for a name.
+    The guide's first day told everybody to type a name, which sends people
+    looking for a box that is not on their screen. The button test cannot
+    catch that, because the button exists: read the screen's states, not only
+    its words.
   - From the guide, link home as `/get`, never `/`: on the app's own address
     `/` is the sign-in screen.
 - **The menu's width was measured, not guessed.** With 11 items it needs a
