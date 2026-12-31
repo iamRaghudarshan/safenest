@@ -1971,8 +1971,9 @@ before believing the Mac half cannot be built.**
     23 December. It was suggested again without that list being read. The
     owner has since asked for it, so it is built with its switch off.
 - **`app/growth.py` is the whole Growth backend, publisher only, and every
-  switch a customer would notice starts off.** The Growth page (not built)
-  reads `GET /api/admin/growth` and saves with `PUT /api/admin/growth`.
+  switch a customer would notice starts off.** The Growth page
+  (`screens/Growth.tsx`, below) reads `GET /api/admin/growth` and saves with
+  `PUT /api/admin/growth`.
   - It adds no column to a table that already exists. The switches are one
     JSON row (`growth_settings`), what a job did is one row in
     `growth_events`, and plays are counted per day in `growth_counts`. All
@@ -2053,9 +2054,9 @@ before believing the Mac half cannot be built.**
     longer than the daily backup can hold the loop for.
   - Uptime counts those unchecked minutes as down. Without that a PC that was
     off all night would read 100%.
-  - `GET /api/admin/site-watch` returns the week and the last 50 failures. It
-    has no screen yet. Both tables are new, so `create_all` makes them and the
-    ALTER list is not involved.
+  - `GET /api/admin/site-watch` returns the week and the last 50 failures.
+    Its screen is card 8 of the Growth page. Both tables are new, so
+    `create_all` makes them and the ALTER list is not involved.
 - **The two videos are on the website: the advert on the home page (the
   "See SafeNest in 90 seconds" card under the first section), the how-to
   video at the top of the guide.** `backend/storefront/video/` holds
@@ -2114,6 +2115,49 @@ before believing the Mac half cannot be built.**
   - Opening `/get` counts a visit (`_track_visit`). To look at a page at two
     widths, load it once in headless Chrome and change the width on the
     loaded page (`Emulation.setDeviceMetricsOverride`). Press nothing.
+- **The Growth page: Administration → Growth (`screens/Growth.tsx`), the
+  owner's controls for all of section F.** Publisher only, like Licences. On
+  a phone the way in is Profile → Administration → Growth.
+  - Every number on it comes from `GET /api/admin/growth`. A save is a `PUT`
+    of one key, and the answer is the whole overview again, so the page never
+    works a number out for itself.
+  - **A number or a link is saved by its Save button (or Enter), never when
+    the box is left.** A half-typed number must not reach a customer's email.
+    The page checks the range itself from `limits`, because the server's
+    range sentence names the key (`no_waiting.days must be…`). Every other
+    refusal is shown in the server's own words.
+  - The three switches that send email to customers (No waiting, follow-up,
+    the reminder before the end) ask first with `confirm()`. The video
+    switches do not: they are seen and undone at once.
+  - **It says what is true where the picked design showed more than the
+    server has.** The store links are "kept, not used yet". The UPI pay page
+    and "mark as paid" are "not made yet". Renewal has no switch. The watcher
+    is always on, and only its email has a switch. When one of these is
+    built, change the card with it.
+  - "N waiting for you" on card 1 is pending minus the ones whose email is
+    not confirmed yet: those wait for the person, not for the owner.
+  - The title bar's words on each card (`On`, `Off`, `Needs email`, `Waiting
+    for you`, `Needs a way to pay`…) are worked out in one place, the `state`
+    list, and the band's "X on, Y off, Z waiting for you" counts that list.
+  - Styles are the `gr-*` block at the end of `admin.css`. The email reader
+    and the failures list open in a `Sheet`, which is moved to `<body>`, so
+    their rules cannot hang off `.adm` or `.gr`.
+  - On the Licences list, "Email not confirmed yet" and "Email confirmed"
+    are a small label on a line of their own (`pendingNote`). In the first
+    line the cell cut them off, and they are the words that matter.
+  - **`frontend/dist/brand.json` is not made by `npm run build`.** The
+    packager writes it and the build empties `dist/`. Copy it away before a
+    build of the live web app and put it back after.
+  - **To look at it without the live site: `tools/screenshots/
+    demo_publisher.py`**, a throwaway on 8099 with a made-up signing key.
+    `demo_env.bat` has no key, so the Growth API answers 409 there. A `.bat`
+    that failed to set the made-up key started an instance on
+    `backend/.env`, where the real key is; it was stopped within a minute
+    and had issued nothing.
+  - Seen on that throwaway only, with example requests and no email set up:
+    computer and phone width, light and dark, every switch, a number out of
+    range, a refused link, the three email readers, the failures list. Not
+    seen: the page on the live site, which needs the owner's sign-in.
 - **Low memory is the thing to check first on this PC.** Free memory went from
   1.9 GB to 0.3 GB within the hour while a browser tab held 2.3 GB. The video
   work was done one file at a time with 2 threads, and the site was checked

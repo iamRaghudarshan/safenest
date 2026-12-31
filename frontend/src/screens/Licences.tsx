@@ -47,7 +47,19 @@ interface LicenceRequestRow {
   reject_reason: string | null; created_at: string | null; handled_at: string | null
   /** The live licence this email already holds; approving would be refused. */
   existing?: { id: number; key_id: string; name: string } | null
+  /** "No waiting" (Growth): `sent` = asked to confirm their email and has not
+   *  yet; `done` = confirmed, and held for the owner all the same. */
+  confirm?: 'sent' | 'done' | ''
 }
+
+/** What a pending request is waiting for, in the list: the words after the
+ *  date, and a small label under them when "No waiting" asked the person to
+ *  confirm their email. The label is its own line because the cell cuts a long
+ *  first line short, and these are the words that must not be cut. */
+const pendingNote = (r: LicenceRequestRow): { rest: string; note?: string; noteTone?: 'on' | 'off' } =>
+  r.confirm === 'sent' ? { rest: '', note: 'Email not confirmed yet', noteTone: 'off' }
+    : r.confirm === 'done' ? { rest: ' · waiting for you', note: 'Email confirmed', noteTone: 'on' }
+      : { rest: ' · waiting for you' }
 
 /** What the last approval chose, so the next one starts from it. */
 interface ApproveDefaults { perpetual: boolean; days: number; seats: number }
@@ -272,6 +284,9 @@ interface TrackRow {
   step: number
   word: string
   rest: string
+  /** A small label under the words (a pending request and its email). */
+  note?: string
+  noteTone?: 'on' | 'off'
   setup: boolean
   expires: string
   daysLeft: number | null
@@ -288,6 +303,7 @@ function trackRows(licences: Licence[], requests: LicenceRequestRow[]): TrackRow
   for (const r of requests) {
     if (r.status === 'approved' && r.key_id && byKey.has(r.key_id)) continue // shown as its licence
     const track = r.status === 'pending' ? 'pending' : r.status === 'rejected' ? 'rejected' : 'active'
+    const waits = r.status === 'pending' ? pendingNote(r) : { rest: '' }
     rows.push({
       key: `r${r.id}`, track, name: r.name, email: r.email,
       label: r.status === 'pending' ? 'Pending' : r.status === 'rejected' ? 'Rejected' : 'Approved',
@@ -295,7 +311,8 @@ function trackRows(licences: Licence[], requests: LicenceRequestRow[]): TrackRow
       // created_at arrives already written out for people ("23-12-2026, 10:41 AM").
       step: r.status === 'pending' ? 1 : 0,
       word: r.status === 'pending' ? 'Asked' : r.status === 'rejected' ? 'Rejected' : 'Approved',
-      rest: `${r.created_at || ''}${r.status === 'pending' ? ' · waiting for you' : ''}`,
+      rest: `${r.created_at || ''}${waits.rest}`,
+      note: waits.note, noteTone: waits.noteTone,
       setup: false,
       expires: '—', daysLeft: null,
       seen: r.status === 'rejected' && r.reject_reason ? r.reject_reason : '—',
@@ -451,6 +468,7 @@ function LicenceTracker({ licences, requests, tab, onTab, onApprove, onOpen, onC
                           </span>
                         )}
                         <span className="lp-gs-t" title={`${r.word} ${r.rest}`}><b>{r.word}</b> {r.rest}</span>
+                        {r.note && <span className={`lp-addr ${r.noteTone || 'off'} lp-gs-n`}>{r.note}</span>}
                       </div>
                     </td>
                     <td className="lp-num">

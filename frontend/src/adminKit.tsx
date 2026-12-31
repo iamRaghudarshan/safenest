@@ -8,12 +8,14 @@ import type { ReactNode } from 'react'
 export const ADM = {
   overview: '#2549E0', users: '#7C3AED', licences: '#0D9488', support: '#DB2777',
   mail: '#0284C7', lists: '#CA8A04', activity: '#16A34A', broadcast: '#EA580C', release: '#4F46E5',
+  growth: '#C2410C',
 } as const
 
 /** Each band fades from its own colour into a partner hue, so no two read alike. */
 const PARTNER: Record<string, string> = {
   [ADM.overview]: '#7C3AED', [ADM.users]: '#DB2777', [ADM.licences]: '#0EA5E9', [ADM.support]: '#F97316',
   [ADM.mail]: '#6366F1', [ADM.lists]: '#EA580C', [ADM.activity]: '#0D9488', [ADM.broadcast]: '#E11D48', [ADM.release]: '#0EA5E9',
+  [ADM.growth]: '#9333EA',
 }
 
 const S = { fill: 'none', stroke: 'currentColor', strokeWidth: 2.2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
@@ -28,6 +30,7 @@ export const AdmIc = {
   chart: <svg viewBox="0 0 24 24" {...S} aria-hidden="true"><path d="M3.5 19.5h17M4.5 15.5l4.5-5 3.5 3 6.5-7.5" /></svg>,
   broadcast: <svg viewBox="0 0 24 24" {...S} aria-hidden="true"><path d="M4 10v4h3l6 4V6l-6 4Z" /><path d="M17 9a4 4 0 0 1 0 6" /></svg>,
   release: <svg viewBox="0 0 24 24" {...S} aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14" /></svg>,
+  growth: <svg viewBox="0 0 24 24" {...S} aria-hidden="true"><path d="M12 21v-9" /><path d="M12 14.5c0-3.2-2.4-5.5-5.6-5.5H4.5v1.2c0 3 2.3 5.3 5.3 5.3H12" /><path d="M12 11.5c0-3.2 2.4-5.5 5.6-5.5h1.9v1.2c0 3-2.3 5.3-5.3 5.3H12" /></svg>,
   check: <svg viewBox="0 0 24 24" {...S} strokeWidth={2.6} aria-hidden="true"><path d="m5.5 12.5 4 4 9-9.5" /></svg>,
   search: <svg viewBox="0 0 24 24" {...S} aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>,
 }

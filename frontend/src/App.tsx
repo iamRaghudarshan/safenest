@@ -16,7 +16,7 @@ import Dashboard from './screens/Dashboard'
 import Modules from './screens/Modules'
 import { UploadBar } from './screens/UploadBar'
 import { lazyScreen, prefetchScreens } from './lazyScreen'
-import { IcHome, IcModules, IcBell, IcUser, IcWallet, IcImage, IcShield, IcLock, IcDoc, IcTrend, IcCheck, IcLogout } from './icons'
+import { IcHome, IcModules, IcBell, IcUser, IcWallet, IcImage, IcShield, IcLock, IcDoc, IcTrend, IcSprout, IcCheck, IcLogout } from './icons'
 import { MODULES, TOOLS } from './modules'
 
 // Lazy: the spreadsheet engine is megabytes, and only this screen needs it.
@@ -51,6 +51,7 @@ const Activity = lazyScreen(() => import('./screens/Activity'))
 const Notifications = lazyScreen(() => import('./screens/Notifications'))
 const Admin = lazyScreen(() => import('./screens/Admin'))
 const AdminDashboard = lazyScreen(() => import('./screens/AdminDashboard'))
+const Growth = lazyScreen(() => import('./screens/Growth'))
 const MailSettings = lazyScreen(() => import('./screens/MailSettings'))
 const Tickets = lazyScreen(() => import('./screens/Tickets'))
 const Licences = lazyScreen(() => import('./screens/Licences'))
@@ -64,7 +65,7 @@ const SCREENS: Record<string, React.ComponentType> = {
   loans: Loans, cards: Cards, insurance: Insurance, investments: Investments,
   expenses: Expenses, todo: Todos, habits: Habits, vault: Vault, gallery: Gallery, documents: Documents, notes: Notes,
   masters: Masters, admin: Admin, activity: Activity, notifications: Notifications,
-  licences: Licences, search: Search, analytics: AdminDashboard, mail: MailSettings, tickets: Tickets,
+  licences: Licences, search: Search, analytics: AdminDashboard, growth: Growth, mail: MailSettings, tickets: Tickets,
   sheets: Sheets,
   docs: Docs,
 }
@@ -166,6 +167,7 @@ function Sidebar() {
         {group('Day to day', '#7C3AED', DAILY.filter((k) => can(k)).map((k) => Item(k, MODULES[k].label, MODULES[k].Icon, MODULES[k].color)))}
         {user?.can_admin && group('Administration', '#0D9488', [
           Item('analytics', 'Overview', IcTrend, '#2549E0'),
+          Item('growth', 'Growth', IcSprout, '#C2410C'),
           Item('admin', 'Users & access', IcShield, '#7C3AED'),
           Item('licences', 'Licences', IcLock, '#0D9488'),
           Item('tickets', 'Support', IcTicket, '#DB2777'),
@@ -391,6 +393,7 @@ function TopNav() {
       {group('Day to day', '#7c3aed', mods(DAILY))}
       {user?.can_admin && group('Administration', '#334155', [
         { key: 'analytics', label: 'Overview', Icon: IcTrend, color: '#2549E0' },
+        { key: 'growth', label: 'Growth', Icon: IcSprout, color: '#C2410C' },
         { key: 'admin', label: 'Users & access', Icon: IcShield, color: '#7C3AED' },
         { key: 'licences', label: 'Licences', Icon: IcLock, color: '#0D9488' },
         { key: 'tickets', label: 'Support', Icon: IcTicket, color: '#DB2777' },

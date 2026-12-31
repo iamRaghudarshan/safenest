@@ -34,6 +34,20 @@ python prep_images.py       rem resize -> WebP into backend/storefront/img
 
 Then stop the instance and `rmdir /s /q %TEMP%\safenest-demo`.
 
+## Looking at a screen only the supplier has (Growth, Licences)
+
+`demo_env.bat` has no signing key on purpose, so its instance is not a
+publisher: the Growth page there shows only a 409 sentence. Use
+
+```bat
+venv\Scripts\python.exe tools\screenshots\demo_publisher.py
+```
+
+instead. Same throwaway folder, same port, same demo account, and a signing
+key made up on the spot. It is Python because a `.bat` that failed to set the
+key fell back to `backend/.env`, where the real one is. Read the note at the
+top of the file before changing it.
+
 ## Four traps, each of which shipped a bad screenshot
 
 **Wrong field names fail silently.** The resource endpoints drop unknown keys and

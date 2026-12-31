@@ -238,6 +238,8 @@ export default function Profile() {
               sub="Create users, set permissions" onClick={() => go('admin')} />
             <SettingsRow icon="🎫" tint="var(--c-vault)" label="Licences"
               sub={`Give someone a licensed copy of ${brand.app_name}`} onClick={() => go('licences')} />
+            <SettingsRow icon="🌱" tint="#C2410C" label="Growth"
+              sub="New users, emails, videos and payment, with their switches" onClick={() => go('growth')} />
             <SettingsRow icon="🎨" tint="var(--c-investments)" label="App name and icon"
               sub={`Currently “${brand.app_name}”`} onClick={() => setBrandOpen(true)} />
           </SettingsGroup>

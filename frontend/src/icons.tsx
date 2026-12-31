@@ -15,6 +15,8 @@ export const IcLoans = S('M3 7h18v12H3z|M3 11h18|M7 15h4')
 export const IcCards = S('M2 5h20v14H2z|M2 10h20|M6 15h4')
 export const IcShield = S('M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z')
 export const IcTrend = S('M3 17l6-6 4 4 8-8|M15 7h6v6')
+// A seedling — the admin Growth page.
+export const IcSprout = S('M12 21v-9|M12 14.5c0-3.2-2.4-5.5-5.6-5.5H4.5v1.2c0 3 2.3 5.3 5.3 5.3H12|M12 11.5c0-3.2 2.4-5.5 5.6-5.5h1.9v1.2c0 3-2.3 5.3-5.3 5.3H12')
 export const IcWallet = S('M3 7h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z|M3 7l0-2h13v2|M17 13h.01')
 export const IcCheck = S('M9 11l3 3L22 4|M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11')
 export const IcImage = S('M3 3h18v18H3z|M3 15l5-5 4 4 3-3 6 6')

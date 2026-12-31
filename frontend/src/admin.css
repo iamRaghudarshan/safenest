@@ -629,6 +629,7 @@
 .lp-steps i.on { background: #16A34A; }
 .lp-gs-t { font-size: 12.5px; color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lp-gs-t b { color: var(--ink); font-weight: 800; }
+.lp-gs-n { margin-top: 0; }  /* the column's own gap already spaces it */
 .lp-addr { display: block; width: fit-content; margin-top: 3px; padding: 1px 7px; border-radius: 6px; font-size: 11px; font-weight: 800; }
 .lp-addr.on { background: #DCFCE7; color: #15803D; }
 .lp-addr.off { background: #FEF3C7; color: #B45309; }
@@ -642,3 +643,93 @@
 .lp-done dd { margin: 0; font-weight: 700; text-align: right; overflow-wrap: anywhere; }
 .lp-act.alt { border: 1.5px solid var(--line); background: var(--card); color: var(--ink); }
 .lp-act.alt:hover { border-color: #2549E0; color: #2549E0; }
+
+/* ---- Growth (screens/Growth.tsx): the owner's eight items, each a card in its
+   own colour (--gc) with its state in the title bar. Compact rows, one control
+   in each. Colours that sit on the card are mixed with --ink so they stay
+   readable in the dark look too. ---- */
+.gr-top { display: flex; flex-direction: column; min-width: 92px; padding: 6px 12px; border-radius: 12px;
+  background: rgba(255,255,255,.18); box-shadow: inset 0 0 0 1px rgba(255,255,255,.24); }
+.gr-top small { font-size: 11.5px; opacity: .95; white-space: nowrap; }
+.gr-top b { font-size: 20px; line-height: 1.15; font-weight: 800; font-variant-numeric: tabular-nums; }
+.gr-warn { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px;
+  padding: 9px 14px; border-radius: 12px; font-size: 13px; background: #FEF3C7; color: #7C2D12; }
+.gr .gr-warn .adm-link { color: #9A3412; }
+.gr-m { color: var(--ink-faint); font-size: 12.5px; font-weight: 500; }
+.gr-bad { color: color-mix(in srgb, #DC2626 82%, var(--ink)); font-size: 12px; font-weight: 700; }
+.gr-ok { color: color-mix(in srgb, #16A34A 78%, var(--ink)); }
+.gr-funnel { display: flex; flex-direction: column; gap: 10px; }
+.gr-fhead { display: flex; align-items: baseline; gap: 10px; }
+.gr-fhead h2 { margin: 0; font-size: 15px; font-weight: 800; color: var(--ink); }
+.gr-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.gr-step { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.gr-step small { font-size: 12.5px; color: var(--ink-soft); }
+.gr-step b { font-size: 22px; line-height: 1; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+.gr-step > i { display: block; height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.gr-step > i > i { display: block; height: 8px; border-radius: 999px; }
+.gr-notes { display: flex; flex-wrap: wrap; gap: 8px; }
+.gr-notes:empty { display: none; }
+.gr-note { background: #FEF3C7; color: #7C2D12; border-radius: 8px; padding: 4px 10px; font-size: 12.5px; }
+.gr-note.plain { background: color-mix(in srgb, var(--ink) 5%, var(--card)); color: var(--ink-soft); }
+.gr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.gr-card { background: var(--card); border: 1px solid color-mix(in srgb, var(--gc) 22%, var(--line)); border-radius: 14px;
+  overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+.gr-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; color: #fff; background: var(--gc); }
+.gr-bar h2 { flex: 1; min-width: 0; margin: 0; font-size: 14.5px; font-weight: 800; color: #fff; }
+.gr-n { width: 24px; height: 24px; border-radius: 7px; flex: none; display: grid; place-items: center;
+  background: rgba(255,255,255,.24); font-size: 13px; font-weight: 800; }
+.gr-pill { flex: none; background: #fff; color: #475569; border-radius: 999px; padding: 2px 10px;
+  font-size: 12px; font-weight: 800; white-space: nowrap; }
+.gr-pill.on { color: #166534; }
+.gr-pill.wait { color: #9A3412; }
+.gr-pill.info { color: #5B21B6; }
+.gr-pill.bad { color: #B91C1C; }
+.gr-r { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap;
+  min-height: 40px; box-sizing: border-box; padding: 6px 12px; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--ink); }
+.gr-bar + .gr-r { border-top: 0; }
+.gr-r > span:first-child, .gr-r > label { flex: 1 1 130px; min-width: 0; }
+.gr-r > label { cursor: pointer; }
+.gr-r > b { font-weight: 800; text-align: right; }
+.gr-in { display: inline-flex; align-items: center; gap: 6px; }
+.gr-in em { font-style: normal; font-size: 12.5px; color: var(--ink-soft); white-space: nowrap; }
+.gr-in input { width: 62px; height: 30px; box-sizing: border-box; padding: 0 8px; border: 1.5px solid var(--line); border-radius: 8px;
+  font: inherit; font-size: 13.5px; font-weight: 700; text-align: center; color: var(--ink); background: var(--card); }
+.gr-in.wide { flex: 1 1 220px; max-width: 300px; }
+.gr-in.wide input { flex: 1; width: auto; min-width: 0; font-weight: 500; text-align: left; }
+.gr-in input:focus { outline: none; border-color: var(--gc); box-shadow: 0 0 0 3px color-mix(in srgb, var(--gc) 18%, transparent); }
+.gr-in input[aria-invalid="true"] { border-color: #DC2626; }
+.gr-save { height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--gc); color: #fff;
+  font: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; }
+.gr-save:disabled { opacity: .55; cursor: default; }
+.gr-links { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 14px; }
+.gr .gr-card .adm-link { color: color-mix(in srgb, var(--gc) 72%, var(--ink)); text-decoration: none; }
+.gr .switch { width: 44px; height: 26px; border: 0; padding: 0; background: #94A3B8; cursor: pointer; }
+.gr .switch > span { width: 20px; height: 20px; }
+.gr .switch.on { background: #15803D; }
+.gr .switch.on > span { transform: translateX(18px); }
+.gr .switch:disabled { cursor: default; }
+.gr-later { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; font-size: 13px; }
+.gr-later b { margin-right: 4px; font-size: 14px; }
+.gr-later span { background: color-mix(in srgb, var(--ink) 5%, var(--card)); border-radius: 999px; padding: 4px 11px; }
+.gr-later em { font-style: normal; color: var(--ink-faint); }
+/* Inside a Sheet, which is portalled to <body>: nothing below may lean on .adm or .gr. */
+.gr-tabs { display: inline-flex; gap: 4px; padding: 3px; margin: 0 0 10px; border-radius: 10px; background: color-mix(in srgb, var(--ink) 6%, var(--card)); }
+.gr-tabs button { height: 30px; padding: 0 14px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 13px; font-weight: 700; color: var(--ink-soft); cursor: pointer; }
+.gr-tabs button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.14); }
+.gr-mail { display: flex; flex-direction: column; gap: 4px; }
+.gr-mail small { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-faint); }
+.gr-mail b { font-size: 15px; color: var(--ink); }
+.gr-mail pre { margin: 8px 0 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--ink) 3%, var(--card));
+  font: inherit; font-size: 13.5px; line-height: 1.5; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 56vh; overflow: auto; }
+.gr-fails { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: 60vh; overflow: auto; }
+.gr-fails li { display: flex; flex-direction: column; gap: 2px; padding: 9px 2px; border-top: 1px solid var(--line); font-size: 13.5px; }
+.gr-fails li:first-child { border-top: 0; }
+.gr-fails span { color: var(--ink-soft); }
+.gr-fails small { color: var(--ink-faint); font-size: 12px; overflow-wrap: anywhere; }
+.gr-none { margin: 8px 0; }
+@media (max-width: 900px) { .gr-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) {
+  .gr-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gr-top { flex: 1 1 0; min-width: 0; }
+  .gr-in.wide { flex-basis: 100%; max-width: none; }
+}
