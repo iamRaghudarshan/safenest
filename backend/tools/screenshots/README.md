@@ -48,6 +48,33 @@ key made up on the spot. It is Python because a `.bat` that failed to set the
 key fell back to `backend/.env`, where the real one is. Read the note at the
 top of the file before changing it.
 
+## The pictures in the setup guide (`/guide`, "The steps in pictures")
+
+Six files, `guide-*-v1.webp`. From `backend/`:
+
+```bat
+rem 1. the throwaway, as a publisher (leave it running)
+venv\Scripts\python.exe tools\screenshots\demo_publisher.py
+
+rem 2. the form and the Welcome screen, from 8099 only
+venv\Scripts\python.exe tools\screenshots\guide_pictures.py <shots folder>
+
+rem 3. the setup window: it opens on this screen for two seconds
+venv\Scripts\python.exe tools\screenshots\guide_setup_window.py <shots folder>
+
+rem 4. cut them to the website's files, under a new version every time
+venv\Scripts\python.exe tools\screenshots\guide_pictures_cut.py <shots folder> storefront\img v2
+```
+
+A throwaway has no web address and no phone, so `guide_pictures.py` gives the
+Welcome screen those few answers in the browser (Priya,
+`your-name.safenesthub.in`, pairing code EXAMPLE1) and lets nothing but 8099 be
+asked for anything. `your-name` is in `cftunnel.RESERVED` because of these
+pictures. The form is filled in and never sent.
+
+Then change the six names and sizes in `guide.html`. A test checks them, and
+with the same shots the cutting tool gives the same files byte for byte.
+
 ## Four traps, each of which shipped a bad screenshot
 
 **Wrong field names fail silently.** The resource endpoints drop unknown keys and

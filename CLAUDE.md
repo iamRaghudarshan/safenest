@@ -1954,6 +1954,9 @@ before believing the Mac half cannot be built.**
       two seconds the way `tools/first_run_window_check.py` does, with
       `review_folder` answered by hand so the example folder is never looked
       for on the disk. It appears on the screen while it is photographed.
+      The three tools are `backend/tools/screenshots/guide_pictures.py`,
+      `guide_setup_window.py` and `guide_pictures_cut.py`; the README beside
+      them has the order.
     - A picture is a link to its own file. Pressing it opens it full size in
       the browser, where it can be zoomed: no script, so nothing to break.
     - From 940px the whole Welcome screen is shown with 3, 4 and 5 pinned on
