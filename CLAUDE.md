@@ -2158,6 +2158,42 @@ before believing the Mac half cannot be built.**
     computer and phone width, light and dark, every switch, a number out of
     range, a refused link, the three email readers, the failures list. Not
     seen: the page on the live site, which needs the owner's sign-in.
+- **The version on every page, small and light (`frontend/src/
+  appVersion.ts`).** Asked 31 December 2026: "display versions in all pages
+  light small font".
+  - The number is `version` from `GET /api/system/status`, which any
+    signed-in user may read. `useAppVersion()` asks once for the whole app
+    and keeps the answer. It gives `''` until the answer is known, and when
+    the answer is "0", and then nothing is drawn. `/api/health` says a fixed
+    "2.0" on purpose, because it needs no sign-in: never show that one.
+  - Three places, all inside the signed-in shell in `App.tsx`, so nothing
+    asks before sign-in. `.sb-ver` is the bottom of the side menu: it is
+    sticky, so it stays when the menu scrolls, and the narrow rail shows the
+    number only. `.tn-ver` is the right end of the top menu. `.tab-ver` is
+    one 20px line above the bottom bar at phone width.
+  - **`--tabbar-h` now includes that line, and `--ver-h` is the line alone**
+    (0px when there is none). Anything placed above the bottom bar by a fixed
+    number has to add `var(--ver-h, 0px)`, as `.drv-up`, `.selbar` and
+    `.nt-undo` do. Anything that uses `--tabbar-h` is already right.
+  - The line above the bottom bar is a SOLID strip in the page's own colour.
+    A see-through one (88% and a blur) let the coloured tiles show through
+    the words while the page scrolled.
+  - The colours are `--ver-ink`: `#667085` light, `#8A91A6` dark. Light, and
+    still about 4.5 to 1 on the page. The board's `#7C8798` was under that.
+  - Not shown: before sign-in, inside the sheet and document editors (they
+    return before the shell), over the photo or video viewer (it covers the
+    bar), and on a phone held sideways (under 500px of height).
+  - Profile → Licence & updates said a hard-coded "2.0". It reads the same
+    hook now.
+  - **The phone app has the same line** (`safenest-mobile`,
+    `lib/widgets/version_line.dart`, above the bottom bar in
+    `home_screen.dart`). It shows the PHONE APP's version, which is a
+    different number from the computer's. There, a page opened on top of the
+    tabs has no bottom bar, so it shows no version: that needs a pick before
+    it is built (TASKS F11).
+  - Seen on the throwaway (8099) only: every menu layout, light and dark,
+    phone width, sideways. Not seen: on the live site with the owner's
+    sign-in, or on a real phone.
 - **Low memory is the thing to check first on this PC.** Free memory went from
   1.9 GB to 0.3 GB within the hour while a browser tab held 2.3 GB. The video
   work was done one file at a time with 2 threads, and the site was checked

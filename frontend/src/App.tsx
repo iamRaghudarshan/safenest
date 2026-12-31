@@ -7,6 +7,7 @@ import { NavLink, useNav } from './nav'
 import { useAttention } from './attention'
 import { ConnectionBanner } from './Connection'
 import { api } from './api'
+import { useAppVersion } from './appVersion'
 import { getSettings, syncSubscription } from './notifications'
 import Login from './screens/Login'
 import Activation from './screens/Activation'
@@ -112,6 +113,7 @@ function Sidebar() {
   const { user, can } = useAuth()
   const { route } = useNav()
   const brand = useBranding()
+  const version = useAppVersion()
 
   // Every row carries its module's colour: a filled chip at rest, and the whole
   // row filled in that colour when it is the open page (Bold+, as on the phone).
@@ -176,8 +178,24 @@ function Sidebar() {
           Item('activity', 'Activity', IcCheck, '#16A34A'),
         ])}
       </nav>
+      {/* The version, small and light, at the bottom of the menu: the menu is
+          on every page, so the label is too. It stays in view when the menu
+          is long enough to scroll. The collapsed rail has room for the number
+          only. */}
+      {version && (
+        <div className="sb-ver" title={`Version ${version}`}>
+          <span className="sb-ver-w">Version </span>{version}
+        </div>
+      )}
     </aside>
   )
+}
+
+/** The version as one thin line just above the phone's bottom bar. Its own
+ *  component so the version is only asked for inside the signed-in shell. */
+function TabVersion() {
+  const version = useAppVersion()
+  return version ? <span className="tab-ver">Version {version}</span> : null
 }
 
 /** "5 min ago", "3 h ago", "2 Dec". */
@@ -365,6 +383,7 @@ function UserMenu() {
 function TopNav() {
   const { user, can } = useAuth()
   const { route } = useNav()
+  const version = useAppVersion()
   const btn = (key: string, label: string, Icon: (p: { className?: string }) => React.ReactElement, color: string) => (
     <NavLink key={key} to={key} className={`tn-item${route === key ? ' on' : ''}`} aria-current={route === key ? 'page' : undefined}
       style={{ '--nc': color } as React.CSSProperties}><span className="tn-ic"><Icon /></span>{label}</NavLink>
@@ -401,6 +420,9 @@ function TopNav() {
         { key: 'mail', label: 'Email / SMTP', Icon: IcMail, color: '#0284C7' },
         { key: 'activity', label: 'Activity', Icon: IcCheck, color: '#16A34A' },
       ])}
+      {/* With the menu across the top there is no side menu to carry the
+          version, so it sits at the right end of this bar. */}
+      {version && <span className="tn-ver">Version {version}</span>}
     </nav>
   )
 }
@@ -499,17 +521,30 @@ export default function App() {
     const el = tabbar.current
     // No bar on a drill-down screen: report 0 so content padding and the FAB
     // reclaim that space instead of leaving a mystery gap at the bottom.
+    const root = document.documentElement.style
     if (!el) {
-      document.documentElement.style.setProperty('--tabbar-h', '0px')
+      root.setProperty('--tabbar-h', '0px')
+      root.setProperty('--ver-h', '0px')
       return
     }
-    const publish = () => document.documentElement.style
-      .setProperty('--tabbar-h', `${Math.round(el.getBoundingClientRect().height)}px`)
+    // The version line sits just above the bar, outside its box, so its height
+    // is added here: everything that keeps clear of the bar keeps clear of the
+    // line too. --ver-h is the line alone, for the few bars placed by a fixed
+    // number instead of --tabbar-h. It is 0 while the version is not known and
+    // where the line is hidden (a phone held sideways, a computer).
+    const publish = () => {
+      const line = el.querySelector<HTMLElement>('.tab-ver')?.offsetHeight || 0
+      root.setProperty('--tabbar-h', `${Math.round(el.getBoundingClientRect().height) + line}px`)
+      root.setProperty('--ver-h', `${line}px`)
+    }
     publish()
     const ro = new ResizeObserver(publish)
     ro.observe(el)
+    // The line arrives a moment after the bar, when the version has been read.
+    const mo = new MutationObserver(publish)
+    mo.observe(el, { childList: true })
     window.addEventListener('orientationchange', publish)
-    return () => { ro.disconnect(); window.removeEventListener('orientationchange', publish) }
+    return () => { ro.disconnect(); mo.disconnect(); window.removeEventListener('orientationchange', publish) }
   }, [user, route])
 
   // Park the bar on the bottom of whatever is actually VISIBLE, re-measured live.
@@ -684,6 +719,7 @@ export default function App() {
           nothing can constrain it, so bottom:0 really is the bottom. */}
       {createPortal(
         <nav className="tabbar" ref={tabbar}>
+        <TabVersion />
         {tabs.map((t) => (
           <NavLink key={t.key} to={t.key} className={`tab ${activeTab === t.key ? 'on' : ''}`} aria-current={activeTab === t.key ? 'page' : undefined}>
             <span className="tab-ic">

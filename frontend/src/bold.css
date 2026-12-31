@@ -1913,7 +1913,7 @@ button.plan-row:hover { background: #f8fafc; }
 .drv-up-fails { margin: 0; padding: 0 0 0 16px; max-height: 120px; overflow-y: auto; font-size: 12px; color: #334155; }
 .drv-up-fails li { overflow-wrap: anywhere; }
 .drv-up-ok { background: #16a34a; color: #fff; padding: 6px 20px !important; }
-@media (max-width: 520px) { .drv-up { left: 12px; right: 12px; width: auto; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); } }
+@media (max-width: 520px) { .drv-up { left: 12px; right: 12px; width: auto; bottom: calc(76px + env(safe-area-inset-bottom, 0px) + var(--ver-h, 0px)); } }
 
 /* Sortable list header. */
 .doc-listhead .lh-sort { border: 0; background: none; padding: 0; font: inherit; font-size: inherit; font-weight: inherit; color: inherit;
@@ -2020,7 +2020,7 @@ button.plan-row:hover { background: #f8fafc; }
 .selbar .selbar-x:hover, .selbar .selbar-act:hover { background: rgba(255, 255, 255, .12); color: #fff; }
 .selbar .selbar-act.danger { color: #fca5a5; }
 .selbar .selbar-act.danger:hover { background: rgba(239, 68, 68, .22); color: #fff; }
-@media (max-width: 1023px) { .selbar { bottom: calc(76px + var(--safe-bottom, 0px)); } }
+@media (max-width: 1023px) { .selbar { bottom: calc(76px + var(--safe-bottom, 0px) + var(--ver-h, 0px)); } }
 
 /* No press-shrink on list rows: a row that jumps on every click reads as a glitch. */
 .as-list .doc-card:active, .doc-card:active { transform: none; }
@@ -2203,7 +2203,7 @@ button.plan-row:hover { background: #f8fafc; }
 .nt-undo button:hover { background: rgba(255, 255, 255, .1); }
 .nt-undo .x { color: #cbd5e1; display: grid; place-items: center; }
 .nt-undo .x svg { width: 15px; height: 15px; }
-@media (max-width: 1023px) { .nt-undo { left: 16px; right: 16px; bottom: calc(76px + var(--safe-bottom, 0px)); } }
+@media (max-width: 1023px) { .nt-undo { left: 16px; right: 16px; bottom: calc(76px + var(--safe-bottom, 0px) + var(--ver-h, 0px)); } }
 
 /* Edit labels */
 .nt-ledit { display: flex; flex-direction: column; }
@@ -3401,3 +3401,42 @@ html[data-sbcollapsed='1'] .sidebar .sb-sec .snav { justify-content: center; pad
   :root:not([data-theme='light']) .cp-buy b { color: #BBF7D0; }
   :root:not([data-theme='light']) .cp-buy div span { color: #86EFAC; }
 }
+
+/* ============================== The version, small and light, on every page
+   (docs/TASKS.md F11). Three places, one look: the bottom of the side menu,
+   the right end of the top menu, and one thin line above the phone's bottom
+   bar. A light grey that still reads: 4.5 to 1 or better on its ground. */
+:root { --ver-ink: #667085; --ver-line: #e3e6ee; }
+:root[data-theme='dark'] { --ver-ink: #8A91A6; --ver-line: rgba(255, 255, 255, .08); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) { --ver-ink: #8A91A6; --ver-line: rgba(255, 255, 255, .08); }
+}
+.sb-ver, .tn-ver, .tab-ver { font-size: 12px; font-weight: 500; letter-spacing: .02em; line-height: 1.2;
+  color: var(--ver-ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+@media (min-width: 1024px) {
+  /* The label carries the menu's bottom space, so it can stay stuck to the
+     bottom edge while a long menu scrolls behind it. */
+  .sidebar { padding-bottom: 0 !important; }
+  .sb-ver { position: sticky; bottom: 0; flex: none; margin: 8px -8px 0; padding: 9px 18px 11px;
+    background: inherit; border-top: 1px solid var(--ver-line); }
+  /* A gradient cannot be inherited into a strip this thin: take its bottom colour. */
+  html[data-sidebar='colour'] .sb-ver { background: color-mix(in srgb, var(--poso-800) 70%, var(--poso-600));
+    color: rgba(255, 255, 255, .74); border-top-color: rgba(255, 255, 255, .16); }
+  /* The collapsed rail has room for the number only. */
+  html[data-sbcollapsed='1'] .sidebar .sb-ver { padding: 9px 0 11px; text-align: center; font-size: 11px; letter-spacing: 0; }
+  html[data-sbcollapsed='1'] .sidebar .sb-ver-w { display: none; }
+  .tn-ver { margin-left: auto; padding: 0 2px 0 12px; }
+}
+
+/* One thin line just above the phone's bottom bar. It hangs outside the bar's
+   box, so the bar itself is exactly as it was. App.tsx adds the line's height
+   to --tabbar-h, which is what keeps every page clear of it, and publishes
+   the line alone as --ver-h. The line draws the hairline between itself and
+   the bar, because it covers the bar's own. It is the page's own colour and
+   not see-through: frosted like the bar, the coloured tiles of a page showed
+   through behind the words while it scrolled. */
+.tab-ver { position: absolute; left: 0; right: 0; bottom: 100%; height: 20px; box-sizing: border-box;
+  display: grid; place-items: center; border-bottom: 0.5px solid var(--line); background: var(--bg); }
+/* A phone held sideways has too little height to spend any on this. */
+@media (orientation: landscape) and (max-height: 500px) { .tab-ver { display: none; } }

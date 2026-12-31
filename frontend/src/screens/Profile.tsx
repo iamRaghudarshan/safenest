@@ -14,6 +14,7 @@ import { getTheme, applyTheme, type Theme, ACCENTS, getAccent, applyAccent, getT
 import { fmtDateTime, fmtTime } from '../format'
 import { SettingsGroup, SettingsRow, SettingsBlock, SettingsDisclosure, settingsGlyph } from '../settings'
 import { appName, brand as brandStore, useBranding, type Branding } from '../branding'
+import { useAppVersion } from '../appVersion'
 import { ConnectionRow } from '../components/ConnectionSwitch'
 import {
   BUILD_ID, checkForUpdate, clearAppCache, formatBytes, storageInfo, type StorageInfo,
@@ -42,6 +43,7 @@ export default function Profile() {
   // it are read again: the window may just have set a web address up.
   const [devKey, setDevKey] = useState(0)
   const brand = useBranding()
+  const version = useAppVersion()
 
   function changeTheme(t: Theme) { setTheme(t); applyTheme(t) }
   const [accent, setAccent] = useState<Accent>(getAccent())
@@ -223,7 +225,9 @@ export default function Profile() {
           <MyLicence />
           <ThisApp />
           <p className="muted" style={{ textAlign: 'center', fontSize: 12, margin: '4px 0 2px' }}>
-            {brand.app_name} 2.0 · build {BUILD_ID} · {isStandalone() ? 'installed app' : 'browser tab'}
+            {/* The real version, the same one the small label on every page
+                shows. This line said "2.0" on every copy, whatever ran. */}
+            {brand.app_name}{version ? ` ${version}` : ''} · build {BUILD_ID} · {isStandalone() ? 'installed app' : 'browser tab'}
           </p>
           {/* Name and year both read from live values: a renamed app must not
               keep asserting copyright under its old name. */}

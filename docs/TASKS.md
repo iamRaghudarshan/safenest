@@ -221,8 +221,9 @@ Where the old chat list went:
 Eight things, the two videos on the website, and one admin page that tracks
 all of it with controls. The owner picked the design on 31 December 2026
 ("ok do it"; canvas "SafeNest videos and Growth page", 5 boards). The screens
-are built one piece at a time: the website (done), the Growth page (F9,
-done), the version label (F11). Delete the canvas when all three are built.
+were built one piece at a time: the website (done), the Growth page (F9,
+done), the version label (F11, done in the web app; written in the phone app,
+which waits for "build"). The canvas is deleted, as all three are built.
 
 **Where it stands (31 December 2026):** everything that needs no screen is
 built and live, behind switches that are all off: `app/growth.py`, 149 tests
@@ -230,8 +231,11 @@ in `tests/test_growth.py`. The website part is done and live: the advert on
 the home page, the how-to video on the guide, the guide in 5 steps (F3, F10),
 and the words about "how the link comes" follow the No waiting switch (F1).
 The Growth page is done and live: Administration → Growth, with every switch
-and number (F9). What is left is the version label (F11), the pay page (F5),
-the guide pictures (F3), and the things only the owner can give (F4, F5).
+and number (F9). The version shows on every page of the web app (F11, live).
+What is left: a phone build for the phone app's version line, and a pick of
+where the version goes on its pages that have no bottom bar (F11); the pay
+page (F5); the guide pictures (F3); and the things only the owner can give
+(F4, F5).
 
 **F1 changes a rule, so it is built switched off.** On 23 December the owner
 ruled out any self-serve or instant trial: each request is approved by hand
@@ -253,7 +257,7 @@ changes only when the owner turns the switch on.
 | F8 | Website watcher: one check a minute, every failure kept with its reason | **Done 31 December 2026 (live).** `app/sitewatch.py`, tables `site_days` and `site_outages`, `GET /api/admin/site-watch`, 13 tests. Its screen is card 8 of the Growth page (up time, the last failure, "All failures"). **The email to the owner on a long failure is built, switched OFF** (after 5 minutes down; one email for each failure) | The owner turns the email on |
 | F9 | A Growth page in Administration: every item above with its numbers and its switches | **The numbers and the switches are built and live** (`GET` and `PUT /api/admin/growth`; every change is written to the audit log with who made it). Added 31 December 2026 for the page: people using it now, licences ending in 30 days, and `GET /api/admin/growth/email/{which}`, which gives each Growth email as it would be written today, sent to nobody. **The page is done 31 December 2026 (live): Administration → Growth** (`screens/Growth.tsx`; on a phone, Profile → Administration → Growth). The road from asking to using, then 8 cards with their switches and numbers, and "Read the email" beside each email. A number or a link is saved only by its Save button; the three switches that email customers ask first. Where the picked design showed something the server does not have, the page says what is true instead: the store links are "kept, not used yet", the UPI pay page and "mark as paid" are "not made yet", renewal has no switch, the watcher is always on. Pressed on a throwaway copy (computer and phone width, light and dark): every switch, the number range, a refused link, the three email readers, the failures list. Not seen: the page on the live site with real numbers (it needs the owner's sign-in), and with email set up | Nothing. Store links, the pay page and guide pictures fill in as F3, F4, F5 are done |
 | F10 | The guide in 5 steps instead of 6, because both videos say "step 1 of 5" | **Done 31 December 2026 (live).** Asking and the email are one step now. Step 1's words follow the No waiting switch | Nothing |
-| F11 | The version on every page, small and light, in the web app and the phone app (asked 31 December 2026) | Designed (board 5 of the canvas): the bottom of the left menu on a computer; one thin line above the bottom bar on a phone, in both the web app and the phone app. Only after sign-in. Not on the photo viewer or inside the editors. Picked, not built yet | The phone part needs "build" |
+| F11 | The version on every page, small and light, in the web app and the phone app (asked 31 December 2026) | **Web app: done 31 December 2026 (live).** "Version 3.50" at the bottom of the left menu (it stays there when the menu scrolls; the narrow rail shows the number only), at the right end of the top menu, and as one thin line above the bottom bar at phone width. Only after sign-in. Not inside the editors, not over the photo or video viewer, not on a phone held sideways. Profile → Licence & updates said a fixed "2.0" on every copy and now says the real version. Seen on a throwaway copy: every menu layout, light and dark, phone width. Not seen: on the live site with the owner's sign-in, or on a real phone. **Phone app: written 31 December 2026, not built** (`safenest-mobile`, commit only). The same thin line above the bottom bar, on every tab, showing the phone app's own version (2.0.16 now), which is a different number from the computer's. Analyze clean, the whole test suite passes (1638), seen in the pictures of the shell. Untested on a device. **Open:** in the phone app a page opened on top of the tabs has no bottom bar, so it shows no version. Where it goes there needs a pick (a design first) | "build" for the phone app. A pick for the phone pages without the bottom bar |
 
 Asked about, not asked for: the spare copy in one press, a Windows
 code-signing certificate (see E4), and a Docker image for NAS and Linux.
