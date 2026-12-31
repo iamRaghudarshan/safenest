@@ -142,7 +142,7 @@ def test_store_required_pages_are_served():
     app.include_router(storefront.pages)
     c = TestClient(app)
     for path, words in (("/privacy", "Privacy Policy"), ("/delete-account", "Delete your SafeNest account"),
-                        ("/guide", "Set up SafeNest in 6 easy steps")):
+                        ("/guide", "Set up SafeNest in 5 easy steps")):
         r = c.get(path)
         assert r.status_code == 200 and words in r.text
 

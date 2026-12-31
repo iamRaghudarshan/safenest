@@ -310,6 +310,17 @@ def public_download_meta(request: Request, db: Session = Depends(get_db)):
     return {"app_name": app_name(db), "platforms": plats}
 
 
+def _no_waiting(db: Session, cfg: dict) -> bool:
+    """Is the "no waiting" road open right now (growth.py, F1)?
+
+    It needs the owner's switch, working email, and a public address for the
+    link in that email. Asked in two places that must agree: the answer the
+    form gets, and the sentences the pages show (_page_flags).
+    """
+    return bool(cfg["no_waiting"]["on"] and mailer.is_configured(db)
+                and weburl.public_url(db))
+
+
 @public.post("/licence-request")
 def request_licence(request: Request, body: dict = Body(...),
                     db: Session = Depends(get_db)):
@@ -336,8 +347,7 @@ def request_licence(request: Request, body: dict = Body(...),
     # It needs working email and a public address for the link; without either
     # this is the old road, where a person approves.
     cfg = growth.read(db)
-    no_wait = bool(cfg["no_waiting"]["on"] and mailer.is_configured(db)
-                   and weburl.public_url(db))
+    no_wait = _no_waiting(db, cfg)
     if existing and no_wait:
         # Asking again is how somebody whose first email went astray gets
         # another. Once an hour at most, and never after they confirmed, so
@@ -732,12 +742,37 @@ def _sign_in_here(html: str, db: Session) -> str:
     return html.replace('href="/"', f'href="{base}/"')
 
 
+def _page_flags(db: Session) -> dict[str, bool]:
+    """Which of a page's optional parts show right now (growth.page_parts)."""
+    cfg = growth.read(db)
+    return {"video-home": bool(cfg["videos"]["home"]) and growth.video_ready("advert"),
+            "video-guide": bool(cfg["videos"]["guide"]) and growth.video_ready("how-to"),
+            "confirm": _no_waiting(db, cfg)}
+
+
+def _with_parts(html: str, db: Session) -> str:
+    """The page as the owner's switches on the Growth screen say it should read.
+
+    A fault here must never take the website down with it. The file as it
+    stands is a whole and true page (both videos shown, and the words for a
+    person approving each request), so that is what is served when the
+    switches cannot be read.
+    """
+    try:
+        return growth.page_parts(html, _page_flags(db))
+    except Exception as exc:
+        db.rollback()
+        print(f"[site] could not read the page switches, serving the page as written: {exc}")
+        return html
+
+
 @pages.get("/get", include_in_schema=False)
 def storefront_page(db: Session = Depends(get_db)):
     """The download / request-a-licence landing page."""
     if _PAGE.is_file():
         _track_visit(db)
-        return HTMLResponse(_sign_in_here(_PAGE.read_text(encoding="utf-8"), db))
+        html = _with_parts(_PAGE.read_text(encoding="utf-8"), db)
+        return HTMLResponse(_sign_in_here(html, db))
     raise HTTPException(404, "The storefront page is not available.")
 
 
@@ -764,10 +799,14 @@ def delete_account_page():
 
 
 @pages.get("/guide", include_in_schema=False)
-def guide_page():
-    """Setting SafeNest up, in six steps. Every button it names is a real one:
-    the words come from Welcome.tsx, the phone app and onboarding.ready_email."""
-    return _legal("guide")
+def guide_page(db: Session = Depends(get_db)):
+    """Setting SafeNest up, in five steps, with the how-to video above them.
+    Every button it names is a real one: the words come from Welcome.tsx, the
+    phone app, onboarding.ready_email and growth.confirm_email."""
+    path = _LEGAL["guide"]
+    if path.is_file():
+        return HTMLResponse(_with_parts(path.read_text(encoding="utf-8"), db))
+    raise HTTPException(404, "This page is not available.")
 
 
 def _legal(name: str):
@@ -786,6 +825,20 @@ _SCRIPT = _PAGE.parent / "storefront.js"
 def storefront_script():
     if _SCRIPT.is_file():
         return Response(_SCRIPT.read_text(encoding="utf-8"),
+                        media_type="application/javascript")
+    raise HTTPException(404, "Not found")
+
+
+# The play button of the two videos, shared by the home page and the guide.
+# A file of its own because the guide must not load storefront.js: that one
+# rewrites the page title and fills grids only the home page has.
+_VIDEO_SCRIPT = _PAGE.parent / "storefront-video.js"
+
+
+@pages.get("/storefront-video.js", include_in_schema=False)
+def storefront_video_script():
+    if _VIDEO_SCRIPT.is_file():
+        return Response(_VIDEO_SCRIPT.read_text(encoding="utf-8"),
                         media_type="application/javascript")
     raise HTTPException(404, "Not found")
 

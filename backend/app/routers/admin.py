@@ -219,6 +219,17 @@ def growth_overview(admin: User = Depends(require_admin), db: Session = Depends(
     return _growth().overview(db)
 
 
+@router.get("/growth/email/{which}")
+def growth_email(which: str, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """One of the Growth emails as it would be written today, for the owner to
+    read before turning its switch on. Sent to nobody (growth.sample_email)."""
+    growth = _growth()
+    try:
+        return growth.sample_email(db, which[:20])
+    except KeyError:
+        raise HTTPException(404, "There is no such email.")
+
+
 @router.put("/growth")
 def growth_save(request: Request, body: dict = Body(...),
                 admin: User = Depends(require_admin), db: Session = Depends(get_db)):

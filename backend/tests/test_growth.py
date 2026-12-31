@@ -10,6 +10,10 @@ What is pinned here, by the item in docs/TASKS.md section F:
   F2             the follow-up goes to people who got the link and did not
                  download, twice at most, and never at night
   F3             the videos are served in pieces, and plays are counted
+  F3, F10        each page shows its video until the owner switches it off;
+                 the guide has 5 steps; the words about how the link comes
+                 follow "no waiting"; a fault in the switches serves the page
+                 as it is written
   F6             the reminders before the end need a way to pay, and go once
                  for each end date
   F7             a renewal reaches the copy by itself, keeps the family's
@@ -21,6 +25,7 @@ Run from backend/:  venv/Scripts/python.exe -m pytest tests/test_growth.py -q
 from __future__ import annotations
 
 import re
+import struct
 import time
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -570,10 +575,10 @@ def test_a_wrong_rule_cannot_email_everybody_at_once(db, keys, mail):
 def test_the_email_only_promises_a_video_the_guide_really_has(db, keys, mail, monkeypatch):
     lic = _lic(db)
     links = {"windows": BASE + "/api/public/my-copy/t/windows"}
-    monkeypatch.setattr(growth, "guide_has_video", lambda: False)
+    monkeypatch.setattr(growth, "guide_has_video", lambda db=None: False)
     _, text, html = growth.followup_email(db, lic, links, 1)
     assert "Read the short guide." in text and "video" not in text + html
-    monkeypatch.setattr(growth, "guide_has_video", lambda: True)
+    monkeypatch.setattr(growth, "guide_has_video", lambda db=None: True)
     _, text, html = growth.followup_email(db, lic, links, 1)
     assert "Watch the 2-minute video." in text and f'href="{BASE}/guide"' in html
 
@@ -767,6 +772,140 @@ def test_play_counting_has_a_ceiling_of_its_own(db, site):
         assert site.post("/api/public/video-play", json={"video": "advert"}).status_code == 200
     assert site.post("/api/public/video-play", json={"video": "advert"}).status_code == 429
     assert growth.counted(db, "play:advert") == 20
+
+
+# ------------------------------------ F3, F10: the videos on the two pages
+STORE = growth.VIDEO_DIR.parent
+MARKED = ('<p>Always.</p>'
+          '<!--if:video-home--><section id="watch">advert</section><!--/if:video-home-->'
+          '<p>Link <!--else:confirm-->once approved.<!--/else:confirm-->'
+          '<!--if:confirm: once you confirm.--></p>'
+          '<!--else:video-home: <p>No video today.</p>-->'
+          '<!--if:other-->left alone<!--/if:other-->')
+
+
+def test_a_marked_part_of_a_page_is_kept_or_cut_by_its_switch():
+    as_written = growth.page_parts(MARKED, {"video-home": True, "confirm": False})
+    assert as_written == ('<p>Always.</p><section id="watch">advert</section>'
+                          '<p>Link once approved.</p>'
+                          '<!--if:other-->left alone<!--/if:other-->')
+    the_other_way = growth.page_parts(MARKED, {"video-home": False, "confirm": True})
+    assert the_other_way == ('<p>Always.</p><p>Link once you confirm.</p>'
+                             '<p>No video today.</p>'
+                             '<!--if:other-->left alone<!--/if:other-->')
+    assert growth.page_parts(MARKED, {}) == MARKED          # nothing asked, nothing touched
+
+
+@pytest.mark.parametrize("page", ["index.html", "guide.html"])
+def test_every_mark_on_the_real_pages_is_one_the_server_knows(page):
+    """A mark with a typo in it is never cut and never shown: it would stay in
+    the page for good, as a comment or as a part no switch can take away."""
+    html = (STORE / page).read_text(encoding="utf-8")
+    names = set(re.findall(r"<!--/?(?:if|else):([a-z]+(?:-[a-z]+)*)", html))
+    assert names and names <= {"video-home", "video-guide", "confirm"}
+    for flags in ({"video-home": True, "video-guide": True, "confirm": False},
+                  {"video-home": False, "video-guide": False, "confirm": True}):
+        assert not re.search(r"<!--/?(?:if|else):", growth.page_parts(html, flags)), page
+
+
+def test_the_home_page_shows_the_advert_until_it_is_switched_off(db, site):
+    page = site.get("/get").text
+    assert 'data-video="advert"' in page and "/storefront-video/safenest-advert.mp4" in page
+    assert 'preload="none"' in page                         # nothing loads before Play
+    assert "/storefront-video.js" in page and "<!--if:" not in page and "<!--else:" not in page
+
+    growth.save(db, {"videos": {"home": False}})
+    page = site.get("/get").text
+    assert "safenest-advert" not in page and "/storefront-video.js" not in page
+    assert 'id="keep"' in page and 'id="licence"' in page   # the rest of the page is whole
+
+
+def test_the_guide_shows_the_how_to_video_until_it_is_switched_off(db, site):
+    def lead(html):
+        return re.search(r'<p class="lead">(.*?)</p>', html, re.S).group(1)
+
+    page = site.get("/guide").text
+    assert 'data-video="how-to"' in page and "/storefront-video/safenest-how-to.mp4" in page
+    assert lead(page) == "You do this once. Watch the video, or follow the steps."
+    assert page.count('<li class="st" id="step-') == 5 == growth.guide_steps()
+    assert growth.guide_has_video(db) is True
+
+    growth.save(db, {"videos": {"guide": False}})
+    page = site.get("/guide").text
+    assert "safenest-how-to" not in page and "<video" not in page and "<script" not in page
+    assert lead(page) == "You do this once. Each step tells you what to press."
+    assert page.count('<li class="st" id="step-') == 5 and 'class="quick"' in page
+    # No email may promise a video the page no longer shows, though the file has it.
+    assert growth.guide_has_video(db) is False and growth.guide_has_video() is True
+    # The home page stops promising it too.
+    assert "with a 2-minute video" not in site.get("/get").text
+
+
+def test_the_pages_say_how_the_link_comes_and_follow_the_switch(db, keys, mail, site):
+    home, guide = site.get("/get").text, site.get("/guide").text
+    assert "comes by email once the request is approved. It is free" in home
+    assert "We reply by email, usually within a day." in home
+    assert "comes by email, usually within a day. The Android app link" in guide
+    assert _ask(site).json()["confirm"] is False
+
+    growth.save(db, {"no_waiting": {"on": True}})
+    home, guide = site.get("/get").text, site.get("/guide").text
+    assert "comes by email as soon as you confirm your address. It is free" in home
+    assert "Then press the button in our email, and your download link follows." in home
+    assert "once the request is approved. It is free" not in home
+    assert ("Press the button in that email, and your download link comes by email too. "
+            "The Android app link") in guide
+    assert "usually within a day" not in guide
+    # The form's answer and the words on the page come from one rule.
+    assert _ask(site, email="second@example.in").json()["confirm"] is True
+    # Both sentences for after the form are in the page; the answer picks one.
+    assert 'id="req-ok"' in home and 'id="req-ok-confirm"' in home
+    assert "<b>Confirm my email</b>" in home and "Confirm my email" in mail[-1].html
+
+
+def test_a_fault_in_the_switches_never_takes_a_page_down(db, site, monkeypatch):
+    def broken(db):
+        raise RuntimeError("no settings today")
+    monkeypatch.setattr(growth, "read", broken)
+    for path, mark in (("/get", 'data-video="advert"'), ("/guide", 'data-video="how-to"')):
+        r = site.get(path)
+        assert r.status_code == 200 and mark in r.text      # the page as it is written
+
+
+def test_the_play_button_is_a_file_of_its_own_because_the_pages_may_carry_no_script(site):
+    r = site.get("/storefront-video.js")
+    assert r.status_code == 200 and "javascript" in r.headers["content-type"]
+    assert "/api/public/video-play" in r.text
+    # The site's policy is script-src 'self': script written into a page, or an
+    # onclick on a button, is blocked by the browser and simply does nothing.
+    for page in ("index.html", "guide.html"):
+        html = (STORE / page).read_text(encoding="utf-8")
+        assert not re.search(r"<script(?![^>]*\bsrc=)(?![^>]*application/ld\+json)", html), page
+        assert not re.search(r"\son[a-z]+=\"", html), page
+        assert 'src="/storefront-video.js' in html, page
+
+
+def _seconds(mp4: bytes) -> float:
+    """The length an .mp4 says it has (its mvhd box)."""
+    at = mp4.find(b"mvhd")
+    if mp4[at + 4] == 1:
+        scale, length = struct.unpack(">IQ", mp4[at + 24:at + 36])
+    else:
+        scale, length = struct.unpack(">II", mp4[at + 16:at + 24])
+    return length / scale
+
+
+@pytest.mark.parametrize("page, key", [("index.html", "advert"), ("guide.html", "how-to")])
+def test_the_length_printed_beside_the_play_button_is_the_real_one(page, key):
+    """Made again a little longer or shorter, a video must not keep its old
+    "1:27" on the page."""
+    html = (STORE / page).read_text(encoding="utf-8")
+    box = html.split(f'data-video="{key}"')[1].split("</figure>")[0]
+    shown = re.search(r'<span class="vid-len" hidden>(\d+):(\d\d)</span>', box)
+    real = int(_seconds((growth.VIDEO_DIR / f"{growth.VIDEOS[key]}.mp4").read_bytes()))
+    assert int(shown.group(1)) * 60 + int(shown.group(2)) == real
+    assert f"/storefront-video/{growth.VIDEOS[key]}.webp" in box    # its cover picture
+    assert f"/storefront-video/{growth.VIDEOS[key]}.vtt" in box     # its subtitles
 
 
 # ------------------------------------------------- F7: renewal by itself
@@ -1060,14 +1199,51 @@ def test_the_page_gets_every_item_with_its_numbers(db, keys, mail, site):
     assert site.get("/api/admin/growth").status_code in (401, 403)
     body = site.get("/api/admin/growth", headers=head).json()
     assert body["settings"] == growth.DEFAULTS and body["mail_ready"] is True
-    assert set(body) == {"settings", "limits", "mail_ready", "funnel", "no_waiting", "followup",
-                         "videos", "guide", "payment", "expiry", "renewal", "watch"}
+    assert set(body) == {"settings", "limits", "mail_ready", "funnel", "using_now", "no_waiting",
+                         "followup", "videos", "guide", "payment", "expiry", "renewal", "watch"}
+    assert body["using_now"] == 0 and body["expiry"] == {"sent_30": 0, "ending_30": 0}
     assert body["limits"]["no_waiting.days"] == [7, 3650]
     assert set(body["videos"]) == {"advert", "how-to"} and body["videos"]["advert"]["ready"] is True
     assert body["payment"] == {"ready": False, "page_ready": False, "to_check": 0}
     assert body["renewal"] == {"from_version": "3.51", "copies": 0, "ready": 0}
     assert body["guide"]["steps"] == growth.guide_steps() and body["guide"]["video_steps"] == 5
     assert body["watch"]["checks"] == 0
+
+
+def test_using_it_now_and_ending_soon_count_live_licences_only(db, keys, mail):
+    day = NOW.date()
+    _lic(db, kid="L-U1", last_seen_at=NOW - timedelta(days=1), expires_on=day + timedelta(days=10))
+    _lic(db, kid="L-U2", last_seen_at=NOW - timedelta(days=13), expires_on=day + timedelta(days=30))
+    _lic(db, kid="L-U3", last_seen_at=NOW - timedelta(days=20), expires_on=day + timedelta(days=31))
+    _lic(db, kid="L-U4", expires_on=day - timedelta(days=1))             # never opened, already over
+    _lic(db, kid="L-U5", last_seen_at=NOW, expires_on=day, revoked_at=NOW)     # withdrawn
+    _lic(db, kid="L-U6", last_seen_at=NOW, expires_on=None)              # never ends
+    assert growth.using_now(db, NOW) == 3                   # U1, U2, U6
+    assert growth.ending_soon(db, NOW) == 2                 # U1, U2
+
+
+@pytest.mark.parametrize("which, words", [
+    ("confirm", "Confirm my email"), ("followup1", "Your copy is ready"),
+    ("followup2", "This is our last reminder."), ("expiry1", "14 days left"),
+    ("expiry2", "3 days left"), ("site-down", "has not answered for 5 minutes")])
+def test_the_owner_can_read_each_email_before_turning_it_on(db, keys, mail, site, which, words):
+    head = _admin(db)
+    r = site.get(f"/api/admin/growth/email/{which}", headers=head)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["which"] == which and body["subject"] and "<html" in body["html"].lower()
+    assert words in body["subject"] + body["text"]
+    assert "Priya" in body["text"] or which == "site-down"
+    assert mail == []                                       # read, and sent to nobody
+    assert db.query(License).count() == 0 and db.query(LicenceRequest).count() == 0
+
+
+def test_an_email_that_does_not_exist_cannot_be_read(db, keys, mail, site, monkeypatch):
+    head = _admin(db)
+    assert site.get("/api/admin/growth/email/everything", headers=head).status_code == 404
+    assert site.get("/api/admin/growth/email/confirm").status_code in (401, 403)
+    monkeypatch.setattr(settings, "license_signing_key_hex", "")       # a customer's copy
+    assert site.get("/api/admin/growth/email/confirm", headers=head).status_code == 409
 
 
 def test_copies_that_can_renew_by_themselves_are_counted_by_version(db, keys, mail):

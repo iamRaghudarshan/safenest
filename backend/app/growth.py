@@ -254,19 +254,52 @@ def _guide_page() -> str:
         return ""
 
 
-def guide_has_video() -> bool:
+def guide_has_video(db=None) -> bool:
     """Does the setup guide show the how-to video right now?
 
     Read from the page itself, so an email never promises a video the page
-    does not have.
+    does not have. With a session the owner's switch is asked as well: a video
+    that is switched off is cut out as the page is served (page_parts).
     """
-    return f"storefront-video/{VIDEOS['how-to']}" in _guide_page() and video_ready("how-to")
+    if not (f"storefront-video/{VIDEOS['how-to']}" in _guide_page() and video_ready("how-to")):
+        return False
+    return db is None or bool(read(db)["videos"]["guide"])
 
 
 def guide_steps() -> int:
     """How many steps the setup guide has right now, counted on the page. The
     videos say "step 1 of 5"; the Growth page shows when the guide disagrees."""
     return len(re.findall(r'<li class="st" id="step-\d+"', _guide_page()))
+
+
+# The website's two pages have parts that show only sometimes: a video the
+# owner can switch off, and the sentences that change with "no waiting". Each
+# such part is marked in the page file itself, in one of two ways:
+#
+#   <!--if:NAME-->shown as the file stands<!--/if:NAME-->
+#   <!--else:NAME: kept inside a comment, so hidden as the file stands-->
+#
+# and the same two with the words swapped (<!--else:NAME-->...<!--/else:NAME-->
+# and <!--if:NAME: ...-->). So the file, opened exactly as it is, is one whole
+# and true page: the one for every switch as it was on the day the page was
+# written. page_parts() turns it into the other one when a switch says so.
+# A hidden part cannot hold a comment of its own, and parts do not nest.
+_PART_NAME = r"([a-z]+(?:-[a-z]+)*)"                 # video-home, confirm
+_PART = re.compile(r"<!--(if|else):" + _PART_NAME + r"-->(.*?)<!--/\1:\2-->", re.S)
+_PART_HIDDEN = re.compile(r"<!--(if|else):" + _PART_NAME + r":\s(.*?)-->", re.S)
+
+
+def page_parts(html: str, flags: dict[str, bool]) -> str:
+    """The page with each marked part kept or cut, by the switches in `flags`.
+
+    A part whose name is not in `flags` is left exactly as it was written.
+    """
+    def shown(m: re.Match) -> str:
+        branch, name, inner = m.group(1), m.group(2), m.group(3)
+        if name not in flags:
+            return m.group(0)
+        return inner if (branch == "if") == bool(flags[name]) else ""
+    return _PART_HIDDEN.sub(shown, _PART.sub(shown, html))
 
 
 # --------------------------------------------------------- F1: no waiting
@@ -454,7 +487,7 @@ def followup_email(db, lic: License, links: dict[str, str], which: int) -> tuple
     mine = plats[0]
     name_of = lambda p: onboarding.PLATFORM_NAMES.get(p, p.title())   # noqa: E731
     lead = "Your copy is ready, but it is not downloaded yet. Setting it up takes about 5 minutes."
-    if guide_has_video():
+    if guide_has_video(db):
         see, see_link = "Want to see it first?", "Watch the 2-minute video."
     else:
         see, see_link = "Want to see the steps first?", "Read the short guide."
@@ -806,6 +839,66 @@ def renewal_state(db) -> dict:
     return {"from_version": RENEWS_BY_ITSELF_FROM, "copies": len(seen), "ready": ready}
 
 
+def using_now(db, now: datetime, days: int = 14) -> int:
+    """Copies that checked in during the last `days`: families really using it."""
+    return int(db.query(func.count(License.id))
+               .filter(License.revoked_at.is_(None),
+                       License.last_seen_at >= now - timedelta(days=days)).scalar() or 0)
+
+
+def ending_soon(db, now: datetime, days: int = 30) -> int:
+    """Licences whose time runs out within `days` (the ones F6 will write to)."""
+    today = now.date()
+    return int(db.query(func.count(License.id))
+               .filter(License.revoked_at.is_(None), License.expires_on.isnot(None),
+                       License.expires_on >= today,
+                       License.expires_on <= today + timedelta(days=days)).scalar() or 0)
+
+
+#: The emails the owner can read on the Growth page before turning one on.
+SAMPLES = ("confirm", "followup1", "followup2", "expiry1", "expiry2", "site-down")
+
+
+def sample_email(db, which: str, now: datetime | None = None) -> dict:
+    """One of the Growth emails as it would be written today, to a made-up
+    person, for the owner to read before turning its switch on.
+
+    Built by the same functions that build the real ones, from the settings as
+    they stand, and sent to nobody. KeyError for a name that is not in SAMPLES.
+    """
+    if which not in SAMPLES:
+        raise KeyError(which)
+    now = now or ist.now()
+    cfg = read(db)
+    base = weburl.public_url(db).rstrip("/") or "https://example.com"
+    who = {"name": "Priya Sharma", "email": "priya@example.in"}
+    if which == "confirm":
+        subject, text, html = confirm_email(
+            db, LicenceRequest(**who), f"{base}/api/public/confirm/example", cfg)
+    elif which.startswith("followup"):
+        n = int(which[-1])
+        born = now - timedelta(days=cfg["followup"]["first_days" if n == 1 else "second_days"])
+        lic = License(key_id="L-EXAMPLE", issued_on=born.date(), created_at=born,
+                      expires_on=born.date() + timedelta(days=183), **who)
+        links = {p: f"{base}/api/public/my-copy/example/{p}" for p in ("windows", "mac")}
+        subject, text, html = followup_email(db, lic, links, n)
+    elif which.startswith("expiry"):
+        n = int(which[-1])
+        left = int(cfg["expiry"]["first_days" if n == 1 else "second_days"])
+        ends = now.date() + timedelta(days=left)
+        born = datetime.combine(ends - timedelta(days=183), datetime.min.time())
+        lic = License(key_id="L-EXAMPLE", issued_on=born.date(), created_at=born,
+                      expires_on=ends, **who)
+        url = pay_url(db, lic, cfg) or "https://example.com/pay"
+        subject, text, html = expiry_email(db, lic, n, left, url, int(cfg["payment"]["price"]), now)
+    else:
+        down = SiteOutage(started_at=now - timedelta(minutes=int(cfg["watch"]["minutes"])),
+                          ended_at=None, what="outside",
+                          detail="An example: the public address answered with error 530.")
+        subject, text, html = site_alert_email(db, down, now)
+    return {"which": which, "subject": subject, "text": text, "html": html}
+
+
 def overview(db, now: datetime | None = None) -> dict:
     """Everything the Growth page shows: the settings and the numbers."""
     from . import sitewatch
@@ -821,6 +914,7 @@ def overview(db, now: datetime | None = None) -> dict:
         "limits": {f"{s}.{k}": list(v) for (s, k), v in LIMITS.items()},
         "mail_ready": mailer.is_configured(db),
         "funnel": funnel(db, now),
+        "using_now": using_now(db, now),
         "no_waiting": {
             "issued_today": how_many(db, "auto_issue", since=midnight),
             "issued_30": how_many(db, "auto_issue", since=month),
@@ -836,7 +930,8 @@ def overview(db, now: datetime | None = None) -> dict:
                   "has_video": guide_has_video()},
         "payment": {"ready": pay_ready(cfg), "page_ready": PAY_PAGE_READY, "to_check": 0},
         "expiry": {"sent_30": how_many(db, "expiry1", since=month)
-                              + how_many(db, "expiry2", since=month)},
+                              + how_many(db, "expiry2", since=month),
+                   "ending_30": ending_soon(db, now)},
         "renewal": renewal_state(db),
         "watch": sitewatch.summary(db, now),
     }

@@ -2056,17 +2056,32 @@ before believing the Mac half cannot be built.**
   - `GET /api/admin/site-watch` returns the week and the last 50 failures. It
     has no screen yet. Both tables are new, so `create_all` makes them and the
     ALTER list is not involved.
-- **The two videos are web-ready and can be served, but no page shows them
-  yet.** `backend/storefront/video/` holds `safenest-advert` and
-  `safenest-how-to`, each as a 720p `.mp4`, a `.webp` cover and `.vtt`
-  subtitles (untracked, like the newer pictures). The masters are in
-  `D:/AI PRO/SafeNest marketing/`.
+- **The two videos are on the website: the advert on the home page (the
+  "See SafeNest in 90 seconds" card under the first section), the how-to
+  video at the top of the guide.** `backend/storefront/video/` holds
+  `safenest-advert` and `safenest-how-to`, each as a 720p `.mp4`, a `.webp`
+  cover and `.vtt` subtitles (untracked, like the newer pictures). The
+  masters are in `D:/AI PRO/SafeNest marketing/`.
   - `GET|HEAD /storefront-video/{name}` serves that folder and nothing else
     (`.mp4`, `.webp`, `.vtt`; a week of caching). It answers Range requests.
-  - Cloudflare caches the `.mp4`, so the server does not see most plays. The
-    page must call `POST /api/public/video-play` with `{"video": "advert"}` or
-    `"how-to"` when Play is pressed. It keeps one number a day and nothing
-    about who pressed.
+  - Cloudflare caches the `.mp4`, so the server does not see most plays.
+    `storefront-video.js` calls `POST /api/public/video-play` with
+    `{"video": "advert"}` or `"how-to"` on the first play of a page view. It
+    keeps one number a day and nothing about who pressed. Never call it on
+    the live site as a test.
+  - The markup is a plain `<video controls preload="none">`. The script
+    takes the browser's controls away until Play, and shows the round button
+    and the length. With no script the video still plays, and counts
+    nothing. It is a file of its own (`/storefront-video.js`) because the
+    CSP allows no inline script.
+  - The length beside the button is written in the page. A test reads the
+    `.mp4` and fails when the two differ.
+  - The length badge sits where the cover has no words: bottom right on the
+    advert, top right on the how-to video, whose cover has a caption along
+    the bottom.
+  - Bump `?v=` on a script tag when its file changes. Cloudflare keeps a
+    `.js` for 4 hours and can keep a 404 too, so do not put a new address in
+    a live page before the server answers it.
   - `growth.guide_has_video()` and `guide_steps()` read `guide.html` itself.
     The follow-up email says "watch the video" only when the page has it.
   - Made with the venv's ffmpeg: `scale=1280:720`, `libx264 -crf 27 -maxrate
@@ -2077,8 +2092,28 @@ before believing the Mac half cannot be built.**
     have their own route. The CSP already allows `media-src 'self'`, and
     Starlette 1.6 answers Range requests, which iPhones need to play a video
     at all.
-  - Both videos say "step 1 of 5". The guide page says 6. The design in front
-    of the owner makes the guide 5.
+  - Both videos say "step 1 of 5", and since that day the guide has 5 steps:
+    asking and the email are one step.
+- **A part of the home page or the guide can be cut when it is served:
+  `growth.page_parts`, called from `storefront._with_parts`.** This is how
+  the owner's switches reach two pages that are plain files.
+  - Shown as the file stands: `<!--if:NAME-->…<!--/if:NAME-->`. Hidden as
+    the file stands: `<!--if:NAME: …-->`, the words inside one comment.
+    `else` is the same two, the other way round.
+  - Three names, from `storefront._page_flags`: `video-home` and
+    `video-guide` (the switch is on and the file is there), and `confirm`
+    (`_no_waiting`: the same rule the form's answer uses, so the page and
+    the form cannot disagree).
+  - **The file as written must be a whole, true page**: both videos, and the
+    words for approval by hand. A fault reading the switches serves it as
+    written, and so does a server that has not restarted yet.
+  - A test reads both pages and fails on a name the server does not know.
+    Do not write anything shaped like a mark inside a comment or the CSS.
+  - After the form, `storefront.js` shows "One more step… Confirm my email"
+    when the answer carries `confirm`, and the old sentence otherwise.
+  - Opening `/get` counts a visit (`_track_visit`). To look at a page at two
+    widths, load it once in headless Chrome and change the width on the
+    loaded page (`Emulation.setDeviceMetricsOverride`). Press nothing.
 - **Low memory is the thing to check first on this PC.** Free memory went from
   1.9 GB to 0.3 GB within the hour while a browser tab held 2.3 GB. The video
   work was done one file at a time with 2 threads, and the site was checked

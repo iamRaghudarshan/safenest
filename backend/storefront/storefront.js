@@ -236,8 +236,13 @@ if (reqForm) {
         }),
       });
       if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.detail || 'Something went wrong.'); }
+      const sent = await res.json().catch(() => ({}));
       reqForm.style.display = 'none';
-      const okEl = document.getElementById('req-ok');
+      // Two sentences, and the answer says which: "press Confirm my email in the
+      // message we sent" when this website sends the link by itself (the owner's
+      // "no waiting" switch), otherwise "we will look at it".
+      const okEl = (sent.confirm && document.getElementById('req-ok-confirm'))
+        || document.getElementById('req-ok');
       okEl.style.display = 'block'; okEl.focus();
       // The generic download (#req-download) is NOT revealed any more (E1). It
       // needed a key pasted in; the approval email carries each person's own
