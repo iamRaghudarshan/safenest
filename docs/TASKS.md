@@ -216,10 +216,42 @@ Where the old chat list went:
 - #11 → E10
 - #8 (an instant trial) was dropped by the owner.
 
+## F — Growth (the owner's list, 31 December 2026: "implement all this")
+
+Eight things, the two videos on the website, and one admin page that tracks
+all of it with controls. The design is waiting for the owner's pick (canvas
+"SafeNest videos and Growth page"). Nothing with a screen is built before it.
+
+**F1 changes a rule, so it is built switched off.** On 23 December the owner
+ruled out any self-serve or instant trial: each request is approved by hand
+(see "Not in scope" below). F1 sends the licence and the download by
+themselves once the email is confirmed, which is exactly that. It was
+suggested again on 31 December without this list being read first, which was
+a mistake; the owner then asked how it works and said to build it. The rule
+changes only when the owner turns the switch on.
+
+| # | Item | State | Needs |
+|---|---|---|---|
+| F1 | No waiting: a "confirm your email" step, then the licence and download by themselves (6 months, one fixed number of sign-ins, a daily limit) | Not built. The words are in the canvas | Owner's pick. Built switched off |
+| F2 | Follow-up email to people who got the link and did not download: after 2 days, once more after 7, then no more | Not built. The words are in the canvas | Owner's pick |
+| F3 | The two videos on the website; real pictures in the guide | **Web copies made 31 December 2026**, not on the site yet: `backend/storefront/video/` holds `safenest-advert` (1 min 27 s, 5.6 MB) and `safenest-how-to` (2 min 13 s, 10.5 MB), each as 720p `.mp4`, a `.webp` cover and `.vtt` subtitles. Guide pictures: not started | Owner's pick on the place. A route to serve the folder (`/storefront-img` serves pictures only) |
+| F4 | Phone app on Google Play and the App Store (the same as E9) | Not started | Owner's accounts |
+| F5 | A way to pay ₹499 | Not started | Owner's UPI ID or payment account |
+| F6 | Emails 14 days and 3 days before the free time ends | Not built. The words are in the canvas | F5 first: the button in them is "Continue for ₹499" |
+| F7 | Renewal by itself: the copy fetches its new date, with no key to type. Today `extend` makes a new key that the customer must put in | Not built | A desktop build ("build") |
+| F8 | Website watcher: one check a minute, every failure kept with its reason | **Done 31 December 2026 (live).** `app/sitewatch.py`, tables `site_days` and `site_outages`, `GET /api/admin/site-watch`, 13 tests. It has no screen yet: the Growth page will show it. An email on a long outage is not built | — |
+| F9 | A Growth page in Administration: every item above with its numbers and its switches | Designed, not built | Owner's pick |
+| F10 | The guide in 5 steps instead of 6, because both videos say "step 1 of 5" | Designed, not built | Owner's pick |
+
+Asked about, not asked for: the spare copy in one press, a Windows
+code-signing certificate (see E4), and a Docker image for NAS and Linux.
+
 ## Not in scope — decisions, not a backlog
 
 **No trial** (owner, 23 December 2026). A customer requests a licence and the
 owner approves it by hand. Do not suggest a self-serve or instant trial again.
+**31 December 2026:** the owner asked for F1 above, which is one. Until its
+switch is turned on, this rule stands.
 
 Sharing with named people, public links, shared albums, comments,
 collaboration, Docs-style editors. A Selfies category: nothing recorded

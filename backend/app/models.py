@@ -1169,6 +1169,32 @@ class SiteStat(Base):
     visits = Column(Integer, default=0)
 
 
+class SiteDay(Base):
+    """One row per day of website checks (sitewatch.py). Publisher-side only.
+
+    The day's count of checks and of failed ones, and when the last check ran.
+    A gap in `last_at` is how a server that was not running is noticed later:
+    a watcher cannot record the minutes in which it was itself switched off.
+    """
+    __tablename__ = "site_days"
+    id = Column(Integer, primary_key=True)
+    day = Column(String(10), unique=True, index=True)      # YYYY-MM-DD (IST)
+    checks = Column(Integer, default=0)
+    failed = Column(Integer, default=0)
+    last_at = Column(FlexDateTime)
+
+
+class SiteOutage(Base):
+    """One stretch of time in which the website did not answer (sitewatch.py)."""
+    __tablename__ = "site_outages"
+    id = Column(Integer, primary_key=True)
+    started_at = Column(FlexDateTime, index=True)
+    ended_at = Column(FlexDateTime)                        # NULL while it lasts
+    what = Column(String(16))                              # outside / database / off
+    detail = Column(String(300))
+    checks = Column(Integer, default=0)                    # failed checks in a row
+
+
 class Ticket(Base):
     """A customer support ticket — raised in the app or from the website."""
     __tablename__ = "tickets"

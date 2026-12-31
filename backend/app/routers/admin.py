@@ -190,3 +190,14 @@ def site_stats(admin: User = Depends(require_admin), db: Session = Depends(get_d
     today_n = int(next((r.visits for r in rows if r.day == today), 0) or 0)
     return {"total": total, "today": today_n,
             "days": [{"day": r.day, "visits": int(r.visits or 0)} for r in reversed(rows)]}
+
+
+@router.get("/site-watch")
+def site_watch(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """How much of the last week the website answered, and every failure kept.
+
+    Empty on a copy that is not the publisher: sitewatch.run() checks nothing
+    there, so there is nothing to report.
+    """
+    from .. import sitewatch
+    return {**sitewatch.summary(db), "outages": sitewatch.outages(db)}

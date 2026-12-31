@@ -375,6 +375,19 @@ def _loop() -> None:
                 db.close()
         except Exception as e:
             print(f"[onboarding] address pass failed: {e}")
+        # Publisher only: is the public address answering? Every failure is
+        # kept (sitewatch.py), so "the site was down this morning" has an
+        # answer afterwards. Last in the loop: a check that times out takes
+        # fifteen seconds, and the reminders above should not wait for it.
+        try:
+            from . import sitewatch
+            db = SessionLocal()
+            try:
+                sitewatch.run(db)
+            finally:
+                db.close()
+        except Exception as e:
+            print(f"[sitewatch] pass failed: {e}")
         time.sleep(CHECK_SECONDS)
 
 

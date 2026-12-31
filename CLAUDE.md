@@ -1963,6 +1963,50 @@ before believing the Mac half cannot be built.**
   the live copy in `frontend/dist/` was updated by hand to match.
 - The page as it was before this: `backend/storefront/index-before-price-20261230.html`.
 
+### 14.15 31 December 2026: the website watcher, the videos, and the Growth list
+
+- **The owner's Growth list is `docs/TASKS.md` section F.** Read it before
+  proposing anything about onboarding or money.
+  - F1 ("no waiting") is the self-serve trial the owner ruled out on
+    23 December. It was suggested again without that list being read. The
+    owner has since asked for it, so it is to be built with its switch off.
+- **`app/sitewatch.py` checks the website once a minute and keeps every
+  failure.** That morning three requests to the public address got no answer
+  for a few seconds and nothing could say why: the server had not restarted,
+  and the SafeNest tunnel runs with no log file.
+  - One check is a GET of the PUBLIC address's `/api/health` from this PC, out
+    to Cloudflare and back through the tunnel. A loopback check would have
+    passed that morning.
+  - It runs last in `scheduler._loop`, publisher only, and does nothing when
+    no public address is set.
+  - Three kinds are kept in `site_outages.what`: `outside` (tunnel or this
+    PC's internet), `database`, and `off`.
+  - `off` is found afterwards, as a gap of more than 10 minutes between two
+    checks: a watcher that is switched off records nothing. The 10 minutes is
+    longer than the daily backup can hold the loop for.
+  - Uptime counts those unchecked minutes as down. Without that a PC that was
+    off all night would read 100%.
+  - `GET /api/admin/site-watch` returns the week and the last 50 failures. It
+    has no screen yet. Both tables are new, so `create_all` makes them and the
+    ALTER list is not involved.
+- **The two videos are web-ready but not on the site.**
+  `backend/storefront/video/` holds `safenest-advert` and `safenest-how-to`,
+  each as a 720p `.mp4`, a `.webp` cover and `.vtt` subtitles (untracked,
+  like the newer pictures). The masters are in `D:/AI PRO/SafeNest marketing/`.
+  - Made with the venv's ffmpeg: `scale=1280:720`, `libx264 -crf 27 -maxrate
+    1500k`, AAC 96k, `-movflags +faststart`, 2 threads. 44 MB became 5.6 MB.
+  - The advert's master is full-range (`yuvj420p`), so its scale filter needs
+    `in_range=pc:out_range=tv`. The colours were compared after: identical.
+  - `/storefront-img/{name}` serves pictures only. The videos need their own
+    route. The CSP already allows `media-src 'self'`, and Starlette 1.6
+    answers Range requests, which iPhones need to play a video at all.
+  - Both videos say "step 1 of 5". The guide page says 6. The design in front
+    of the owner makes the guide 5.
+- **Low memory is the thing to check first on this PC.** Free memory went from
+  1.9 GB to 0.3 GB within the hour while a browser tab held 2.3 GB. The video
+  work was done one file at a time with 2 threads, and the site was checked
+  after each.
+
 ### Earlier runs
 
 #### 23 August – 4 September 2026
