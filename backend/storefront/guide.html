@@ -143,6 +143,26 @@ h1{font-size:clamp(34px,4.6vw,48px);line-height:1.08;letter-spacing:-.015em;text
 .tip .k{color:var(--c)}
 .tip b{color:var(--ink)}
 
+/* The steps in pictures. Real screens, taken from a test copy with example
+   names. A picture is a link to its own file: pressing it opens it full size
+   in the browser, where it can be zoomed, and there is no script to break.
+   Below 940px the whole Welcome screen would be too small to read, so its
+   three cards are shown one by one instead (.shots3). The two pictures of the
+   first row have different shapes; the column widths make them equally tall. */
+.shots{display:grid;grid-template-columns:minmax(0,1.68fr) minmax(0,1fr);gap:24px;align-items:start}
+.shot{margin:0;display:flex;flex-direction:column;gap:12px;min-width:0}
+.shot-h{display:flex;align-items:center;gap:8px}
+.shot-h h3{font-size:20px;line-height:1.25;margin-left:4px}
+.frame{display:block;position:relative;border-radius:16px;overflow:hidden;background:var(--card);
+  box-shadow:0 0 0 1px rgba(14,26,43,.14);cursor:zoom-in}
+.frame:hover{box-shadow:0 0 0 1px rgba(14,26,43,.14),var(--shadow)}
+.frame img{width:100%;height:auto}
+.pin{position:absolute;left:var(--x);top:17.2%;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;
+  display:grid;place-items:center;background:var(--c);color:#fff;font-weight:700;font-size:20px;line-height:1;
+  box-shadow:0 0 0 3px #fff}
+.shot-note{font-size:15px;color:var(--ink-2)}
+.shots3{display:none}
+
 .block > h2:not(.cap){font-size:30px;line-height:1.1;letter-spacing:-.015em}
 .qas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
 .qa{padding:18px 20px;display:flex;flex-direction:column;gap:10px}
@@ -180,6 +200,12 @@ h1{font-size:clamp(34px,4.6vw,48px);line-height:1.08;letter-spacing:-.015em;text
   .st,.st:nth-child(n+4){grid-column:auto}
   .st:last-child{grid-column:1 / -1}
   .qas{grid-template-columns:minmax(0,1fr)}
+  .shots{grid-template-columns:minmax(0,1fr)}
+  .shots,.shots3{justify-items:center}
+  .shot{width:100%;max-width:520px}
+  .shot.wide{display:none}
+  .shots3{display:grid;gap:24px}
+  .shots3 .shot{max-width:440px}
 }
 @media (max-width:600px){
   body{font-size:16px}
@@ -202,7 +228,7 @@ h1{font-size:clamp(34px,4.6vw,48px);line-height:1.08;letter-spacing:-.015em;text
   .links,.help,.vid,.skip{display:none}
   body{background:#fff}
   .card{box-shadow:none;border:1px solid var(--line)}
-  .st,.qa,.need,.qk{break-inside:avoid}
+  .st,.qa,.need,.qk,.shot{break-inside:avoid}
   .intro{grid-template-columns:minmax(0,1fr)}
   .steps{grid-template-columns:repeat(2,minmax(0,1fr))}
   .st,.st:nth-child(n+4){grid-column:auto}
@@ -287,7 +313,7 @@ h1{font-size:clamp(34px,4.6vw,48px);line-height:1.08;letter-spacing:-.015em;text
       <li class="st" id="step-2" style="--bg:#FEEEE3;--c:#C2500F">
         <div class="st-top"><span class="no">2</span><span class="pic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/><path d="M12 6.5v5M9.8 9.5l2.2 2.2 2.2-2.2"/></svg></span></div>
         <h3>Install it on your computer</h3>
-        <p>Open the download. Choose where to keep your things. Then choose a password. The Welcome screen opens.</p>
+        <p>Open the download. One window opens. Choose a password, then press <b>Create my account and open SafeNest</b>. The folder for your things is already picked. The Welcome screen opens.</p>
         <div class="tip"><b class="k">If Windows warns you:</b> click <b>More info</b>, then <b>Run anyway</b>. On a Mac, follow the short note inside the download.</div>
       </li>
 
@@ -313,6 +339,46 @@ h1{font-size:clamp(34px,4.6vw,48px);line-height:1.08;letter-spacing:-.015em;text
       </li>
 
     </ol>
+  </section>
+
+  <section class="block" aria-labelledby="see-h">
+    <h2 id="see-h">The steps in pictures</h2>
+    <p class="lead">These are the real screens, with an example name. Press a picture to see it bigger.</p>
+
+    <div class="shots">
+      <figure class="shot">
+        <figcaption class="shot-h"><span class="no" style="--c:#1D5BEA">1</span><h3>The form you fill in</h3></figcaption>
+        <a class="frame" href="/storefront-img/guide-form-v1.webp"><img src="/storefront-img/guide-form-v1.webp" alt="The form with a name, an email and one line typed in, and the Request a licence button" width="900" height="594" loading="lazy"></a>
+      </figure>
+      <figure class="shot">
+        <figcaption class="shot-h"><span class="no" style="--c:#C2500F">2</span><h3>The setup window</h3></figcaption>
+        <a class="frame" href="/storefront-img/guide-setup-v1.webp"><img src="/storefront-img/guide-setup-v1.webp" alt="The setup window: your email, a box for your password, the folder picked for you, and the button Create my account and open SafeNest" width="858" height="950" loading="lazy"></a>
+      </figure>
+    </div>
+
+    <figure class="shot wide">
+      <figcaption class="shot-h"><span class="no" style="--c:#6D4AE0">3</span><span class="no" style="--c:#0B6B30">4</span><span class="no" style="--c:#C81E6E">5</span><h3>The Welcome screen. Steps 3, 4 and 5 are its three cards.</h3></figcaption>
+      <a class="frame" href="/storefront-img/guide-welcome-v1.webp"><img src="/storefront-img/guide-welcome-v1.webp" alt="The Welcome screen with three cards: Your web address, Connect your phone, Keep a spare copy" width="1600" height="1079" loading="lazy">
+        <span class="pin" style="--c:#6D4AE0;--x:2.9%" aria-hidden="true">3</span>
+        <span class="pin" style="--c:#0B6B30;--x:34.7%" aria-hidden="true">4</span>
+        <span class="pin" style="--c:#C81E6E;--x:66.5%" aria-hidden="true">5</span></a>
+      <p class="shot-note">On your screen these three cards say Step 1, 2 and 3.</p>
+    </figure>
+
+    <div class="shots3">
+      <figure class="shot">
+        <figcaption class="shot-h"><span class="no" style="--c:#6D4AE0">3</span><h3>Your web address</h3></figcaption>
+        <a class="frame" href="/storefront-img/guide-address-v1.webp"><img src="/storefront-img/guide-address-v1.webp" alt="The Welcome screen saying: Your address is ready, your-name.safenesthub.in" width="678" height="307" loading="lazy"></a>
+      </figure>
+      <figure class="shot">
+        <figcaption class="shot-h"><span class="no" style="--c:#0B6B30">4</span><h3>The code your phone scans</h3></figcaption>
+        <a class="frame" href="/storefront-img/guide-phone-v1.webp"><img src="/storefront-img/guide-phone-v1.webp" alt="The QR code on the Welcome screen, with the two things to do on the phone" width="678" height="771" loading="lazy"></a>
+      </figure>
+      <figure class="shot">
+        <figcaption class="shot-h"><span class="no" style="--c:#C81E6E">5</span><h3>The spare copy</h3></figcaption>
+        <a class="frame" href="/storefront-img/guide-spare-v1.webp"><img src="/storefront-img/guide-spare-v1.webp" alt="The spare copy card: three short steps and the Make a spare copy button" width="680" height="778" loading="lazy"></a>
+      </figure>
+    </div>
   </section>
 
   <section class="block" aria-labelledby="know-h">

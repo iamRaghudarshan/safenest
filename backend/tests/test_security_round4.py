@@ -162,13 +162,15 @@ def test_the_setup_guide_names_buttons_that_exist():
     # know". Bold there is always something to press; "What you need", above
     # it, uses bold for plain labels and is left out.
     named = set(re.findall(r"<b>([^<]+)</b>", guide.split('<ol class="steps">')[1].split("</main>")[0]))
-    assert named >= {"Use this address", "Scan QR code", "Back up my photos",
-                     "Make a spare copy", "Keep it running", "Who can sign in"}
+    assert named >= {"Create my account and open SafeNest", "Use this address", "Scan QR code",
+                     "Back up my photos", "Make a spare copy", "Keep it running", "Who can sign in"}
 
     text = "".join(p.read_text(encoding="utf-8") for p in (
         root / "frontend" / "src" / "screens" / "Welcome.tsx",
         root / "frontend" / "src" / "screens" / "Profile.tsx",
         root / "backend" / "app" / "onboarding.py"))
+    # The setup window writes its button with the program's name in it.
+    text += (root / "bundle" / "wizard.py").read_text(encoding="utf-8").replace("{brand()}", "SafeNest")
     # The phone app is its own project beside this one. Its one name is checked
     # when the project is there; a checkout without it cannot know, and a test
     # that fails for a missing folder would only teach people to ignore it.
@@ -180,6 +182,35 @@ def test_the_setup_guide_names_buttons_that_exist():
         named -= {"Back up my photos"}
     missing = sorted(n for n in named if n not in text)
     assert not missing, f"the guide names buttons the app does not have: {missing}"
+
+
+def test_the_guide_pictures_are_real_files_of_the_size_the_page_says():
+    """A picture renamed, or made again in another size, must not leave the
+    guide with a hole, or with a frame that jumps as the picture loads.
+
+    Every picture is a link to its own file: that is how it opens bigger, with
+    no script. And the address the pictures show is one no customer can take.
+    """
+    import pathlib
+    import re
+    from PIL import Image
+    from app import cftunnel
+    store = pathlib.Path(__file__).resolve().parents[2] / "backend" / "storefront"
+    guide = (store / "guide.html").read_text(encoding="utf-8")
+    part = guide.split('aria-labelledby="see-h"')[1].split("</section>")[0]
+    shots = re.findall(r'<a class="frame" href="/storefront-img/([^"]+)"><img src="/storefront-img/([^"]+)" '
+                       r'alt="([^"]+)" width="(\d+)" height="(\d+)" loading="lazy">', part)
+    assert len(shots) == 6 == part.count("<img ")
+    for link, name, alt, wide, tall in shots:
+        assert link == name and len(alt) > 20, name
+        with Image.open(store / "img" / name) as im:
+            assert im.size == (int(wide), int(tall)), name
+    # All five steps are shown, on a wide screen and on a narrow one: the whole
+    # Welcome screen carries 3, 4 and 5 where its three cards carry one each.
+    assert set(re.findall(r'<span class="no" style="[^"]+">(\d)</span>', part)) == set("12345")
+    assert re.findall(r'<span class="pin" style="[^"]+" aria-hidden="true">(\d)</span>', part) == ["3", "4", "5"]
+    assert "your-name.safenesthub.in" in part
+    assert cftunnel.free_label_problem("your-name") == "That name is reserved. Try another."
 
 
 def test_security_status_adds_up_and_reports_the_account(db):

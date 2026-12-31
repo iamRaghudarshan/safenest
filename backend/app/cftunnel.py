@@ -88,12 +88,16 @@ def valid_label(label: str) -> bool:
 
 #: Names a customer may never take: our own hosts, and words that would let a
 #: page under our domain pass for us ("login.safenesthub.in").
+#:
+#: your-name is the address in the guide's pictures (/guide, "The steps in
+#: pictures"), and the QR code drawn there points at it. Nobody may own the
+#: address every reader of the guide is shown.
 RESERVED = frozenset("""
 app www api admin mail smtp imap pop ftp ns ns1 ns2 dns mx cdn static assets
 img media files download downloads get update updates releases status help
 support docs blog shop store pay billing account accounts login signin signup
 auth sso secure security safenest safenesthub finmate aibit ai-bit test dev
-staging beta demo root system official team
+staging beta demo root system official team your-name yourname
 """.split())
 
 #: A free address is a word people type on a phone: keep it short.

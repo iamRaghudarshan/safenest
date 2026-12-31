@@ -89,6 +89,8 @@ def _licence(db, keys, *, bound=MID, **kw) -> tuple[License, str]:
     ("me--era", False), ("mee ra", False), ("meera.home", False),
     ("app", False), ("www", False), ("login", False), ("safenest-help", False),
     ("xn--abc", False), ("", False),
+    # The address shown in the guide's pictures belongs to nobody.
+    ("your-name", False), ("yourname", False),
 ])
 def test_name_rules(name, ok):
     assert (cftunnel.free_label_problem(name) == "") is ok

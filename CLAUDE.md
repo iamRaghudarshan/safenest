@@ -1935,11 +1935,49 @@ before believing the Mac half cannot be built.**
 - **`/guide` is `backend/storefront/guide.html`**, served by
   `storefront.guide_page` the same way as the privacy page: a plain file, read
   per request, so an edit needs no restart.
-  - It carries the same two Carlito font lines as the home page and no script.
+  - It carries the same two Carlito font lines as the home page, and no script
+    but the video's play button.
   - It names real buttons. `test_the_setup_guide_names_buttons_that_exist`
-    reads those names out of `Welcome.tsx`, `Profile.tsx`, `onboarding.py` and,
-    when the folder is there, `../safenest-mobile/lib`. Rename a button and the
-    test says the guide is out of date.
+    reads those names out of `Welcome.tsx`, `Profile.tsx`, `onboarding.py`,
+    `bundle/wizard.py` (the setup window's button, with the program's name put
+    in) and, when the folder is there, `../safenest-mobile/lib`. Rename a
+    button and the test says the guide is out of date. It reads EVERY plain
+    `<b>` from the first step to the end of the page as a button, so a title
+    there must be an `<h3>`, never a `<b>`.
+  - **"The steps in pictures" (31 December 2026) is under the five steps**:
+    six files `guide-*-v1.webp` in `backend/storefront/img/`.
+    - They are real screens with example answers (Priya,
+      `your-name.safenesthub.in`, pairing code EXAMPLE1). The form and the
+      Welcome screen come from the throwaway on 8099, with the answers of
+      `/api/welcome`, `/api/hosting/addresses` and `/api/auth/pair` given in
+      the browser. The setup window is `wizard._FirstRun` itself, opened for
+      two seconds the way `tools/first_run_window_check.py` does, with
+      `review_folder` answered by hand so the example folder is never looked
+      for on the disk. It appears on the screen while it is photographed.
+    - A picture is a link to its own file. Pressing it opens it full size in
+      the browser, where it can be zoomed: no script, so nothing to break.
+    - From 940px the whole Welcome screen is shown with 3, 4 and 5 pinned on
+      its three cards (`.pin`, placed in percent: retake the picture and the
+      pins must be placed again). Its cards say STEP 1, 2, 3 of their own, so
+      a line under the picture says so. Below 940px that picture would be too
+      small to read, and the three cards are shown one by one instead
+      (`.shots3`), cut without their STEP labels.
+    - The first row's columns are 1.68fr and 1fr because the form is wide and
+      the window is tall: that ratio makes the two equally tall.
+    - `loading="lazy"` and no `decoding="async"`: with it headless Chrome
+      photographed the largest picture as an empty frame.
+    - `your-name` and `yourname` are in `cftunnel.RESERVED`. The QR code in
+      the pictures points at that address, so nobody may own it.
+    - A picture made again needs a new file name (`-v2`): the route caches a
+      week. `test_the_guide_pictures_are_real_files_of_the_size_the_page_says`
+      pins the names, the sizes, the five numbers and the reserved name.
+    - Step 2's words were wrong until its picture was beside them: "Choose
+      where to keep your things. Then choose a password." The window picks
+      the folder itself, and a Mac has no folder card at all. It now names
+      the one button, as the how-to video always said.
+    - Chrome's window cannot be narrower than about 500px. A picture taken
+      "390 wide" is the page laid out 500 wide and cut off, which looks like
+      text running off the screen. Put the page in a 390px frame instead.
   - Step 4 says the web address is made for the customer, because it is:
     `licences.reserve_address` keeps one at approval, and the Welcome screen
     opens with it ready. Only a copy with nothing kept for it asks for a name.
