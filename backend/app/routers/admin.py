@@ -201,3 +201,41 @@ def site_watch(admin: User = Depends(require_admin), db: Session = Depends(get_d
     """
     from .. import sitewatch
     return {**sitewatch.summary(db), "outages": sitewatch.outages(db)}
+
+
+def _growth():
+    """The Growth module, on the publisher only. A customer's copy has no
+    download page, no customers and nothing to switch."""
+    from .. import growth
+    from ..config import settings
+    if not settings.is_publisher:
+        raise HTTPException(409, "The Growth page belongs to the publisher's copy only.")
+    return growth
+
+
+@router.get("/growth")
+def growth_overview(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Every Growth item with its numbers and its switches (growth.overview)."""
+    return _growth().overview(db)
+
+
+@router.put("/growth")
+def growth_save(request: Request, body: dict = Body(...),
+                admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Change switches or numbers: {"settings": {section: {key: value}}}.
+
+    Only what is sent is changed. Anything not allowed is refused whole, with
+    words fit to show, and nothing is saved.
+    """
+    growth = _growth()
+    patch = body.get("settings")
+    try:
+        growth.save(db, patch, admin.id)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    # Which switches, and what they were set to, so "who turned this on, and
+    # when" has an answer. Text values (a UPI ID, a link) are named, not copied.
+    changed = {f"{sec}.{key}": (val if isinstance(val, (bool, int)) else "changed")
+               for sec, vals in patch.items() for key, val in vals.items()}
+    audit(db, admin.id, "growth_settings", "growth", 1, changed, request=request)
+    return growth.overview(db)

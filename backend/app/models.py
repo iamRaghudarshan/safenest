@@ -1195,6 +1195,41 @@ class SiteOutage(Base):
     checks = Column(Integer, default=0)                    # failed checks in a row
 
 
+class GrowthSettings(Base):
+    """The switches and numbers of the Growth page (growth.py). One row, id 1.
+
+    Publisher-side only. Kept as ONE JSON document, read through
+    growth.settings(), which fills in anything missing from growth.DEFAULTS.
+    A new switch therefore needs no new column, on SQLite or on MySQL.
+    """
+    __tablename__ = "growth_settings"
+    id = Column(Integer, primary_key=True)
+    data = Column(Text)
+    updated_at = Column(FlexDateTime)
+    updated_by = Column(Integer)
+
+
+class GrowthEvent(Base):
+    """Something a Growth job did once and must not do twice (growth.py): a
+    follow-up email sent, an email address confirmed, a licence given with no
+    waiting. `ref` says to whom: a licence key id, or a request id."""
+    __tablename__ = "growth_events"
+    id = Column(Integer, primary_key=True)
+    kind = Column(String(24), index=True)
+    ref = Column(String(64), index=True)
+    at = Column(FlexDateTime, index=True)
+    note = Column(String(200))
+
+
+class GrowthCount(Base):
+    """A number per day (growth.py): how many times each video was played."""
+    __tablename__ = "growth_counts"
+    id = Column(Integer, primary_key=True)
+    kind = Column(String(24), index=True)
+    day = Column(String(10), index=True)                   # YYYY-MM-DD (IST)
+    n = Column(Integer, default=0)
+
+
 class Ticket(Base):
     """A customer support ticket — raised in the app or from the website."""
     __tablename__ = "tickets"

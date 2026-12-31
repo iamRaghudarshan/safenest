@@ -921,6 +921,14 @@ def _on_startup() -> None:
                         return
                 first = False
                 try:
+                    # Renewal by itself: if the supplier has extended this
+                    # licence, collect the new one before reading the state,
+                    # so a copy that ran out starts again with no key to type.
+                    # Same trip as the check below; fetch_renewal never raises
+                    # and only ever installs a licence that runs LATER.
+                    if licensing.fetch_renewal(settings.license_path,
+                                               settings.license_public_key_hex):
+                        print("[licence] a renewed licence arrived and was installed")
                     s = licensing.refresh(settings.license_path,
                                           settings.license_public_key_hex)
                     delay = _wait_seconds(s)

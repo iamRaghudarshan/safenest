@@ -388,6 +388,21 @@ def _loop() -> None:
                 db.close()
         except Exception as e:
             print(f"[sitewatch] pass failed: {e}")
+        # Publisher only: the Growth jobs (growth.py): the follow-up email,
+        # the reminders before the free time ends, and the email to the owner
+        # when the website is down. After the check above, so that alert sees
+        # the newest answer. Each job paces itself and does nothing while its
+        # switch is off, and they all start off.
+        try:
+            from . import growth
+            if settings.is_publisher:
+                db = SessionLocal()
+                try:
+                    growth.run_passes(db)
+                finally:
+                    db.close()
+        except Exception as e:
+            print(f"[growth] pass failed: {e}")
         time.sleep(CHECK_SECONDS)
 
 

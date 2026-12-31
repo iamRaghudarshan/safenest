@@ -12,13 +12,14 @@ Three audiences:
   /get                     the storefront HTML page itself
 """
 import re
+import threading
 from pathlib import Path
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from sqlalchemy.orm import Session
 
-from .. import bundler, ist, licensing, mailer, onboarding, personal_copy, weburl
+from .. import bundler, growth, ist, licensing, mailer, onboarding, personal_copy, weburl
 from ..config import settings
 from ..database import SessionLocal, get_db, release
 from ..helpers import audit
@@ -37,6 +38,13 @@ pages = APIRouter()
 # backend/storefront/index.html — the page, kept out of frontend/dist so it never
 # compiles into the SPA that ships to customers.
 _PAGE = Path(__file__).resolve().parents[2] / "storefront" / "index.html"
+
+#: One request becomes a licence at a time (issue_for_request). Two presses in
+#: the same moment, a double-click on Approve or on "Send my download link",
+#: would each find the request pending and each make a licence, an address and
+#: an email. The server is one process, so a lock in it is the whole answer;
+#: it is held for the two database writes only, never for Cloudflare or mail.
+_granting = threading.Lock()
 
 
 def _rel_meta(rel) -> dict:
@@ -323,6 +331,22 @@ def request_licence(request: Request, body: dict = Body(...),
     existing = (db.query(LicenceRequest)
                 .filter(LicenceRequest.email == email,
                         LicenceRequest.status == "pending").first())
+    # "No waiting" (growth.py, off unless the owner turned it on): the person
+    # confirms the address is theirs, and the licence then goes out by itself.
+    # It needs working email and a public address for the link; without either
+    # this is the old road, where a person approves.
+    cfg = growth.read(db)
+    no_wait = bool(cfg["no_waiting"]["on"] and mailer.is_configured(db)
+                   and weburl.public_url(db))
+    if existing and no_wait:
+        # Asking again is how somebody whose first email went astray gets
+        # another. Once an hour at most, and never after they confirmed, so
+        # the form cannot be used to fill a stranger's inbox.
+        from datetime import timedelta
+        last = growth.noted(db, "confirm_sent", existing.id)
+        if (not growth.noted(db, "confirmed", existing.id)
+                and (not last or ist.now() - last.at > timedelta(hours=1))):
+            _send_confirm(db, existing, cfg)
     if not existing:
         message = (body.get("message") or "").strip()[:500]
         # The page does not say which computer they are on, so read it from the
@@ -336,13 +360,12 @@ def request_licence(request: Request, body: dict = Body(...),
             created_at=ist.now())
         db.add(req)
         db.commit()
-        # Tell the publisher a new request came in, with a button that opens the
-        # approve screen. To / CC / BCC come from Administration -> Email / SMTP.
-        try:
-            subject, text, html = onboarding.request_alert(db, req)
-            mailer.enqueue_alert(db, subject, text, kind="request", html=html)
-        except Exception as exc:        # the request is saved; never fail it over mail
-            print(f"[licence-request] could not queue the alert: {exc}")
+        if no_wait:
+            # One email, to them. The owner hears when they confirm: until
+            # then nothing is needed from anybody but the person who asked.
+            _send_confirm(db, req, cfg)
+            return {"ok": True, "queued": True, "confirm": True}
+        _tell_the_owner(db, req)
         # And tell the person who asked that it arrived, so the wait is not
         # silent. Only for a NEW request: pressing twice sends one email, and
         # one open request per address means nobody can be flooded through it.
@@ -352,7 +375,149 @@ def request_licence(request: Request, body: dict = Body(...),
                 mailer.enqueue(db, email, subject, text, kind="request-ack", html=html)
         except Exception as exc:
             print(f"[licence-request] could not queue the acknowledgement: {exc}")
-    return {"ok": True, "queued": True}
+    # `confirm` tells the page which sentence to show: "check your email and
+    # press Confirm", or "we will look at it". It says how this website works,
+    # and nothing about the address that was typed.
+    return {"ok": True, "queued": True, "confirm": no_wait}
+
+
+def _tell_the_owner(db: Session, req: LicenceRequest) -> None:
+    """Email the publisher that a request is waiting, with a button that opens
+    the approve screen. To / CC / BCC come from Administration -> Email / SMTP."""
+    try:
+        subject, text, html = onboarding.request_alert(db, req)
+        mailer.enqueue_alert(db, subject, text, kind="request", html=html)
+    except Exception as exc:        # the request is saved; never fail it over mail
+        print(f"[licence-request] could not queue the alert: {exc}")
+
+
+def _send_confirm(db: Session, req: LicenceRequest, cfg: dict) -> None:
+    """Email the "confirm your email" link for this request (growth.py, F1)."""
+    try:
+        base = weburl.public_url(db).rstrip("/")
+        url = f"{base}/api/public/confirm/{growth.confirm_token(req.id)}"
+        subject, text, html = growth.confirm_email(db, req, url, cfg)
+        mailer.enqueue(db, req.email, subject, text, kind="confirm", html=html)
+        growth.note(db, "confirm_sent", req.id)
+    except Exception as exc:        # the request is saved; never fail it over mail
+        print(f"[licence-request] could not queue the confirmation: {exc}")
+
+
+def _first_name_html(req: LicenceRequest) -> str:
+    import html as _h
+    return _h.escape(growth._first_name(req.name))
+
+
+def _confirm_dead_page() -> HTMLResponse:
+    """Forged, mangled, expired, or for a request that was turned down: the
+    same words every time, so the page cannot be used to test a link."""
+    return _page("Link not active", "<h1>This link is not active</h1>"
+                 "<p>Confirm links work for 7 days. Ask again on our website "
+                 "and we will send a new one.</p>")
+
+
+def _confirm_done_page(req: LicenceRequest) -> HTMLResponse:
+    return _page("Thank you",
+                 f'<h1 class="ok">Thank you, {_first_name_html(req)}.</h1>'
+                 "<p>Your download link is on its way. Check your email in a minute.</p>"
+                 '<p class="h">If you do not see it, look in your spam folder.</p>')
+
+
+def _confirm_wait_page(req: LicenceRequest) -> HTMLResponse:
+    return _page("Thank you",
+                 f'<h1 class="ok">Thank you, {_first_name_html(req)}.</h1>'
+                 "<p>Your email is confirmed. We will send your download link "
+                 "soon, usually within a day.</p>")
+
+
+def _confirm_request(token: str, db: Session) -> tuple[LicenceRequest | None, bool]:
+    rid, expired = growth.confirm_token_state(token[:200])
+    if rid is None:
+        return None, False
+    return db.query(LicenceRequest).filter(LicenceRequest.id == rid).first(), expired
+
+
+@public.get("/confirm/{token}")
+def confirm_page(token: str, request: Request, db: Session = Depends(get_db)):
+    """The page the "Confirm my email" button opens.
+
+    It confirms NOTHING by itself. Mail scanners and link previews open every
+    link in a message; if opening this one were enough, a licence would go to
+    any address a stranger typed, without its owner ever pressing anything.
+    The confirming is the button on this page, a POST, which a scanner does
+    not press (the same reason "Email me a new link" is a form).
+    """
+    import html as _h
+    rate_limit(request, "confirm-page", limit=30, window=3600)
+    req, expired = _confirm_request(token, db)
+    if not req or req.status == "rejected":
+        return _confirm_dead_page()
+    if req.status != "pending":
+        return _confirm_done_page(req)
+    if expired:
+        return _confirm_dead_page()
+    action = f"/api/public/confirm/{_h.escape(token[:200], quote=True)}"
+    to = _h.escape(onboarding.mask_email(req.email))
+    return _page("Confirm your email",
+                 f"<h1>One more press, {_first_name_html(req)}</h1>"
+                 "<p>Press the button and we send your download link.</p>"
+                 f'<form method="post" action="{action}">'
+                 '<button type="submit">Send my download link</button></form>'
+                 f'<p class="h">It goes to {to}.</p>')
+
+
+@public.post("/confirm/{token}")
+def confirm_submit(token: str, request: Request, db: Session = Depends(get_db)):
+    """The person pressed the button: the address is theirs.
+
+    With "no waiting" on, and today's number not used up, and no licence
+    already under that email, the licence goes out now, exactly as if the
+    owner had pressed Approve. In every other case the request waits for a
+    person as it always did, and the owner is told now.
+    """
+    rate_limit(request, "confirm", limit=10, window=3600)
+    req, expired = _confirm_request(token, db)
+    if not req or req.status == "rejected":
+        return _confirm_dead_page()
+    if req.status != "pending":
+        return _confirm_done_page(req)
+    if expired:
+        return _confirm_dead_page()
+    cfg = growth.read(db)
+    first_time = growth.noted(db, "confirmed", req.id) is None
+    if first_time:
+        growth.note(db, "confirmed", req.id)
+    block = ("off" if not cfg["no_waiting"]["on"]
+             else growth.auto_issue_block(db, cfg, req.email, ist.now()))
+    if not block:
+        try:
+            out = issue_for_request(
+                db, req, days=int(cfg["no_waiting"]["days"]),
+                seats=int(cfg["no_waiting"]["seats"]),
+                note=f"No waiting, request #{req.id}", by=None, via="no-waiting",
+                request=request)
+        except Exception as exc:
+            # Two presses in the same moment: the other one made the licence.
+            db.rollback()
+            db.refresh(req)
+            if req.status == "approved":
+                return _confirm_done_page(req)
+            print(f"[no-waiting] request {req.id} could not be issued: {exc}")
+            block = "failed"
+        else:
+            growth.note(db, "auto_issue", out["lic"].key_id)
+            try:
+                subject, text, html = growth.self_served_alert(
+                    db, req, out["lic"], out["reserved"], cfg)
+                mailer.enqueue_alert(db, subject, text, kind="no-waiting", html=html)
+            except Exception as exc:
+                print(f"[no-waiting] could not tell the owner about {req.id}: {exc}")
+            return _confirm_done_page(req)
+    # A person looks at this one. The alert was held back when the form was
+    # sent, because nothing was needed from the owner then; it is needed now.
+    if first_time or block == "failed":
+        _tell_the_owner(db, req)
+    return _confirm_wait_page(req)
 
 
 def _request_row(r: LicenceRequest) -> dict:
@@ -370,6 +535,9 @@ def list_requests(status: str = "", admin: User = Depends(require_admin),
     if status:
         q = q.filter(LicenceRequest.status == status[:16])
     rows = q.all()
+    # With "no waiting": was this person asked to confirm their email ("sent"),
+    # and did they ("done")? "" for a request from before it, or with it off.
+    marks = growth.confirm_marks(db, [r.id for r in rows if r.status == "pending"])
     out = []
     for r in rows:
         row = _request_row(r)
@@ -379,6 +547,7 @@ def list_requests(status: str = "", admin: User = Depends(require_admin),
             held = onboarding.existing_licence(db, r.email)
             row["existing"] = ({"id": held.id, "key_id": held.key_id, "name": held.name}
                                if held else None)
+            row["confirm"] = marks.get(r.id, "")
         out.append(row)
     return {"requests": out,
             "pending": sum(1 for r in rows if r.status == "pending"),
@@ -403,23 +572,70 @@ def approve_request(req_id: int, request: Request, body: dict = Body(default={})
     days = _days(body)          # honours perpetual, and the falsy-zero care
     seats = _seats(body)
     note = (body.get("note") or f"Storefront request #{req.id}").strip()
-    lic, token = issue_and_store(db, name=req.name, email=req.email, days=days,
-                                 seats=seats, note=note, created_by=admin.id,
-                                 allow_duplicate=bool(body.get("allow_duplicate")))
-    req.status = "approved"
-    req.key_id = lic.key_id
-    req.handled_at = ist.now()
-    req.handled_by = admin.id
-    db.commit(); db.refresh(lic)
-    audit(db, admin.id, "licence_issue", "licence", lic.id,
+    out = issue_for_request(db, req, days=days, seats=seats, note=note, by=admin.id,
+                            via="storefront",
+                            allow_duplicate=bool(body.get("allow_duplicate")),
+                            # Never stops an approval; send
+                            # {"reserve_address": false} to skip it.
+                            reserve=bool(body.get("reserve_address", True)),
+                            request=request)
+    lic, links = out["lic"], out["links"]
+    return {**_row(lic), "token": out["token"], "emailed": out["emailed"],
+            "download_links": links, "reserved_address": out["reserved"],
+            "download_link": next(iter(links.values()), "")}
+
+
+def issue_for_request(db: Session, req: LicenceRequest, *, days: int | None, seats: int,
+                      note: str, by: int | None, via: str,
+                      allow_duplicate: bool = False, reserve: bool = True,
+                      request: Request | None = None) -> dict:
+    """Turn a pending request into a licence, a reserved address, a personal
+    copy being built, and the email that carries the download.
+
+    The one road for both ways a request is granted: the owner's Approve
+    button (`by` is their user id, via "storefront") and "no waiting" after
+    the email is confirmed (`by` is None, via "no-waiting"; growth.py). Shared
+    so the two cannot drift apart. `via` goes into the audit trail, which is
+    also where onboarding.approval_defaults() reads the owner's last choice
+    from, and it reads "storefront" only: a licence given with no waiting
+    never changes what the Approve screen starts with.
+
+    Raises HTTPException(409) when the email already holds a live licence and
+    `allow_duplicate` is not set (issue_and_store). Nothing after the licence
+    is written can undo it: the address, the copy and the email each fail
+    quietly on their own.
+
+    Raises HTTPException(409) too when the request is no longer pending: one
+    request is one licence, however many times the button was pressed.
+
+    Returns {"lic", "token", "links", "reserved", "emailed"}.
+    """
+    with _granting:
+        # Another press may have finished while this one waited for its turn.
+        # End this session's read before looking: MySQL shows a transaction
+        # the database as it was when that transaction began, so without the
+        # commit the request would still read "pending" here, and the email
+        # would still read as holding no licence in issue_and_store.
+        db.commit()
+        db.refresh(req)
+        if req.status != "pending":
+            raise HTTPException(409, f"This request is already {req.status}.")
+        lic, token = issue_and_store(db, name=req.name, email=req.email, days=days,
+                                     seats=seats, note=note, created_by=by,
+                                     allow_duplicate=allow_duplicate)
+        req.status = "approved"
+        req.key_id = lic.key_id
+        req.handled_at = ist.now()
+        req.handled_by = by
+        db.commit(); db.refresh(lic)
+    audit(db, by, "licence_issue", "licence", lic.id,
           {"label": f"{req.name} ({lic.key_id})", "email": req.email,
-           "via": "storefront", "days": days, "seats": seats}, request=request)
+           "via": via, "days": days, "seats": seats}, request=request)
 
     # A free web address in their name, reserved now and carried inside their
-    # download, so the copy answers on it from its first start (E7). Never
-    # stops an approval; send {"reserve_address": false} to skip it.
+    # download, so the copy answers on it from its first start (E7).
     reserved = ""
-    if body.get("reserve_address", True):
+    if reserve:
         from .licences import reserve_address
         reserved = reserve_address(db, lic)
         db.refresh(lic)
@@ -451,9 +667,8 @@ def approve_request(req_id: int, request: Request, body: dict = Body(default={})
             emailed = True
     except Exception as exc:
         print(f"[licence-request] could not email {lic.key_id}: {exc}")
-    return {**_row(lic), "token": token, "emailed": emailed, "download_links": links,
-            "reserved_address": reserved,
-            "download_link": next(iter(links.values()), "")}
+    return {"lic": lic, "token": token, "links": links, "reserved": reserved,
+            "emailed": emailed}
 
 
 @admin_r.post("/{req_id}/reject")
@@ -603,6 +818,56 @@ def storefront_image(name: str):
     # Long cache: the filename changes when the picture does.
     r.headers["Cache-Control"] = "public, max-age=604800"
     return r
+
+
+# The two videos (the advert and "how to get started"), each with a cover
+# picture and a subtitle file. Their own folder and their own route, because
+# /storefront-img answers for pictures only. Same origin, as the page's CSP
+# asks (media-src 'self').
+#
+# FileResponse answers Range requests, which an iPhone needs before it will
+# play a video at all. HEAD is answered too, for the same reason as /download.
+#
+# The files are small on purpose (720p, about 6 and 10 MB) and the pages load
+# them only when Play is pressed: this website is one home computer behind a
+# tunnel, not a video service.
+_VIDEO = _PAGE.parent / "video"
+_VIDEO_TYPES = {".mp4": "video/mp4", ".webp": "image/webp",
+                ".vtt": "text/vtt; charset=utf-8"}
+
+
+@pages.api_route("/storefront-video/{name}", methods=["GET", "HEAD"],
+                 include_in_schema=False)
+def storefront_video(name: str):
+    """One file out of that folder, by exact name (rebuilt, never joined: see
+    storefront_image)."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}\.(mp4|webp|vtt)", name):
+        raise HTTPException(404, "Not found")
+    path = _VIDEO / name
+    if not path.is_file():
+        raise HTTPException(404, "Not found")
+    r = FileResponse(str(path), media_type=_VIDEO_TYPES[path.suffix.lower()])
+    # Long cache: the filename changes when the video does. Cloudflare then
+    # serves most plays from its own copy, which is why plays are counted by
+    # the page telling us (video_play below) and not by requests seen here.
+    r.headers["Cache-Control"] = "public, max-age=604800"
+    return r
+
+
+@public.post("/video-play")
+def video_play(request: Request, body: dict = Body(default={}),
+               db: Session = Depends(get_db)):
+    """One press of Play on a storefront video, for the Growth page.
+
+    A number per day and per video. No cookie, no id, nothing about who
+    pressed: the same kind of count as a page opening (SiteStat).
+    """
+    rate_limit(request, "video-play", limit=20, window=3600)
+    try:
+        growth.count_play(db, str(body.get("video") or "")[:16])
+    except Exception:            # a count must never be an error on the page
+        db.rollback()
+    return {"ok": True}
 
 
 @pages.get("/install-mac.sh", include_in_schema=False)

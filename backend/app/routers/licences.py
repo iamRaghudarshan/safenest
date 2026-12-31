@@ -325,11 +325,21 @@ def create(request: Request, body: dict = Body(...),
 @router.post("/{id}/extend")
 def extend(id: int, request: Request, body: dict = Body(...),
            admin: User = Depends(require_admin), db: Session = Depends(get_db)):
-    """Re-sign for a longer run. The customer must be given the new licence file.
+    """Re-sign for a longer run.
 
     A signature cannot be edited, so extending means issuing a fresh token under
     the same key id. The old one stays valid until its own expiry — there is no
     way to recall it, which is what withdrawal is for.
+
+    HOW THE CUSTOMER GETS IT. A copy from RENEWS_BY_ITSELF_FROM on fetches the
+    new licence by itself (renew() below, licensing.fetch_renewal). An older
+    copy must still be given the new licence to put in.
+
+    THE SIGN-INS ARE KEPT. Until 31 December 2026 this re-signed every licence
+    with the default of ONE sign-in, whatever the family had: a household
+    approved for five was quietly cut to one by its own renewal. The number
+    now comes from the licence's own row, and can be changed here by sending
+    `seats` or `unlimited_seats`.
     """
     _require_publisher()
     lic = db.query(License).get(id)
@@ -338,22 +348,40 @@ def extend(id: int, request: Request, body: dict = Body(...),
     if lic.revoked_at:
         raise HTTPException(409, "This licence is withdrawn — restore it before extending.")
     days = _days(body)
+    seats = _seats(body) if ("seats" in body or "unlimited_seats" in body) else seats_of(lic)
 
     token, payload = licensing.issue(
         settings.license_signing_key_hex, key_id=lic.key_id, name=lic.name,
         email=lic.email, days=days, role=lic.role,
-        issuer=weburl.public_url(db), note=lic.note or "")
+        issuer=weburl.public_url(db), note=lic.note or "", seats=seats)
     lic.token = token
+    lic.seats = seats
     lic.issued_on = ist.today()
-    lic.expires_on = ist.today() + ist.timedelta(days=days)
+    # NULL is what "never expires" looks like in the table (see create()).
+    lic.expires_on = None if days is None else ist.today() + ist.timedelta(days=days)
     lic.revoked_at = None            # extending an withdrawn licence reinstates it
     lic.revoke_reason = None
     lic.updated_at = ist.now()
     db.commit(); db.refresh(lic)
     audit(db, admin.id, "licence_extend", "licence", lic.id,
-          {"label": f"{lic.name} ({lic.key_id})", "days": days,
-           "expires": payload["expires"]}, request=request)
+          {"label": f"{lic.name} ({lic.key_id})", "days": days, "seats": seats,
+           "expires": payload.get("expires", "never")}, request=request)
     return {**_row(lic), "token": token}
+
+
+def seats_of(lic: License) -> int:
+    """The sign-ins this licence was given, for re-signing it.
+
+    From the row, which is the publisher's own record of what was agreed. Only
+    a licence from before seats existed has no number there, and that one is
+    read from the token it carries (which says 1, as those copies do today).
+    The row and not the token on purpose: a licence already cut to one sign-in
+    by the old extend() still has its true number in the row, and gets it back
+    the next time it is extended.
+    """
+    if lic.seats is not None:
+        return max(0, int(lic.seats))
+    return licensing.seats_allowed(licensing.parse(lic.token or "", _public_key_hex()))
 
 
 @router.post("/{id}/revoke")
@@ -839,6 +867,56 @@ def check(request: Request, key_id: str, db: Session = Depends(get_db)):
     return {"revoked": blocked,
             "reason": (lic.suspend_reason if lic and lic.suspended_at and not lic.revoked_at
                        else None)}
+
+
+#: The first desktop version whose copies fetch a renewed licence by themselves
+#: (licensing.fetch_renewal, called from main.py's licence check). Older copies
+#: never ask, so their owner must still be given the new licence to put in.
+#: If the build that first carries it is given another number, change this to
+#: match: the Growth page counts "copies that renew by themselves" from it.
+RENEWS_BY_ITSELF_FROM = "3.51"
+
+
+@public.post("/renew")
+def renew(request: Request, body: dict = Body(...), db: Session = Depends(get_db)):
+    """Hand a copy the newest licence for its key id, when there is a newer one.
+
+    Called by a customer's copy, unauthenticated, in the same trip as check().
+    This is what makes a renewal arrive by itself: the owner presses "Renew or
+    extend" here, and the copy picks the new date up with no key to type.
+
+    WHAT THE CALLER MUST SHOW. The signed licence it holds now. It may be past
+    its date (collecting a renewal after it ran out is the point) but it must
+    verify under this publisher's key, so only somebody holding this licence
+    can ask for its successor. When the licence is tied to a computer, the
+    caller must also be that computer.
+
+    WHAT IT NEVER DOES. It never hands out a licence that is withdrawn or
+    suspended, never one that does not run later than the one shown, and never
+    says WHY there is nothing: every refusal is the same {"token": null}, so
+    the answer cannot be used to learn whether a key id exists.
+    """
+    rate_limit(request, "licence-renew", limit=20, window=300)
+    nothing = {"token": None}
+    held = str(body.get("licence") or "").strip()[:8192]
+    pub = _public_key_hex()
+    seen = licensing.parse(held, pub) if (held and pub) else {"state": licensing.INVALID}
+    if seen.get("state") != licensing.OK:
+        return nothing
+    lic = (db.query(License)
+           .filter(License.key_id == str(seen.get("kid") or "")[:16]).first())
+    if not lic or lic.revoked_at or lic.suspended_at or not lic.token:
+        return nothing
+    mid = str(body.get("machine_id") or "").strip()[:64]
+    if lic.machine_id and mid != lic.machine_id:
+        return nothing
+    newest = lic.token.strip()
+    if newest == held:
+        return nothing
+    new = licensing.parse(newest, pub)
+    if new.get("state") != licensing.OK or not licensing.runs_later(new, seen):
+        return nothing
+    return {"token": newest}
 
 
 @public.post("/bind")

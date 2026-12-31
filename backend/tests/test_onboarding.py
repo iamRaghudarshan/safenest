@@ -112,7 +112,9 @@ def test_a_request_emails_a_button_that_opens_the_approve_screen(db, mail, site,
                             (subject, body, html)))
     r = site.post("/api/public/licence-request", headers={"user-agent": MAC_UA},
                   json={"name": "Priya", "email": "Priya@Example.in", "message": "For my shop"})
-    assert r.json() == {"ok": True, "queued": True}
+    # "confirm" is false while "no waiting" is off (growth.py): the page then
+    # says "we will look at it", and the owner is told at once, as before.
+    assert r.json() == {"ok": True, "queued": True, "confirm": False}
 
     req = db.query(models.LicenceRequest).one()
     assert req.platform == "mac"                       # the page did not say; the browser did
@@ -452,7 +454,7 @@ def test_no_acknowledgement_when_mail_is_not_set_up(db, mail, site, monkeypatch)
     monkeypatch.setattr(mailer, "is_configured", lambda db: False)
     monkeypatch.setattr(mailer, "enqueue_alert", lambda *a, **k: None)
     r = site.post("/api/public/licence-request", json={"name": "Priya", "email": "p@example.in"})
-    assert r.json() == {"ok": True, "queued": True} and mail == []
+    assert r.json() == {"ok": True, "queued": True, "confirm": False} and mail == []
 
 
 def test_a_mail_fault_never_fails_the_request(db, mail, site, monkeypatch):

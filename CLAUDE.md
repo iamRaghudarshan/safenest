@@ -1969,7 +1969,74 @@ before believing the Mac half cannot be built.**
   proposing anything about onboarding or money.
   - F1 ("no waiting") is the self-serve trial the owner ruled out on
     23 December. It was suggested again without that list being read. The
-    owner has since asked for it, so it is to be built with its switch off.
+    owner has since asked for it, so it is built with its switch off.
+- **`app/growth.py` is the whole Growth backend, publisher only, and every
+  switch a customer would notice starts off.** The Growth page (not built)
+  reads `GET /api/admin/growth` and saves with `PUT /api/admin/growth`.
+  - It adds no column to a table that already exists. The switches are one
+    JSON row (`growth_settings`), what a job did is one row in
+    `growth_events`, and plays are counted per day in `growth_counts`. All
+    three tables are new, so `create_all` makes them and the ALTER list is
+    not involved. A test pins that the columns it was tempting to add
+    (`site_outages.alerted_at`, `licence_requests.confirmed_at`) are not
+    there.
+  - `DEFAULTS` is everything that can be set and `LIMITS` the range of each
+    number. `save()` refuses a whole change over one bad value, with words fit
+    to show the owner. The reminders before the end cannot be turned on until
+    there is a way to pay (`pay_ready`).
+  - Customer emails go out between 09:00 and 20:00 only, at most 20 in one
+    pass, and each job runs at most once an hour (`run_passes`, from
+    `scheduler._loop`).
+- **F1: the confirm link gives nothing when it is opened. The button on its
+  page does.** Mail scanners and link previews open every link in a message.
+  If a GET were enough, a licence would go to any address a stranger typed.
+  - `GET /api/public/confirm/{token}` is a page with one POST form button.
+    `POST` is what confirms. Same pattern as "Email me a new link".
+  - The token is `<request id>.<expiry>.<signature>`, signed under its own
+    label from `jwt_secret`, good for 7 days. Every dead link shows the same
+    page, so the page cannot be used to test a link.
+  - After the press: with the switch on, the daily limit not used up, and no
+    licence under that email, `issue_for_request(... via="no-waiting")` runs,
+    exactly the road the owner's Approve button takes. In every other case the
+    request stays pending and the owner gets the usual alert, now.
+  - With the switch on, the owner is not emailed when the form is sent, only
+    when the person confirms. `GET /api/licence-requests` marks each pending
+    row `confirm`: `sent`, `done` or empty.
+  - `via` matters. `onboarding.approval_defaults` reads the owner's last
+    choice from audit rows with `via: "storefront"` only, so a no-waiting
+    licence never changes what the Approve screen starts with.
+- **One request becomes one licence: `storefront._granting`.** Two presses in
+  the same moment each found the request pending and each made a licence. The
+  lock is held for the two database writes only.
+  - Inside it the session is committed before the request is read again.
+    MySQL shows a transaction the database as it was when it began, so
+    without that commit the second press still reads "pending".
+  - The test starts two threads and passes only with the lock. This was
+    checked once by taking the lock away: two licences.
+- **F7: a copy collects its renewal by itself, from desktop 3.51 on.**
+  `licensing.fetch_renewal` runs in `main._check_licence` before the
+  withdrawal check and posts the licence it holds to
+  `POST /api/licence/renew`.
+  - The supplier hands over the newest licence only when the one shown
+    verifies, the licence is not withdrawn or suspended, the computer matches
+    when the licence is tied to one, and the new one runs later
+    (`licensing.runs_later`). Every refusal is the same `{"token": null}`.
+  - The copy installs the answer only when it verifies under the same key,
+    names the same key id and runs later. So a wrong answer can never make
+    things worse.
+  - `RENEWS_BY_ITSELF_FROM = "3.51"` in `routers/licences.py`. If the build
+    that first carries it gets another number, change it: the Growth page
+    counts ready copies from it. Copies on 3.50 and older never ask.
+- **"Renew or extend" used to cut every family to one sign-in.** `extend`
+  re-signed with the default of 1 and never read the licence's own number. It
+  also crashed on a licence that never ends. Fixed with `seats_of(lic)`, which
+  reads the row. Found before the first renewal: the live system had one
+  licence and it had never been extended.
+- **F8: an email to the owner when the site has been down for N minutes**
+  (`run_site_alert`, switch `watch.alert`, off). One email per failure, never
+  more than one in 30 minutes. A failure that ended in the last hour and was
+  never mailed is reported too, because the email cannot leave while the
+  internet is down.
 - **`app/sitewatch.py` checks the website once a minute and keeps every
   failure.** That morning three requests to the public address got no answer
   for a few seconds and nothing could say why: the server had not restarted,
@@ -1989,23 +2056,46 @@ before believing the Mac half cannot be built.**
   - `GET /api/admin/site-watch` returns the week and the last 50 failures. It
     has no screen yet. Both tables are new, so `create_all` makes them and the
     ALTER list is not involved.
-- **The two videos are web-ready but not on the site.**
-  `backend/storefront/video/` holds `safenest-advert` and `safenest-how-to`,
-  each as a 720p `.mp4`, a `.webp` cover and `.vtt` subtitles (untracked,
-  like the newer pictures). The masters are in `D:/AI PRO/SafeNest marketing/`.
+- **The two videos are web-ready and can be served, but no page shows them
+  yet.** `backend/storefront/video/` holds `safenest-advert` and
+  `safenest-how-to`, each as a 720p `.mp4`, a `.webp` cover and `.vtt`
+  subtitles (untracked, like the newer pictures). The masters are in
+  `D:/AI PRO/SafeNest marketing/`.
+  - `GET|HEAD /storefront-video/{name}` serves that folder and nothing else
+    (`.mp4`, `.webp`, `.vtt`; a week of caching). It answers Range requests.
+  - Cloudflare caches the `.mp4`, so the server does not see most plays. The
+    page must call `POST /api/public/video-play` with `{"video": "advert"}` or
+    `"how-to"` when Play is pressed. It keeps one number a day and nothing
+    about who pressed.
+  - `growth.guide_has_video()` and `guide_steps()` read `guide.html` itself.
+    The follow-up email says "watch the video" only when the page has it.
   - Made with the venv's ffmpeg: `scale=1280:720`, `libx264 -crf 27 -maxrate
     1500k`, AAC 96k, `-movflags +faststart`, 2 threads. 44 MB became 5.6 MB.
   - The advert's master is full-range (`yuvj420p`), so its scale filter needs
     `in_range=pc:out_range=tv`. The colours were compared after: identical.
-  - `/storefront-img/{name}` serves pictures only. The videos need their own
-    route. The CSP already allows `media-src 'self'`, and Starlette 1.6
-    answers Range requests, which iPhones need to play a video at all.
+  - `/storefront-img/{name}` serves pictures only, which is why the videos
+    have their own route. The CSP already allows `media-src 'self'`, and
+    Starlette 1.6 answers Range requests, which iPhones need to play a video
+    at all.
   - Both videos say "step 1 of 5". The guide page says 6. The design in front
     of the owner makes the guide 5.
 - **Low memory is the thing to check first on this PC.** Free memory went from
   1.9 GB to 0.3 GB within the hour while a browser tab held 2.3 GB. The video
   work was done one file at a time with 2 threads, and the site was checked
-  after each.
+  after each. The whole test suite takes about 6 minutes here and 400 MB;
+  when memory is short, run the files that touch the change instead.
+- **Time the restart, or the site is down for up to 3 minutes.** Stopping the
+  server is all a restart does here. What starts it again is the
+  `SafeNestWatchdog` task, and that runs every 3 minutes.
+  - Stopped at a random moment that morning: about 2 minutes down. Stopped
+    6 seconds before the task's next run: 15 seconds down.
+  - `Get-ScheduledTaskInfo -TaskName SafeNestWatchdog` gives `NextRunTime`.
+    Wait until a few seconds before it, then stop the python process that
+    listens on 8080, then poll `http://127.0.0.1:8080/api/health`.
+  - Still put all the backend changes of a sitting into one restart.
+  - Windows PowerShell 5 cannot send a `Range` header with
+    `Invoke-WebRequest`. To check that a video is served in pieces, use the
+    venv's Python with `requests`.
 
 ### Earlier runs
 

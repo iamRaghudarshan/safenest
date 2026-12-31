@@ -217,6 +217,24 @@ def is_blocked(state: str) -> bool:
     return state in BLOCKING
 
 
+def runs_later(new: dict, old: dict) -> bool:
+    """Does the licence `new` last longer than `old`? Both are parsed payloads.
+
+    The one test a renewal has to pass before it replaces the licence a copy
+    holds: a licence that never ends beats one that does, a later end date
+    beats an earlier one, and anything else (the same date, an earlier one, a
+    date that cannot be read) is not a renewal and is left alone.
+    """
+    if old.get("perpetual"):
+        return False
+    if new.get("perpetual"):
+        return True
+    try:
+        return date.fromisoformat(new["expires"]) > date.fromisoformat(old["expires"])
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 # 0 means unlimited, everywhere this appears.
 UNLIMITED_SEATS = 0
 
@@ -422,6 +440,53 @@ def check_revoked(kid: str, issuer: str, path, timeout: float = 6.0) -> bool:
         pass
     # Unreachable — trust the last answer we did get, if it was about this licence.
     return bool(remembered.get("revoked")) if remembered.get("kid") == kid else False
+
+
+def fetch_renewal(path, public_key_hex: str, issuer: str = "", timeout: float = 8.0) -> bool:
+    """Ask the supplier for a renewed licence for this copy, and put it in.
+
+    True when a newer licence was installed. This is "renewal by itself": the
+    supplier extends the licence on their side, and the copy collects the new
+    date here with no key to type. It runs in the same background trip as the
+    withdrawal check, so it adds no new moment at which the copy calls out.
+
+    WHAT IS SENT: the licence this copy already holds, and the hashed id of
+    this computer. The supplier issued the first and was sent the second at
+    activation, so nothing leaves that they do not already have, and nothing
+    about the records is asked for or sent (see about_this_copy).
+
+    IT CAN ONLY MAKE THINGS BETTER. The answer is installed only when it
+    verifies under the SAME public key as the licence held now, names the SAME
+    key id, and runs later. A wrong or hostile answer is dropped, an
+    unreachable supplier changes nothing, and nothing here ever raises: a copy
+    whose internet is down keeps the licence it has.
+    """
+    held = read_token(path)
+    seen = parse(held, public_key_hex)
+    if seen.get("state") != OK:
+        return False                       # nothing valid to renew FROM
+    issuer = issuer or seen.get("issuer", "")
+    if not issuer:
+        return False
+    import requests
+    try:
+        r = requests.post(f"{issuer.rstrip('/')}/api/licence/renew",
+                          json={"licence": held, "machine_id": machine_id()},
+                          timeout=timeout)
+        token = r.json().get("token") if r.status_code == 200 else None
+    except Exception:
+        return False
+    if not token or not isinstance(token, str):
+        return False
+    new = parse(token, public_key_hex)
+    if (new.get("state") != OK or new.get("kid") != seen.get("kid")
+            or not runs_later(new, seen)):
+        return False
+    try:
+        install_token(path, token)
+    except OSError:                        # a read-only disk must not stop the app
+        return False
+    return True
 
 
 def _due_for_check(path, kid: str) -> bool:
