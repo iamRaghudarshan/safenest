@@ -240,14 +240,17 @@ def check_for_update(user: User = Depends(_manager)):
     try:
         import requests
         r = requests.get(f"{issuer}/api/licence/update/{kid}",
-                         params={"platform": updates.this_platform()}, timeout=15)
+                         params=_offer_params(updates), timeout=15)
         data = r.json()
     except Exception as exc:
         # Offline is not an error worth a red screen; it is Tuesday.
         out["reason"] = f"Could not reach your supplier ({exc.__class__.__name__})."
         return out
+    if not _fits_seal(data, updates):
+        out["reason"] = _SEAL_WAIT
+        return out
     if not data.get("available"):
-        out["reason"] = "You are on the newest version."
+        out["reason"] = data.get("reason") or "You are on the newest version."
         return out
     try:
         manifest = updates.verify(data.get("manifest", ""),
@@ -262,6 +265,27 @@ def check_for_update(user: User = Depends(_manager)):
                 "notes": manifest.get("notes", ""),
                 "size_mb": round(manifest.get("size", 0) / 1048576, 1)})
     return out
+
+
+_SEAL_WAIT = ("The newest version is not ready for this Mac yet. "
+              "Nothing is wrong; please check again in a day or two.")
+
+
+def _offer_params(updates) -> dict:
+    """What an update check sends. A Mac copy with Apple's seal says so, and is
+    then offered only the copy Apple signed (see updates.apple_sealed)."""
+    params = {"platform": updates.this_platform()}
+    if updates.seal():
+        params["seal"] = updates.seal()
+    return params
+
+
+def _fits_seal(offer: dict, updates) -> bool:
+    """False when a sealed copy is offered an archive that is not the sealed
+    one: a supplier too old to know the word answers with the ordinary archive,
+    and installing that would throw the seal away."""
+    return not (updates.seal() and offer.get("available")
+                and offer.get("seal") != updates.seal())
 
 
 # Where an install has got to. One at a time, so a single dict is enough — and it
@@ -337,10 +361,12 @@ def install_update(request: Request, user: User = Depends(_manager),
     import requests
     try:
         info = requests.get(f"{issuer}/api/licence/update/{kid}",
-                            params={"platform": updates.this_platform()},
+                            params=_offer_params(updates),
                             timeout=15).json()
     except Exception as exc:
         raise HTTPException(502, f"Could not reach your supplier: {exc}")
+    if not _fits_seal(info, updates):
+        raise HTTPException(409, _SEAL_WAIT)
     if not info.get("available"):
         raise HTTPException(409, "No update is being offered.")
     try:

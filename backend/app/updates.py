@@ -374,8 +374,67 @@ def unpack(archive: Path, into: Path) -> Path:
     return into
 
 
+_SEAL: dict = {}
+
+
+def apple_sealed(app_root: Path | None = None) -> bool:
+    """True when this Mac copy carries Apple's Developer ID seal and it is whole.
+
+    Such a copy must be updated from the copy Apple signed and left exactly as
+    it arrives: renaming inside it, or the ad-hoc re-sign every other Mac copy
+    gets, throws the seal away. Anything unsure answers False, which is the
+    way every Mac copy was updated before there was a seal.
+    """
+    root = app_root or install_root()
+    if sys.platform != "darwin" or root is None or root.suffix != ".app":
+        return False
+    key = str(root)
+    if key not in _SEAL:
+        try:
+            ok = subprocess.run(["/usr/bin/codesign", "--verify", "--strict", str(root)],
+                                capture_output=True, timeout=120).returncode == 0
+            info = subprocess.run(["/usr/bin/codesign", "-dv", "--verbose=2", str(root)],
+                                  capture_output=True, text=True, timeout=60)
+            _SEAL[key] = ok and "Authority=Developer ID Application" in (
+                (info.stderr or "") + (info.stdout or ""))
+        except Exception as exc:
+            print(f"[update] could not read this copy's seal: {exc}", flush=True)
+            _SEAL[key] = False
+    return _SEAL[key]
+
+
+def seal() -> str:
+    """What an update check tells the supplier: "apple" or ""."""
+    return "apple" if apple_sealed() else ""
+
+
+def _sealed_swap_body(new_root: Path, app_root: Path) -> str:
+    """The Mac swap for a copy that carries Apple's seal.
+
+    The incoming bundle is put in place untouched: no names written back, no
+    attributes stripped, no re-sign. Then its seal is checked, and if it does
+    not hold the old copy goes back, so a bad update costs nothing.
+    """
+    return (
+        "#!/bin/sh\n"
+        f'while pgrep -f "{app_root.name}" >/dev/null 2>&1; do sleep 1; done\n'
+        "sleep 1\n"
+        f'rm -rf "{app_root}.old"\n'
+        f'mv "{app_root}" "{app_root}.old" 2>/dev/null\n'
+        f'ditto "{new_root}" "{app_root}"\n'
+        f'if [ ! -d "{app_root}/Contents/MacOS" ] || '
+        f'! /usr/bin/codesign --verify --deep --strict "{app_root}" 2>/dev/null; then\n'
+        f'  rm -rf "{app_root}"; mv "{app_root}.old" "{app_root}"\n'
+        f'  open "{app_root}"; rm -rf "{new_root.parent}"; rm -- "$0"; exit 0\n'
+        "fi\n"
+        f'rm -rf "{app_root}.old"\n'
+        f'open "{app_root}"\n'
+        f'rm -rf "{new_root.parent}"\n'
+        'rm -- "$0"\n')
+
+
 def _swap_script(new_root: Path, app_root: Path, exe: Path,
-                 src_exe_name: str | None = None) -> Path:
+                 src_exe_name: str | None = None, sealed: bool = False) -> Path:
     """The script that does the replacing once this program has exited.
 
     `src_exe_name` is what the executable is called INSIDE the update — the build
@@ -419,7 +478,9 @@ def _swap_script(new_root: Path, app_root: Path, exe: Path,
         return script
 
     script = app_root.parent / f".{app_root.name}-apply.sh"
-    if app_root.suffix == ".app":
+    if app_root.suffix == ".app" and sealed:
+        body = _sealed_swap_body(new_root, app_root)
+    elif app_root.suffix == ".app":
         # Replace the bundle whole, and use `ditto` rather than `cp`: it keeps the
         # symlinks inside Python.framework and the extended attributes the code
         # signature is stored in. `cp -R` would flatten the first and drop the
@@ -559,7 +620,8 @@ def apply_staged(new_root: Path) -> Path:
                                   f"(found: {', '.join(names[:4]) or 'nothing'}).")
         source = new_root
 
-    script = _swap_script(source, app_root, exe, src_exe_name=src_exe_name)
+    script = _swap_script(source, app_root, exe, src_exe_name=src_exe_name,
+                          sealed=apple_sealed(app_root))
     flags = 0
     if os.name == "nt":
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | \

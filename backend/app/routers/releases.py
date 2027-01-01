@@ -280,7 +280,7 @@ def _current_for(platform: str, db: Session) -> Release | None:
 
 
 @public.get("/update/{key_id}")
-def offered(key_id: str, request: Request, platform: str = "",
+def offered(key_id: str, request: Request, platform: str = "", seal: str = "",
             db: Session = Depends(get_db)):
     """The current release, as a signed manifest. Called by customers' copies.
 
@@ -295,6 +295,17 @@ def offered(key_id: str, request: Request, platform: str = "",
     if not rel:
         return {"available": False}
     base = weburl.public_url(db).rstrip("/")
+    if seal:
+        # A Mac copy that carries Apple's seal says so. It may only be handed
+        # the copy Apple signed: the ordinary archive would have to be re-signed
+        # on the customer's Mac, which strips the seal. No signed copy of this
+        # version yet means no update yet, and the reply says why.
+        offer = _sealed_offer(rel) if (seal == "apple" and rel.platform == "mac") else None
+        if offer is None:
+            return {"available": False, "seal": seal,
+                    "reason": "The signed copy of the newest version is not ready yet."}
+        return {**offer, "notes": rel.notes or "", "platform": rel.platform, "seal": "apple",
+                "url": f"{base}/api/licence/download/{key_id}?platform=mac&seal=apple"}
     return {
         "available": True,
         "version": rel.version,
@@ -306,8 +317,31 @@ def offered(key_id: str, request: Request, platform: str = "",
     }
 
 
+#: (path, size, mtime) of a signed tar -> its signed manifest, so 170 MB is
+#: hashed once and not on every update check.
+_SEALED: dict = {}
+
+
+def _sealed_offer(rel) -> dict | None:
+    """The update manifest for the Apple-signed copy of this release, or None."""
+    from .. import mac_signed
+    tar = mac_signed.tarball(rel.version)
+    if tar is None or not settings.license_signing_key_hex:
+        return None
+    st = tar.stat()
+    key = (str(tar), st.st_size, st.st_mtime_ns)
+    if key not in _SEALED:
+        token, _ = updates.sign(settings.license_signing_key_hex, version=rel.version,
+                                sha256=updates.digest(tar), size=st.st_size,
+                                notes=rel.notes or "", filename=tar.name)
+        _SEALED.clear()
+        _SEALED[key] = token
+    return {"available": True, "version": rel.version, "size_bytes": st.st_size,
+            "manifest": _SEALED[key]}
+
+
 @public.get("/download/{key_id}")
-def download(key_id: str, request: Request, platform: str = "",
+def download(key_id: str, request: Request, platform: str = "", seal: str = "",
              db: Session = Depends(get_db)):
     """The release file itself."""
     rate_limit(request, "update-download", limit=6, window=600)
@@ -315,6 +349,14 @@ def download(key_id: str, request: Request, platform: str = "",
     rel = _current_for(platform, db) if lic else None
     if not rel or not (rel.path and Path(rel.path).is_file()):
         raise HTTPException(404, "No release is available")
+    if seal:
+        from .. import mac_signed
+        tar = (mac_signed.tarball(rel.version)
+               if seal == "apple" and rel.platform == "mac" else None)
+        if tar is None:
+            raise HTTPException(404, "No release is available")
+        release(db)
+        return FileResponse(str(tar), filename=tar.name, media_type="application/gzip")
     # A Mac release is a tar.gz, because a zip cannot carry the symlinks inside
     # Python.framework and the code signature seals that structure.
     kind = ("application/gzip" if rel.filename.endswith(".tar.gz")

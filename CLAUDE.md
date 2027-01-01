@@ -1193,6 +1193,22 @@ day: after the PC restarts, the API runs from the SYSTEM task and
 `Restart App API.bat` and the owner presses Yes. And a `.js` address asked for
 before it exists is answered 404 from Cloudflare's cache for a few minutes.
 
+**Written for desktop 3.51, not built (1 January 2027, commits `4c3a4ef` and
+the one after).** (1) One press instead of a paste: from version 3.51 the Mac
+page's step 3 is a button to `http://127.0.0.1:8080/#licence=<key>`, and
+`Activation.tsx` tries a key handed that way once (`_ONE_PRESS_FROM` in
+`routers/storefront.py`; the key to paste stays under it, for a copy on another
+port). (2) An update that keeps Apple's seal: a sealed copy
+(`updates.apple_sealed`, read from `codesign`) sends `seal=apple` with its
+update check; `routers/releases.py` then offers only the kept
+`*-mac-signed.tar.gz` under a manifest signed on the spot, or says "not ready
+yet"; the swap (`_sealed_swap_body`) puts the bundle in untouched, checks the
+seal, and puts the old copy back if it does not hold. Tests:
+`test_sealed_update.py`. **None of this has run on a Mac.** Two limits: a
+signed 3.50 copy does not know the word, so its first in-app update to 3.51 is
+the old ad-hoc one and loses the seal (it still opens); and the server half is
+live only after the next API restart.
+
 The owner made a "Developer ID Application" certificate that day (team
 `P57Y6ND67Y`, ends **31 January 2028**). Its key, the request file, the
 certificate and a README with the renewal steps are in

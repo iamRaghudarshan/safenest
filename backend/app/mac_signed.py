@@ -68,10 +68,20 @@ def disk_image(version: str) -> Path | None:
     signing job made. Hashing 180 MB takes about a second, so the answer is kept
     until the file's size or time changes.
     """
+    return _kept(version, "dmg")
+
+
+def tarball(version: str) -> Path | None:
+    """The signed app as a tar.gz, checked the same way: what a copy that
+    carries Apple's seal updates itself from (routers/releases.py)."""
+    return _kept(version, "tar.gz")
+
+
+def _kept(version: str, ext: str) -> Path | None:
     folder = _folder(version)
     if folder is None or not folder.is_dir():
         return None
-    images = sorted(folder.glob(f"*-{version.strip()}-mac-signed.dmg"))
+    images = sorted(folder.glob(f"*-{version.strip()}-mac-signed.{ext}"))
     if not images:
         return None
     image = images[0]
