@@ -79,7 +79,7 @@ def local_version() -> str:
 BUILD_INPUTS = ("backend/", "frontend/", "packaging/", "bundle/", "VERSION")
 # This file is the one doing the checking; it is not part of what gets built, and
 # without this exception editing the checker blocks every fetch after it.
-NOT_BUILD_INPUTS = ("packaging/fetch_mac_build.py",)
+NOT_BUILD_INPUTS = ("packaging/fetch_mac_build.py", "packaging/fetch_mac_signed.py")
 
 
 def stale_since(sha: str) -> list:

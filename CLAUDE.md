@@ -1176,6 +1176,18 @@ in `mac-sign/request.json`, signs it, has Apple check it, and hands back a
 later version: edit `request.json` and push. `mac-sign/README.md` has the rest,
 including what a green run proves.
 
+**`python packaging/fetch_mac_signed.py` brings it back** into
+`dist-app/mac-signed/<version>/` (ignored by git, read by nothing) and checks it
+on this PC first. A Windows machine cannot judge a signature, so it checks what
+it can: the files are the ones the job made; they were signed from the Mac copy
+in `releases/`; and inside the app **nothing changed but the signatures** —
+every other file byte for byte, the code of each of the 242 program files (the
+part between its load commands and its signature), `licence.json` there and no
+`licence.key`, Apple's ticket inside, Apple's two logs saying Accepted. It
+refuses to keep a copy that fails any of these. `test_fetch_mac_signed.py` has a
+case for each rule. The token is git's own for github.com, not the one in
+`backend/.env`, which cannot see the phone repository.
+
 Three facts it rests on, each measured on the 3.50 copy:
 
 - **A signed copy is ONE app for everybody.** `bundler._mac_from_tar` edits
