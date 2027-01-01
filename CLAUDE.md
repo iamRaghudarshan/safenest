@@ -2329,7 +2329,7 @@ before believing the Mac half cannot be built.**
     for 6 months, then ₹499 a year, and neither says "already activated" (a
     Mac copy takes its key once). The page's search description was corrected
     the same way. The files kept their names, so the pages ask for them with
-    `?v=2`: Cloudflare keeps an `.mp4` for a week. Bump it on the next remake.
+    `?v=3` (the original colour logo was added bottom left on every frame, `#wmark`, the same day): Cloudflare keeps an `.mp4` for a week. Bump it on the next remake.
     The old files are in `SafeNest marketing/site-before-price/`. On the home
     page the length is in `.watch-len`; the length test reads both pages.
 - **A part of the home page or the guide can be cut when it is served:
