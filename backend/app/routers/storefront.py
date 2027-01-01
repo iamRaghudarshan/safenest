@@ -220,7 +220,7 @@ def _mac_signed_page(brand: str, token: str, key: str, image: Path, version: str
         f"{_h.escape(key)}</textarea>"
         f'<button type="button" class="cp" data-copy="licence-key">Copy key</button></div></li>'
         '</ol><p class="g">You can come back to this page any time in 30 days.</p>'
-        '<script src="/copy-key.js" defer></script>')
+        '<script src="/copy-key.js?v=1" defer></script>')
 
 
 def _note_download(kid: str, platform: str) -> None:

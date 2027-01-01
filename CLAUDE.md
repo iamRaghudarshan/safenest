@@ -1176,6 +1176,23 @@ one folder deeper than the test first looked. Still not done: a person
 double-clicking it on a real Mac, signing in, and pasting a licence key. Run
 the test again with "Run workflow" on `try-mac.yml`; it changes nothing.
 
+**Given to Mac customers from 1 January 2027 (owner: "publish new signed
+copy"; commit `78bf619`).** While a signed copy is kept for the current Mac
+version, `/api/public/my-copy/<token>/mac` opens a page, not a download:
+`?file=dmg` is the signed disk image, and the page shows the customer's licence
+key (`License.token`) with a Copy button (`/copy-key.js`, a file because of the
+CSP) to paste once in the app's Activation screen. `?file=inside` still gives
+the unsigned copy with the licence inside. With no signed copy for the version,
+or no stored key, the link behaves as before, so **a new Mac release falls back
+to the unsigned copy until a signing run is fetched for it**. `ready_email` and
+`request_received` stop saying "no key to type" to a Mac customer while this is
+so (`onboarding.mac_is_signed`). Tests: `test_mac_signed_download.py`. Not seen:
+a real customer using the page; the paste step on a real Mac. Also learnt that
+day: after the PC restarts, the API runs from the SYSTEM task and
+`restart_timed.ps1` cannot stop it ("Access is denied"); start
+`Restart App API.bat` and the owner presses Yes. And a `.js` address asked for
+before it exists is answered 404 from Cloudflare's cache for a few minutes.
+
 The owner made a "Developer ID Application" certificate that day (team
 `P57Y6ND67Y`, ends **31 January 2028**). Its key, the request file, the
 certificate and a README with the renewal steps are in

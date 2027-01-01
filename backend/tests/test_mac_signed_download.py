@@ -182,7 +182,7 @@ def test_the_mac_link_shows_the_key_and_the_signed_download(mine):
     r = c.get(link)
     assert r.status_code == 200 and asked == []
     assert KEY in r.text and "Copy key" in r.text and "Signed by Apple" in r.text
-    assert "?file=dmg" in r.text and 'src="/copy-key.js"' in r.text
+    assert "?file=dmg" in r.text and 'src="/copy-key.js?v=1"' in r.text
     assert "<script>" not in r.text                 # the CSP allows no inline script
     r = c.get(link + "?file=dmg")
     assert r.content == DMG
