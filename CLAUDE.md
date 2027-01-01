@@ -2321,6 +2321,17 @@ before believing the Mac half cannot be built.**
     at all.
   - Both videos say "step 1 of 5", and since that day the guide has 5 steps:
     asking and the email are one step.
+  - **1 January 2027: both videos made again.** The how-to video is now built
+    like the advert (`SafeNest marketing/howto/`: `script.json`, `body.html` +
+    `render.js` joined onto the advert's head and helpers into `howto.html`,
+    same voice at `+0%%`, music from `ad/music.py` with a re-keyed timing file).
+    It is 1:58. Neither video says "no monthly fee" any more: both say free
+    for 6 months, then ₹499 a year, and neither says "already activated" (a
+    Mac copy takes its key once). The page's search description was corrected
+    the same way. The files kept their names, so the pages ask for them with
+    `?v=2`: Cloudflare keeps an `.mp4` for a week. Bump it on the next remake.
+    The old files are in `SafeNest marketing/site-before-price/`. On the home
+    page the length is in `.watch-len`; the length test reads both pages.
 - **A part of the home page or the guide can be cut when it is served:
   `growth.page_parts`, called from `storefront._with_parts`.** This is how
   the owner's switches reach two pages that are plain files.

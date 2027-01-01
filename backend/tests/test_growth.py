@@ -895,13 +895,14 @@ def _seconds(mp4: bytes) -> float:
     return length / scale
 
 
-@pytest.mark.parametrize("page, key", [("index.html", "advert"), ("guide.html", "how-to")])
+@pytest.mark.parametrize("page, key", [("index.html", "advert"), ("index.html", "how-to"),
+                                       ("guide.html", "how-to")])
 def test_the_length_printed_beside_the_play_button_is_the_real_one(page, key):
     """Made again a little longer or shorter, a video must not keep its old
     "1:27" on the page."""
     html = (STORE / page).read_text(encoding="utf-8")
-    box = html.split(f'data-video="{key}"')[1].split("</figure>")[0]
-    shown = re.search(r'<span class="vid-len" hidden>(\d+):(\d\d)</span>', box)
+    box = html.split(f'data-video="{key}"')[1].split("<!--/if:")[0]
+    shown = re.search(r'<span class="(?:vid-len" hidden|watch-len")>(\d+):(\d\d)</span>', box)
     real = int(_seconds((growth.VIDEO_DIR / f"{growth.VIDEOS[key]}.mp4").read_bytes()))
     assert int(shown.group(1)) * 60 + int(shown.group(2)) == real
     assert f"/storefront-video/{growth.VIDEOS[key]}.webp" in box    # its cover picture
