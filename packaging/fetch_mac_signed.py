@@ -341,10 +341,16 @@ def download(tok: str, url: str, into: Path) -> None:
 def pick_run(tok: str, slug: str, wait: int) -> dict:
     """The newest signing run, waiting out one that is still going."""
     deadline, told = time.time() + wait, False
+    appear_by = time.time() + min(wait, 180)
     while True:
         runs = api(tok, f"/repos/{slug}/actions/workflows/{WORKFLOW}/runs"
                         "?per_page=5").get("workflow_runs") or []
         if not runs:
+            # Straight after the push that starts the very first run, GitHub
+            # does not list it yet. Give it a moment before calling it "never".
+            if time.time() < appear_by:
+                time.sleep(15)
+                continue
             raise Stop(f"{slug} has never run the signing job.\n"
                        f"  https://github.com/{slug}/actions")
         newest = runs[0]
