@@ -1161,6 +1161,21 @@ Accepted with no notes for the app and for the disk image, and Gatekeeper
 answered "Notarized Developer ID" for both. Keep this paragraph to the newest
 signed version.
 
+**Tried like a customer on GitHub's Mac, 1 January 2027 (run `53109944763`,
+`safenest-mobile` commit `a751422`, workflow `try-mac.yml`, script
+`mac-sign/try.sh`).** The disk image was downloaded from the public `format=dmg`
+address, given Safari's quarantine mark, opened, and the app copied to
+Applications: macOS accepted both as "Notarized Developer ID". The app started,
+showed its first-run window (a picture of it was taken), and after the test
+wrote one account into its records it answered on port 8080: `/api/health` 200,
+first page 200. It made `data/finmate.db`, `instance.env` and `licence.json`,
+and no `licence.key`. Two things the earlier runs taught: on first start the
+app waits at that window for a person and serves no pages until an account
+exists, and its records are in `~/Library/Application Support/SafeNest/data/`,
+one folder deeper than the test first looked. Still not done: a person
+double-clicking it on a real Mac, signing in, and pasting a licence key. Run
+the test again with "Run workflow" on `try-mac.yml`; it changes nothing.
+
 The owner made a "Developer ID Application" certificate that day (team
 `P57Y6ND67Y`, ends **31 January 2028**). Its key, the request file, the
 certificate and a README with the renewal steps are in
