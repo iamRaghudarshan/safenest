@@ -162,6 +162,25 @@ def test_a_new_file_nobody_expects_is_caught(tmp_path):
     assert r.problems == ["new after signing, and not expected: Contents/Resources/extra.bin"]
 
 
+def test_a_folder_one_archive_lists_and_the_other_does_not_is_no_change(tmp_path):
+    # The first real signed copy was refused for exactly this. The archive made
+    # on this PC lists seed-data only through the licence.json inside it; the
+    # Mac's tar lists every folder by itself.
+    r = check(tmp_path, signed({"Contents/Resources": None,
+                                "Contents/Resources/seed-data": None,
+                                "Contents/MacOS": None}))
+    assert r.problems == []
+    # And the other way round: listed before, only implied after.
+    before = dict(BEFORE)
+    before["Contents/Resources/seed-data"] = None
+    assert check(tmp_path, signed(), before).problems == []
+
+
+def test_a_new_empty_folder_is_still_caught(tmp_path):
+    r = check(tmp_path, signed({"Contents/Resources/empty": None}))
+    assert r.problems == ["new after signing, and not expected: Contents/Resources/empty"]
+
+
 def test_a_missing_file_and_a_changed_link_are_caught(tmp_path):
     r = check(tmp_path, signed({"Contents/Info.plist": GONE,
                                 "Contents/Frameworks/base_library.zip": "../../elsewhere"}))

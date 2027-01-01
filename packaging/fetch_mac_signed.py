@@ -10,7 +10,7 @@ nothing. It takes the Mac copy the website serves and hands back a disk image
 and a tar.
 
 WHAT THIS DOES
-Fetches the newest such job's files into dist-app/mac-signed/<version>/ and
+Fetches the newest such job's files into releases/mac-signed/<version>/ and
 checks them, as far as a machine that is not a Mac can:
 
   - the files are the ones the job made (SHA256SUMS.txt);
@@ -25,9 +25,15 @@ checks them, as far as a machine that is not a Mac can:
 What it cannot check is the signature itself. Only a Mac can, and the job did:
 codesign --verify --strict, Gatekeeper, and a real start.
 
-NOTHING HERE IS SERVED. dist-app/ is not where the website or the Licences
-screen read from. Giving the signed copy to customers is separate work; see
+NOTHING HERE IS SERVED. The server hands out only the files its release records
+name, each by its full path, and no record names this folder; nothing lists
+releases/ either. Giving the signed copy to customers is separate work; see
 CLAUDE.md, "The Mac copy signed by Apple".
+
+WHY releases/ AND NOT dist-app/
+dist-app/ is build output: `build_exe.py --clean` empties all of it. A signed
+copy costs a signing run and Apple's check to make again, so it is kept beside
+the releases, which nothing deletes.
 
 THE TOKEN
 GH_TOKEN if it is set, otherwise the one git itself uses for github.com, asked
@@ -57,8 +63,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEST = ROOT / "dist-app" / "mac-signed"
 RELEASES = ROOT / "releases"
+DEST = RELEASES / "mac-signed"
 WORKFLOW = "sign-mac.yml"
 ARTIFACT = "mac-signed"
 PHONE_REPO = "safenest-mobile"
@@ -171,6 +177,17 @@ def _in_code_place(rel: str) -> bool:
         part.endswith(".framework") for part in rel.split("/")[:-1])
 
 
+def _folders_of(entries: dict[str, Entry]) -> set[str]:
+    """Every folder that something in `entries` sits in, listed or not."""
+    found: set[str] = set()
+    for rel in entries:
+        parent = posixpath.dirname(rel)
+        while parent and parent not in found:
+            found.add(parent)
+            parent = posixpath.dirname(parent)
+    return found
+
+
 def compare(before: dict[str, Entry], after: dict[str, Entry]) -> Report:
     """What signing changed, and whether it was only what signing may change.
 
@@ -199,10 +216,14 @@ def compare(before: dict[str, Entry], after: dict[str, Entry]) -> Report:
     before = {rel: e for rel, e in before.items()
               if not _base(rel).startswith("._") and _base(rel) != ".DS_Store"}
     allowed_new = {TICKET}
+    implied_before, implied_after = _folders_of(before), _folders_of(after)
     for rel, old in before.items():
         new = after.get(rel)
         if new is None:
-            say(f"gone after signing: {rel}")
+            # A folder one archive lists by itself and the other only through
+            # what is in it has not gone anywhere.
+            if not (old.kind == "dir" and rel in implied_after):
+                say(f"gone after signing: {rel}")
         elif old.kind == "dir":
             if new.kind != "dir":
                 say(f"was a folder, is not one now: {rel}")
@@ -250,6 +271,11 @@ def compare(before: dict[str, Entry], after: dict[str, Entry]) -> Report:
         else:
             r.facts["other files, identical"] += 1
     for rel in sorted(set(after) - set(before) - allowed_new):
+        # The Mac's tar lists every folder. The archive made on this PC lists
+        # seed-data only through the licence.json in it. That folder is not new;
+        # an EMPTY folder that was not there before still is.
+        if after[rel].kind == "dir" and rel in implied_before:
+            continue
         say(f"new after signing, and not expected: {rel}")
     return r
 
@@ -422,27 +448,37 @@ def main() -> int:
                                                f"(default: this one's owner, {PHONE_REPO})")
     ap.add_argument("--wait", type=int, default=3600,
                     help="seconds to wait for a run in progress (default 3600)")
+    ap.add_argument("--again", action="store_true",
+                    help="check the files a failed check left in .incoming, "
+                         "without fetching 330 MB a second time")
     args = ap.parse_args()
 
-    tok = token()
-    slug = args.repo or f"{owner()}/{PHONE_REPO}"
-    print(f"  signed in  : {slug}")
-    run = pick_run(tok, slug, args.wait)
-    print(f"  run        : {run['display_title']}  ({run['head_sha'][:7]})")
-
-    items = [a for a in api(tok, f"/repos/{slug}/actions/runs/{run['id']}/artifacts")
-             .get("artifacts") or [] if a.get("name") == ARTIFACT]
-    if not items or items[0].get("expired"):
-        raise Stop("That run's files are gone (they are kept two days). Run the "
-                   f"signing job again.\n  {run['html_url']}")
-
     incoming = DEST / ".incoming"
-    shutil.rmtree(incoming, ignore_errors=True)
-    incoming.mkdir(parents=True)
-    zip_path = incoming / "artifact.zip"
-    download(tok, items[0]["archive_download_url"], zip_path)
-    files = unpack_artifact(zip_path, incoming)
-    zip_path.unlink()
+    if args.again:
+        if not incoming.is_dir():
+            raise Stop(f"--again checks files fetched earlier, and {incoming} is not there.")
+        print("  checking the files fetched earlier; GitHub is not asked again")
+        files = {p.relative_to(incoming).as_posix(): p
+                 for p in incoming.rglob("*") if p.is_file()}
+    else:
+        tok = token()
+        slug = args.repo or f"{owner()}/{PHONE_REPO}"
+        print(f"  signed in  : {slug}")
+        run = pick_run(tok, slug, args.wait)
+        print(f"  run        : {run['display_title']}  ({run['head_sha'][:7]})")
+
+        items = [a for a in api(tok, f"/repos/{slug}/actions/runs/{run['id']}/artifacts")
+                 .get("artifacts") or [] if a.get("name") == ARTIFACT]
+        if not items or items[0].get("expired"):
+            raise Stop("That run's files are gone (they are kept two days). Run the "
+                       f"signing job again.\n  {run['html_url']}")
+
+        shutil.rmtree(incoming, ignore_errors=True)
+        incoming.mkdir(parents=True)
+        zip_path = incoming / "artifact.zip"
+        download(tok, items[0]["archive_download_url"], zip_path)
+        files = unpack_artifact(zip_path, incoming)
+        zip_path.unlink()
 
     problems: list[str] = []
     dmg = next((p for n, p in files.items() if n.endswith(".dmg")), None)
@@ -503,8 +539,21 @@ def main() -> int:
                    f"{listed}{more}\n\nThe files are in {incoming} to look at.")
 
     final = DEST / (version or "unknown")
-    shutil.rmtree(final, ignore_errors=True)
-    incoming.rename(final)
+    # Windows will not move a folder anything has open: a terminal standing in
+    # it, a virus scanner on a 170 MB file. The check passed, so say where the
+    # good files are instead of failing with a traceback.
+    for pause in (0, 1, 2, 4, 8):
+        time.sleep(pause)
+        try:
+            shutil.rmtree(final, ignore_errors=True)
+            incoming.rename(final)
+            break
+        except OSError as exc:
+            last = exc
+    else:
+        raise Stop(f"Every check passed, but the folder could not be put in place "
+                   f"({last}).\n\nThe files are complete in:\n  {incoming}\n\n"
+                   "Close whatever has that folder open and run this again with --again.")
     print(f"\n  kept in    : {final}")
     for p in sorted(final.iterdir()):
         if p.is_file():
