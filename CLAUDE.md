@@ -1150,10 +1150,13 @@ and is the Mac binary; the Windows one is a `.exe` and is the Windows binary.
 ### The Mac copy signed by Apple: signed, not wired
 
 **State, 1 January 2027: version 3.50 is signed and Apple accepted it. It is
-kept ready in `releases/mac-signed/3.50/`. Customers do not get it yet, and
-nobody has opened it on a real Mac.** Run `53099616543` in `safenest-mobile`
+kept in `releases/mac-signed/3.50/` and handed out at
+`/api/public/download?platform=mac&format=dmg`. No page links to that address,
+so customers do not get it yet, and nobody has opened it on a real Mac.** Run
+`53099616543` in `safenest-mobile`
 (commit `cdce15d`) took under eight minutes: 242 program files signed with the
-hardened runtime, the app started and stayed up on the runner, Apple said
+hardened runtime, the program started on the runner and was still running 25
+seconds later (its pages were not opened), Apple said
 Accepted with no notes for the app and for the disk image, and Gatekeeper
 answered "Notarized Developer ID" for both. Keep this paragraph to the newest
 signed version.
@@ -1185,8 +1188,11 @@ what a green run proves.
 
 **`python packaging/fetch_mac_signed.py` brings it back** into
 `releases/mac-signed/<version>/` and checks it on this PC first. That folder is
-ignored by git and served by nothing: the server hands out only the files its
-release records name. It is deliberately not in `dist-app/`, which
+ignored by git. **Keeping a copy there makes its disk image downloadable:**
+`app/mac_signed.py` serves the `.dmg` of the current Mac version at
+`/api/public/download?platform=mac&format=dmg`, after checking it once more
+against the `SHA256SUMS.txt` beside it (`test_mac_signed_download.py`). Nothing
+else in the folder is served. It is deliberately not in `dist-app/`, which
 `build_exe.py --clean` empties, because a signed copy costs a signing run to
 make again. A Windows machine cannot judge a signature, so it checks what
 it can: the files are the ones the job made; they were signed from the Mac copy
@@ -1223,11 +1229,37 @@ Three facts it rests on, each measured on the 3.50 copy:
   repository. Do not edit it just to correct it. A push that changes
   `build-mac.yml` starts a Mac build. Correct it with the next desktop build.
 
-**Customers still get the unsigned copy.** Three places have to change before
-the signed one can reach them, and each waits for the owner's word: the
-website's Mac download, the personal download (licence inside), and the
-updater's swap script in `updates.py`, whose two `codesign --force --deep`
-lines re-sign ad hoc and would strip Apple's seal from a signed app.
+**Customers still get the unsigned copy, and the website's own Mac download is
+not where they get it.** The storefront's download block (`#req-download`) has
+been hidden since E1. A Mac customer downloads from the personal link in the
+approval email (`/api/public/my-copy/<token>/mac`): the unsigned tar with their
+licence inside. So the signed link reaches a customer only when somebody gives
+it to them. This was found on 1 January 2027, AFTER the owner had been asked to
+approve "the website's Mac download" as the smallest step. Read `storefront.js`
+and the email before naming a step.
+
+What has to change before customers get the signed copy, each waiting for the
+owner's word:
+
+- **The personal Mac download.** A signed copy cannot carry a licence (one app
+  for everybody), so a Mac customer would get the signed disk image and paste
+  the licence key once. There is no way round the paste for 3.50: that app
+  finds a licence only in its own `seed-data` or in
+  `~/Library/Application Support/<name>/licence.key` (`runner.py`; the
+  activation screen writes the pasted key there), and only a Terminal line or
+  another signed program could put a file there for the customer. The website
+  and the email say "no key to paste" today; for a Mac that sentence would
+  change.
+  A later desktop version could fetch its own licence from a short code, which
+  needs a desktop build and a new signing run.
+- **The updater's swap script** in `updates.py`, whose two
+  `codesign --force --deep` lines re-sign ad hoc and strip Apple's seal. A
+  customer on signed 3.50 who updates ends with an ad-hoc signed app, like
+  every updated copy today (reasoned from the script, not tried).
+- **The hidden storefront block and `/install-mac.sh`** still describe the
+  Terminal line. `/api/public/download?platform=mac` without `format` must keep
+  returning the unsigned tar: `/install-mac.sh` unpacks a tar, and the signing
+  job fetches the original from that address and checks its hash.
 
 The executable's suffix is chosen by the **target** platform, not by `os.name`.
 Building a Mac copy on Windows looked for `App.exe` and renamed it to
