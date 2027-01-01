@@ -1147,10 +1147,16 @@ folder, because that is what `build_licensed()` accepts; asking only
 both from Windows: the Mac bundle carries no `.exe`, its executable is unsuffixed
 and is the Mac binary; the Windows one is a `.exe` and is the Windows binary.
 
-### The Mac copy signed by Apple: written, not wired
+### The Mac copy signed by Apple: signed, not wired
 
-**State, 1 January 2027: the signing is written and has NOT been run.** Change
-this line after the first run, with what Apple answered.
+**State, 1 January 2027: version 3.50 is signed and Apple accepted it. It is
+kept ready in `releases/mac-signed/3.50/`. Customers do not get it yet, and
+nobody has opened it on a real Mac.** Run `53099616543` in `safenest-mobile`
+(commit `cdce15d`) took under eight minutes: 242 program files signed with the
+hardened runtime, the app started and stayed up on the runner, Apple said
+Accepted with no notes for the app and for the disk image, and Gatekeeper
+answered "Notarized Developer ID" for both. Keep this paragraph to the newest
+signed version.
 
 The owner made a "Developer ID Application" certificate that day (team
 `P57Y6ND67Y`, ends **31 January 2028**). Its key, the request file, the
@@ -1173,20 +1179,29 @@ above).
 (`/api/public/download?platform=mac`), refuses it unless its sha256 is the one
 in `mac-sign/request.json`, signs it, has Apple check it, and hands back a
 `.dmg` and a `.tar.gz` as the artifact `mac-signed`, kept two days. To sign a
-later version: edit `request.json` and push. `mac-sign/README.md` has the rest,
-including what a green run proves.
+later version: edit `request.json` and push, with the owner's go-ahead first
+(the run uses the Apple account). `mac-sign/README.md` has the rest, including
+what a green run proves.
 
 **`python packaging/fetch_mac_signed.py` brings it back** into
-`dist-app/mac-signed/<version>/` (ignored by git, read by nothing) and checks it
-on this PC first. A Windows machine cannot judge a signature, so it checks what
+`releases/mac-signed/<version>/` and checks it on this PC first. That folder is
+ignored by git and served by nothing: the server hands out only the files its
+release records name. It is deliberately not in `dist-app/`, which
+`build_exe.py --clean` empties, because a signed copy costs a signing run to
+make again. A Windows machine cannot judge a signature, so it checks what
 it can: the files are the ones the job made; they were signed from the Mac copy
 in `releases/`; and inside the app **nothing changed but the signatures** —
 every other file byte for byte, the code of each of the 242 program files (the
 part between its load commands and its signature), `licence.json` there and no
 `licence.key`, Apple's ticket inside, Apple's two logs saying Accepted. It
-refuses to keep a copy that fails any of these. `test_fetch_mac_signed.py` has a
-case for each rule. The token is git's own for github.com, not the one in
-`backend/.env`, which cannot see the phone repository.
+refuses to keep a copy that fails any of these and leaves the files in
+`.incoming` to look at; `--again` then re-checks them without fetching 330 MB a
+second time. `test_fetch_mac_signed.py` has a case for each rule. One case came
+from the first real copy, which the checker refused wrongly: the Mac's tar lists
+every folder as an entry of its own, the archive made on this PC lists
+`seed-data` only through the file inside it, and that difference is not a
+change. The token is git's own for github.com, not the one in `backend/.env`,
+which cannot see the phone repository.
 
 Three facts it rests on, each measured on the 3.50 copy:
 
