@@ -1221,6 +1221,17 @@ back to the unsigned copy until a signing run for 3.51 is fetched, so ask for
 "sign" straight after "publish". The server half of the sealed update is live
 only after an API restart (owner presses Yes on `Restart App API.bat`).
 
+**The videos moved to the end of the home page (1 January 2027, owner's pick:
+design E, "at last section").** The "watch" card under the first section is
+gone. `#watch` is now the last section before the closing band: two colourful
+cards, the advert (orange, between the `if:video-home` marks) and the how-to
+video (green, between `if:video-guide` marks), then Start free and the guide
+link. Same `.vid` block and `storefront-video.js`, so plays are still counted.
+With both switches off the section keeps its heading and links only. The page
+before it is `index-before-videolast-20270101.html`. Looked at as a picture at
+desktop and phone width from a copy of the file; not looked at on the live
+address, because opening `/get` counts a visit.
+
 The owner made a "Developer ID Application" certificate that day (team
 `P57Y6ND67Y`, ends **31 January 2028**). Its key, the request file, the
 certificate and a README with the renewal steps are in
