@@ -1209,7 +1209,7 @@ signed 3.50 copy does not know the word, so its first in-app update to 3.51 is
 the old ad-hoc one and loses the seal (it still opens); and the server half is
 live only after the next API restart.
 
-**Published 1 January 2027 (owner: "publish"): desktop 3.51 for Windows and Mac (release rows 12 and 11, `release-to-all` done, announced to 1), Android 2.0.17 build 292 in both spots (`releases/SafeNest-android.apk`, `mobile/`), iOS build 291 on TestFlight. `publish_android_build.py --tag` picked the `security` run of the tag, which has no artifact, so the APK was placed by hand. The Mac 3.51 is NOT signed yet: Mac links give the unsigned copy until "sign".** As built: Desktop 3.51
+**Published 1 January 2027 (owner: "publish"): desktop 3.51 for Windows and Mac (release rows 12 and 11, `release-to-all` done, announced to 1), Android 2.0.17 build 292 in both spots (`releases/SafeNest-android.apk`, `mobile/`), iOS build 291 on TestFlight. `publish_android_build.py --tag` picked the `security` run of the tag, which has no artifact, so the APK was placed by hand. Mac 3.51 was signed the same day (owner: "sign"; safenest-mobile `625ea2f`, run `53123780649`), fetched into `releases/mac-signed/3.51`, and tried on GitHub's Mac (run `53125817983`: accepted as Notarized Developer ID, started, pages answered). Mac links now give the signed 3.51 page with the Activate button; the press itself has not been tried on a Mac.** As built: Desktop 3.51
 (`d8f2657`): Windows in `dist-app/App` (started once from a copy on port 8137:
 health 200, first page 200, the `#licence=` code is in its bundle), Mac in
 `dist-app/mac/mac-app.tar.gz` (CI run `53120063439`, fetched with

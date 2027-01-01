@@ -564,7 +564,7 @@ def main() -> int:
             print(f"    {p.name}")
     print("\n  When this version is the current Mac release, the server hands the disk")
     print("  image out at  /api/public/download?platform=mac&format=dmg")
-    print("  No page links to that address: customers are still sent the unsigned copy.")
+    print("  The customer's own Mac link gives it too, on a page with their key.")
     return 0
 
 
