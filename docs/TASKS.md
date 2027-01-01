@@ -237,10 +237,10 @@ where the version goes on its pages that have no bottom bar (F11); the pay
 page (F5); and the things only the owner can give (F4, F5). The guide
 pictures are done and live (F3, design B). Added 1 January 2027: the Mac copy
 signed by Apple (F12). Version 3.50 is signed, Apple accepted it, and it has a
-link of its own (`/api/public/download?platform=mac&format=dmg`, live). No page
-links to it: Mac customers download from the email's personal link, which is
-still the unsigned copy. What they get next is the owner's pick (F12); nobody
-has opened the signed copy on a real Mac yet.
+link of its own (`/api/public/download?platform=mac&format=dmg`, live). From 1 January 2027
+Mac customers get it from the email's personal link, on a page that also
+shows their key to paste once (F12). Nobody has opened the signed copy on a
+real Mac by hand yet.
 
 **F1 changes a rule, so it is built switched off.** On 23 December the owner
 ruled out any self-serve or instant trial: each request is approved by hand
