@@ -1147,6 +1147,61 @@ folder, because that is what `build_licensed()` accepts; asking only
 both from Windows: the Mac bundle carries no `.exe`, its executable is unsuffixed
 and is the Mac binary; the Windows one is a `.exe` and is the Windows binary.
 
+### The Mac copy signed by Apple: written, not wired
+
+**State, 1 January 2027: the signing is written and has NOT been run.** Change
+this line after the first run, with what Apple answered.
+
+The owner made a "Developer ID Application" certificate that day (team
+`P57Y6ND67Y`, ends **31 January 2028**). Its key, the request file, the
+certificate and a README with the renewal steps are in
+`C:\Users\Pro-TEAM\.safenest-signing\mac`, with a copy in
+`D:\SafeNest signing backup\mac`. Never print or commit the key, never make a
+second one, and never cancel ("revoke") a certificate: Apple then refuses to
+open every app that was signed with it. Only the Account Holder can make the
+next certificate; it is made from the SAME request file.
+
+**The signing runs in the PHONE repository, `safenest-mobile`**
+(`.github/workflows/sign-mac.yml` and `mac-sign/`), not here. Apple's check
+("notarisation") needs an Apple ID and an app password, and both were already
+secrets there for the iPhone build, so the owner did not have to make another.
+The certificate is stored beside them (`MAC_CERT_P12_BASE64`,
+`MAC_CERT_PASSWORD`, made by `mac-sign/store_secrets.py` from the folder
+above).
+
+**It compiles nothing.** The job downloads the Mac copy the website serves
+(`/api/public/download?platform=mac`), refuses it unless its sha256 is the one
+in `mac-sign/request.json`, signs it, has Apple check it, and hands back a
+`.dmg` and a `.tar.gz` as the artifact `mac-signed`, kept two days. To sign a
+later version: edit `request.json` and push. `mac-sign/README.md` has the rest,
+including what a green run proves.
+
+Three facts it rests on, each measured on the 3.50 copy:
+
+- **A signed copy is ONE app for everybody.** `bundler._mac_from_tar` edits
+  `Info.plist` and puts the customer's licence inside the bundle, and either
+  breaks Apple's seal. So what is signed is the generic website copy
+  (`build_mac_release`): it carries only `licence.json`, starts blocked, and
+  the customer pastes the licence key on the screen that exists.
+- **`version.txt` sat as a plain file in `Contents/MacOS` and
+  `Contents/Frameworks`.** macOS treats everything there as code, and keeps
+  the signature of a file that is not a program in extended attributes, which
+  an archive loses on the way to the customer. The job moves both onto the
+  `Contents/Resources/version.txt` that already exists and leaves symlinks.
+  A later build could write it to Resources only (`build_exe.py`, where it
+  writes `version.txt`); check what reads it first (`updates.py`, `runner.py`,
+  `fetch_mac_build.py`).
+- **The "TO ENABLE" comment above "Sign ad-hoc" in `build-mac.yml` is out of
+  date**: it describes signing inside the Mac build, with secrets in this
+  repository. Do not edit it just to correct it. A push that changes
+  `build-mac.yml` starts a Mac build. Correct it with the next desktop build.
+
+**Customers still get the unsigned copy.** Three places have to change before
+the signed one can reach them, and each waits for the owner's word: the
+website's Mac download, the personal download (licence inside), and the
+updater's swap script in `updates.py`, whose two `codesign --force --deep`
+lines re-sign ad hoc and would strip Apple's seal from a signed app.
+
 The executable's suffix is chosen by the **target** platform, not by `os.name`.
 Building a Mac copy on Windows looked for `App.exe` and renamed it to
 `SafeNest.exe`, inside a bundle whose launcher expects a Unix executable.
