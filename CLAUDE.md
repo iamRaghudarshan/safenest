@@ -1209,6 +1209,18 @@ signed 3.50 copy does not know the word, so its first in-app update to 3.51 is
 the old ad-hoc one and loses the seal (it still opens); and the server half is
 live only after the next API restart.
 
+**Built 1 January 2027, NOT published (waits for "publish"):** Desktop 3.51
+(`d8f2657`): Windows in `dist-app/App` (started once from a copy on port 8137:
+health 200, first page 200, the `#licence=` code is in its bundle), Mac in
+`dist-app/mac/mac-app.tar.gz` (CI run `53120063439`, fetched with
+`--any-version` because only the never-commit storefront files differed). Phone
+2.0.17: iOS build 291 on TestFlight, Android build 292 kept at
+`dist-app/android/SafeNest-android-2.0.17.apk` (not yet at
+`releases/SafeNest-android.apk`). Publishing 3.51 for Mac sends Mac customers
+back to the unsigned copy until a signing run for 3.51 is fetched, so ask for
+"sign" straight after "publish". The server half of the sealed update is live
+only after an API restart (owner presses Yes on `Restart App API.bat`).
+
 The owner made a "Developer ID Application" certificate that day (team
 `P57Y6ND67Y`, ends **31 January 2028**). Its key, the request file, the
 certificate and a README with the renewal steps are in
