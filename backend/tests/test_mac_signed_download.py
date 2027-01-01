@@ -251,3 +251,13 @@ def test_the_first_email_to_a_mac_request(mine, db):
     assert "paste once" in onboarding.request_received(db, req)[1]
     req.platform = "windows"
     assert "no key to paste" in onboarding.request_received(db, req)[1]
+
+def test_the_activate_button_comes_with_the_version_that_understands_it(tmp_path):
+    image = tmp_path / "x.dmg"
+    image.write_bytes(b"x")
+    old = storefront._mac_signed_page("SafeNest", "t", KEY, image, "3.50").body.decode()
+    assert "Paste your key" in old and "127.0.0.1" not in old
+    new = storefront._mac_signed_page("SafeNest", "t", "a+b/c=.d", image, "3.51").body.decode()
+    assert 'href="http://127.0.0.1:8080/#licence=a%2Bb%2Fc%3D.d"' in new
+    assert "Copy key" in new and "a+b/c=.d" in new       # the key to paste stays
+    assert storefront._takes_a_handed_key("4.0") and not storefront._takes_a_handed_key("x")

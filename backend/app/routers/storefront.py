@@ -194,6 +194,19 @@ def _expired_page() -> HTMLResponse:
                  "new one.</p>")
 
 
+#: The first desktop version whose Activation screen takes a key handed to it
+#: in the address (`#licence=`, frontend Activation.tsx). Older copies ignore
+#: it, so the button is only offered from here on; the key to paste stays.
+_ONE_PRESS_FROM = (3, 51)
+
+
+def _takes_a_handed_key(version: str) -> bool:
+    try:
+        return tuple(int(x) for x in version.split(".")[:2]) >= _ONE_PRESS_FROM
+    except ValueError:
+        return False
+
+
 def _mac_signed_page(brand: str, token: str, key: str, image: Path, version: str) -> HTMLResponse:
     """The Mac link's page when a copy signed by Apple exists for this version.
 
@@ -207,6 +220,19 @@ def _mac_signed_page(brand: str, token: str, key: str, image: Path, version: str
     b = _h.escape(brand)
     mb = max(1, round(image.stat().st_size / 1_000_000))
     href = f"/api/public/my-copy/{_h.escape(token, quote=True)}/mac?file=dmg"
+    if _takes_a_handed_key(version):
+        # The app answers on this computer, on 8080 unless that port was taken.
+        # The key rides in the fragment, which no server is sent.
+        from urllib.parse import quote
+        here = _h.escape(f"http://127.0.0.1:8080/#licence={quote(key, safe='')}", quote=True)
+        last = (f'<li><div class="n">3</div><div><b>Activate</b><span>When {b} is open, '
+                f'press this. It is done in one press.</span>'
+                f'<a class="b" href="{here}" target="_blank" rel="noopener">Activate {b}</a>'
+                f'<span>If that page does not open, copy this key and paste it where {b} '
+                f'asks for it.</span>')
+    else:
+        last = (f'<li><div class="n">3</div><div><b>Paste your key</b>'
+                f'<span>{b} asks for it once.</span>')
     return _page(
         f"Your {brand} for Mac",
         f"<h1>Your {b} for Mac</h1><p>Three small steps. It takes about two minutes.</p><ol>"
@@ -215,7 +241,7 @@ def _mac_signed_page(brand: str, token: str, key: str, image: Path, version: str
         f'<a class="b" href="{href}">Download for Mac</a></div></li>'
         f'<li><div class="n">2</div><div><b>Install and open</b><span>Open the downloaded '
         f"file, drag {b} into Applications, then open it and make your sign-in.</span></div></li>"
-        f'<li><div class="n">3</div><div><b>Paste your key</b><span>{b} asks for it once.</span>'
+        f'{last}'
         f'<textarea id="licence-key" rows="4" readonly aria-label="Your licence key">'
         f"{_h.escape(key)}</textarea>"
         f'<button type="button" class="cp" data-copy="licence-key">Copy key</button></div></li>'

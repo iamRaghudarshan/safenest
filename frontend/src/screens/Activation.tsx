@@ -1,7 +1,23 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../auth'
 import { ApiError, api } from '../api'
 import { useBranding } from '../branding'
+
+/** A key handed over in the address, as `#licence=<key>`. The customer's own
+ *  download page links here ("Activate" in step 3) so a signed Mac copy, which
+ *  cannot carry a licence inside, needs one press instead of a copy and paste.
+ *  Read once when the app loads and taken out of the address bar at once: a
+ *  fragment is never sent to a server, and it should not stay in the history. */
+const handedKey = (() => {
+  try {
+    const m = /^#licence=([^&]+)/.exec(window.location.hash)
+    if (!m) return ''
+    window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    return decodeURIComponent(m[1]).trim()
+  } catch {
+    return ''
+  }
+})()
 
 /** Shown when the licence gate is closed (a generic download awaiting its key,
  *  or a copy whose licence lapsed). The customer pastes the signed key they were
@@ -13,7 +29,8 @@ import { useBranding } from '../branding'
 export default function Activation() {
   const { licenceBlock, clearLicenceBlock, logout } = useAuth()
   const brand = useBranding()
-  const [key, setKey] = useState('')
+  const [key, setKey] = useState(handedKey)
+  const tried = useRef(false)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -22,11 +39,23 @@ export default function Activation() {
   // than a fresh download that has never been activated (missing).
   const lapsed = state === 'expired' || state === 'revoked'
 
-  async function submit(e: React.FormEvent) {
+  // A handed key is tried once by itself. If it is refused the reason shows and
+  // the key stays in the box, so the customer can see what was tried.
+  useEffect(() => {
+    if (!handedKey || tried.current) return
+    tried.current = true
+    void activate(handedKey)
+  }, [])
+
+  function submit(e: React.FormEvent) {
     e.preventDefault()
+    void activate(key)
+  }
+
+  async function activate(token: string) {
     setErr(''); setBusy(true)
     try {
-      await api('/api/licence/activate', { method: 'POST', body: { token: key.trim() } })
+      await api('/api/licence/activate', { method: 'POST', body: { token: token.trim() } })
       clearLicenceBlock()
       // Reload so auth/me and every screen re-fetch against the now-open gate,
       // rather than trying to unwind the requests that were mid-flight when it
