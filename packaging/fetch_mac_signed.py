@@ -25,10 +25,14 @@ checks them, as far as a machine that is not a Mac can:
 What it cannot check is the signature itself. Only a Mac can, and the job did:
 codesign --verify --strict, Gatekeeper, and a real start.
 
-NOTHING HERE IS SERVED. The server hands out only the files its release records
-name, each by its full path, and no record names this folder; nothing lists
-releases/ either. Giving the signed copy to customers is separate work; see
-CLAUDE.md, "The Mac copy signed by Apple".
+WHAT IS SERVED FROM HERE
+One file, at one address: the disk image of the version that is the current Mac
+release, as /api/public/download?platform=mac&format=dmg (backend/app/
+mac_signed.py, which checks it against SHA256SUMS.txt once more before serving
+it). So KEEPING A COPY HERE MAKES IT DOWNLOADABLE by anyone who has that
+address, as soon as its version is the one on offer. Nothing else in this folder
+is served, and no page links to that address: customers are still sent the
+unsigned copy. See CLAUDE.md, "The Mac copy signed by Apple".
 
 WHY releases/ AND NOT dist-app/
 dist-app/ is build output: `build_exe.py --clean` empties all of it. A signed
@@ -558,7 +562,9 @@ def main() -> int:
     for p in sorted(final.iterdir()):
         if p.is_file():
             print(f"    {p.name}")
-    print("\n  It is not served from here. Customers still get the unsigned copy.")
+    print("\n  When this version is the current Mac release, the server hands the disk")
+    print("  image out at  /api/public/download?platform=mac&format=dmg")
+    print("  No page links to that address: customers are still sent the unsigned copy.")
     return 0
 
 

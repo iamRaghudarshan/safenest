@@ -15,11 +15,12 @@ import re
 import threading
 from pathlib import Path
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from sqlalchemy.orm import Session
 
-from .. import bundler, growth, ist, licensing, mailer, onboarding, personal_copy, weburl
+from .. import (bundler, growth, ist, licensing, mac_signed, mailer, onboarding,
+                personal_copy, weburl)
 from ..config import settings
 from ..database import SessionLocal, get_db, release
 from ..helpers import audit
@@ -61,13 +62,21 @@ def _rel_meta(rel) -> dict:
 # dead link rather than an unsupported method. This is the one URL customers
 # paste into other tools, so it is the one that has to answer both.
 @public.api_route("/download", methods=["GET", "HEAD"])
-def public_download(request: Request, platform: str = "", db: Session = Depends(get_db)):
+def public_download(request: Request, platform: str = "",
+                    form: str = Query("", alias="format"),
+                    db: Session = Depends(get_db)):
     """Serve the current GENERIC build to an anonymous visitor.
 
     No licence key involved: the download is the software, and the customer
     activates it afterwards with the key they were issued. Reuses the same
     'current release for this platform' logic the update path uses, minus the
     per-licence check that guards the customer update download.
+
+    `?platform=mac&format=dmg` is the Mac copy signed by Apple, as a disk image
+    (mac_signed.py). It is a separate address on purpose. The address without
+    `format` must keep answering with the unsigned tar.gz: /install-mac.sh below
+    unpacks a tar, and the signing job fetches the original from that address
+    and refuses any file with another hash.
     """
     rate_limit(request, "public-download", limit=30, window=3600)
     # Only the platforms the page links to. An unrecognised value used to fall
@@ -77,6 +86,10 @@ def public_download(request: Request, platform: str = "", db: Session = Depends(
     platform = (platform or "").strip().lower()
     if platform and platform != "android" and platform not in bundler.TEMPLATES:
         raise HTTPException(404, "No download is available for that platform.")
+    # The same rule for the form: the Mac disk image is the only one there is.
+    form = (form or "").strip().lower()
+    if form and not (form == "dmg" and platform == bundler.MAC):
+        raise HTTPException(404, "No download is available in that form.")
 
     # Android is a plain APK download (Apple forbids the same for iOS, which goes
     # through TestFlight). The CI Android job attaches app-release.apk to the
@@ -94,10 +107,19 @@ def public_download(request: Request, platform: str = "", db: Session = Depends(
     if not rel or not (rel.path and Path(rel.path).is_file()):
         raise HTTPException(404, "No download is available yet.")
 
-    path, filename = Path(rel.path), rel.filename
+    path, filename, version = Path(rel.path), rel.filename, rel.version
     # A ~190 MB download over a home uplink takes minutes; it must not hold a
     # pooled database connection for all of them (database.release).
     release(db)
+    if form == "dmg":
+        # Of this very version or not at all. A signed copy of an older version
+        # is not handed out in place of the current one.
+        image = mac_signed.disk_image(version)
+        if image is None:
+            raise HTTPException(404, "The signed Mac copy of this version is not "
+                                     "ready yet.")
+        return FileResponse(str(image), filename=mac_signed.download_name(image),
+                            media_type="application/x-apple-diskimage")
     # Prefer the installer variant if one exists. The release file itself is what the
     # auto-update swap consumes — a bare Mac .app (which macOS quarantines) or a bare
     # Windows App\App.exe (unbranded, no instructions). The installer sibling is the
@@ -302,6 +324,13 @@ def public_download_meta(request: Request, db: Session = Depends(get_db)):
     """Version, size and checksum per platform, for the download page to render."""
     rate_limit(request, "public-download-meta", limit=120, window=3600)
     plats = {p: _rel_meta(_current_for(p, db)) for p in bundler.TEMPLATES}
+    # Whether `?platform=mac&format=dmg` will answer: there is a signed disk
+    # image of the very version on offer, and it is the file that was checked.
+    mac = plats.get(bundler.MAC) or {}
+    if mac.get("available"):
+        image = mac_signed.disk_image(mac.get("version") or "")
+        if image is not None:
+            mac["dmg"] = {"size_bytes": image.stat().st_size}
     # Android is a standalone APK in releases/, not a desktop Release row.
     apk = bundler.PROJECT_ROOT / "releases" / "SafeNest-android.apk"
     plats["android"] = ({"available": True, "version": "",
