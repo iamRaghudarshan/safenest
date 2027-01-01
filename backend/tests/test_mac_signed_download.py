@@ -149,3 +149,105 @@ def test_only_something_shaped_like_a_version_names_a_folder(site):
     assert mac_signed.disk_image(" 3.50 ") is not None
     for bad in ("", "..", "../3.50", "3.50/..", "3.50\\x", "v3.50", "*", None):
         assert mac_signed.disk_image(bad) is None, bad
+
+# ---------------------------------------------------------------- the customer's own link
+KEY = "eyJrIjoiTC1NQUMxIn0.c2lnbmF0dXJlLXN0YW5kLWlu"
+
+
+@pytest.fixture
+def mine(site, db, monkeypatch):
+    """A customer with a licence, and what their Mac link answers."""
+    from app import onboarding, personal_copy
+    c, root = site
+    db.add(models.License(key_id="L-MAC1", name="Asha", email="asha@example.com",
+                          token=KEY, created_at=ist.now()))
+    db.commit()
+    asked = []
+    monkeypatch.setattr(personal_copy, "ensure",
+                        lambda kid, platform, version: asked.append(platform) or "building")
+    link = f"/api/public/my-copy/{personal_copy.make_link_token('L-MAC1')}/mac"
+    return c, root, link, asked, onboarding
+
+
+def test_with_no_signed_copy_the_mac_link_is_as_before(mine):
+    c, _, link, asked, _ = mine
+    r = c.get(link)
+    assert "already inside" in r.text and asked == ["mac"]
+    assert KEY not in r.text
+
+
+def test_the_mac_link_shows_the_key_and_the_signed_download(mine):
+    c, root, link, asked, _ = mine
+    keep_signed(root)
+    r = c.get(link)
+    assert r.status_code == 200 and asked == []
+    assert KEY in r.text and "Copy key" in r.text and "Signed by Apple" in r.text
+    assert "?file=dmg" in r.text and 'src="/copy-key.js"' in r.text
+    assert "<script>" not in r.text                 # the CSP allows no inline script
+    r = c.get(link + "?file=dmg")
+    assert r.content == DMG
+    assert r.headers["content-type"] == "application/x-apple-diskimage"
+    assert "SafeNest-3.50.dmg" in r.headers["content-disposition"]
+
+
+def test_the_copy_with_the_licence_inside_can_still_be_asked_for(mine):
+    c, root, link, asked, _ = mine
+    keep_signed(root)
+    r = c.get(link + "?file=inside")
+    assert asked == ["mac"] and KEY not in r.text
+
+
+def test_a_signed_copy_that_fails_its_check_is_not_given(mine):
+    c, root, link, asked, _ = mine
+    keep_signed(root, listed="f" * 64)
+    assert KEY not in c.get(link).text and asked == ["mac"]
+
+
+def test_a_licence_with_no_stored_key_gets_the_copy_with_it_inside(mine, db):
+    c, root, link, asked, _ = mine
+    keep_signed(root)
+    db.query(models.License).filter_by(key_id="L-MAC1").update({"token": None})
+    db.commit()
+    c.get(link)
+    assert asked == ["mac"]
+
+
+def test_the_windows_link_is_untouched_by_a_signed_mac_copy(mine):
+    c, root, link, asked, _ = mine
+    keep_signed(root)
+    r = c.get(link[:-3] + "windows")
+    assert KEY not in r.text
+
+
+def test_a_revoked_licence_gets_neither_the_page_nor_the_file(mine, db):
+    c, root, link, _, _ = mine
+    keep_signed(root)
+    db.query(models.License).filter_by(key_id="L-MAC1").update({"revoked_at": ist.now()})
+    db.commit()
+    assert KEY not in c.get(link).text
+    assert c.get(link + "?file=dmg").content != DMG
+
+
+def test_the_emails_say_paste_once_only_for_a_signed_mac(mine, db):
+    _, root, _, _, onboarding = mine
+    links = {"mac": "https://x/api/public/my-copy/t/mac"}
+    _, text, html = onboarding.ready_email(db, name="Asha", links=links)
+    assert "no key to type" in text and "paste" not in text.lower()
+    keep_signed(root)
+    _, text, html = onboarding.ready_email(db, name="Asha", links=links)
+    assert "no key to type" not in text and "no key to type" not in html
+    assert "paste your licence key" in text.lower() and "Applications" in html
+    # Windows first: nothing changes.
+    _, text, _ = onboarding.ready_email(
+        db, name="Asha", links={"windows": "https://x/w", "mac": "https://x/m"})
+    assert "no key to type" in text
+
+
+def test_the_first_email_to_a_mac_request(mine, db):
+    _, root, _, _, onboarding = mine
+    req = models.LicenceRequest(name="Asha", email="asha@example.com", platform="mac")
+    assert "no key to paste" in onboarding.request_received(db, req)[1]
+    keep_signed(root)
+    assert "paste once" in onboarding.request_received(db, req)[1]
+    req.platform = "windows"
+    assert "no key to paste" in onboarding.request_received(db, req)[1]

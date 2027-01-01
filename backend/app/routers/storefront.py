@@ -156,13 +156,27 @@ def _page(title: str, body: str, refresh: int = 0) -> HTMLResponse:
         f'<title>{_h.escape(title)}</title><style>'
         'body{font:16px/1.5 system-ui,Segoe UI,sans-serif;background:#F4F7FD;color:#0F172A;'
         'display:grid;place-items:center;min-height:100vh;margin:0;padding:16px}'
-        '.c{background:#fff;border-radius:18px;padding:28px 26px;max-width:440px;'
+        '.c{background:#fff;border-radius:18px;padding:28px 26px;max-width:440px;min-width:0;box-sizing:border-box;'
         'box-shadow:0 10px 30px rgba(22,86,198,.12)}h1{font-size:21px;margin:0 0 8px;color:#1656C6}'
         'h1.ok{color:#15803D}'
         'p{margin:6px 0;color:#334155}p.h{font-size:13.5px;color:#475569}'
         '.s{width:34px;height:34px;border:4px solid #DBE6FB;'
         'border-top-color:#1656C6;border-radius:50%;animation:r 1s linear infinite;margin-bottom:14px}'
         'form{margin:16px 0 10px}'
+        'ol{list-style:none;margin:14px 0 0;padding:0}li{display:grid;grid-template-columns:30px minmax(0,1fr);'
+        'gap:12px;margin:0 0 16px}.n{width:30px;height:30px;border-radius:50%;background:#1656C6;'
+        'color:#fff;font-weight:800;font-size:14px;display:grid;place-items:center}'
+        'li b{display:block}li span{font-size:14.5px;color:#334155}'
+        'a.b{display:flex;align-items:center;justify-content:center;min-height:50px;'
+        'border-radius:12px;background:#1656C6;color:#fff;font-weight:800;text-decoration:none;'
+        'margin-top:8px}a.b:hover{background:#0F3F94}a.b:focus-visible{outline:3px solid #93C5FD;'
+        'outline-offset:2px}'
+        'textarea{width:100%;box-sizing:border-box;margin-top:8px;padding:10px 12px;'
+        'border:1px solid #DBE6FB;border-radius:12px;background:#F4F7FD;color:#0F172A;'
+        'font:12.5px/1.45 ui-monospace,Consolas,monospace;resize:none}'
+        'button.cp{margin-top:8px;min-height:44px;background:#fff;color:#1656C6;'
+        'border:2px solid #1656C6}button.cp:hover{background:#EEF4FF}'
+        'p.g{font-size:13.5px;color:#15803D;font-weight:700}'
         'button{width:100%;min-height:50px;border:0;border-radius:12px;background:#1656C6;'
         'color:#fff;font:inherit;font-weight:800;cursor:pointer}'
         'button:hover{background:#0F3F94}button:focus-visible{outline:3px solid #93C5FD;outline-offset:2px}'
@@ -178,6 +192,35 @@ def _expired_page() -> HTMLResponse:
     return _page("Link expired", "<h1>This link has expired</h1><p>Download links "
                  "work for 30 days. Reply to your licence email and we will send a "
                  "new one.</p>")
+
+
+def _mac_signed_page(brand: str, token: str, key: str, image: Path, version: str) -> HTMLResponse:
+    """The Mac link's page when a copy signed by Apple exists for this version.
+
+    One signed app is the same for every customer: putting a licence inside it
+    would break Apple's seal. So this page gives the signed disk image and shows
+    the customer's licence key to paste once (the app's Activation screen).
+    The Copy button is /copy-key.js, a file, because the CSP allows no inline
+    script; without it the key can still be selected by hand.
+    """
+    import html as _h
+    b = _h.escape(brand)
+    mb = max(1, round(image.stat().st_size / 1_000_000))
+    href = f"/api/public/my-copy/{_h.escape(token, quote=True)}/mac?file=dmg"
+    return _page(
+        f"Your {brand} for Mac",
+        f"<h1>Your {b} for Mac</h1><p>Three small steps. It takes about two minutes.</p><ol>"
+        f'<li><div class="n">1</div><div><b>Download</b><span>Signed by Apple, so it opens '
+        f'with no warning. {mb} MB, version {_h.escape(version)}.</span>'
+        f'<a class="b" href="{href}">Download for Mac</a></div></li>'
+        f'<li><div class="n">2</div><div><b>Install and open</b><span>Open the downloaded '
+        f"file, drag {b} into Applications, then open it and make your sign-in.</span></div></li>"
+        f'<li><div class="n">3</div><div><b>Paste your key</b><span>{b} asks for it once.</span>'
+        f'<textarea id="licence-key" rows="4" readonly aria-label="Your licence key">'
+        f"{_h.escape(key)}</textarea>"
+        f'<button type="button" class="cp" data-copy="licence-key">Copy key</button></div></li>'
+        '</ol><p class="g">You can come back to this page any time in 30 days.</p>'
+        '<script src="/copy-key.js" defer></script>')
 
 
 def _note_download(kid: str, platform: str) -> None:
@@ -240,6 +283,22 @@ def personal_download(token: str, platform: str, request: Request,
                      f"{platform.title()} is not ready to download. Please try again later.</p>")
     version = rel.version
     release(db)
+    # A Mac copy signed by Apple, when one is kept for this version: the page
+    # with the key, and `?file=dmg` from its button. `?file=inside` still gives
+    # the unsigned copy with the licence inside, for a Mac the signed one does
+    # not suit. With no signed copy (or no stored key) nothing changes.
+    want = (request.query_params.get("file") or "").strip().lower()
+    image = (mac_signed.disk_image(version)
+             if platform == bundler.MAC and want != "inside" and (lic.token or "").strip()
+             else None)
+    if image is not None:
+        if want == "dmg":
+            if _starts_the_file(request):
+                _note_download(kid, platform)
+            return FileResponse(str(image), filename=mac_signed.download_name(image),
+                                media_type="application/x-apple-diskimage",
+                                headers={"Cache-Control": "no-store"})
+        return _mac_signed_page(brand, token[:200], lic.token.strip(), image, version)
     st = personal_copy.ensure(kid, platform, version)
     if st == "ready":
         path = personal_copy.built_path(kid, platform, version)
@@ -854,6 +913,18 @@ _SCRIPT = _PAGE.parent / "storefront.js"
 def storefront_script():
     if _SCRIPT.is_file():
         return Response(_SCRIPT.read_text(encoding="utf-8"),
+                        media_type="application/javascript")
+    raise HTTPException(404, "Not found")
+
+
+# The Copy button on the Mac download page (_mac_signed_page).
+_COPY_SCRIPT = _PAGE.parent / "copy-key.js"
+
+
+@pages.get("/copy-key.js", include_in_schema=False)
+def copy_key_script():
+    if _COPY_SCRIPT.is_file():
+        return Response(_COPY_SCRIPT.read_text(encoding="utf-8"),
                         media_type="application/javascript")
     raise HTTPException(404, "Not found")
 

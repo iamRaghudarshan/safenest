@@ -285,6 +285,23 @@ def request_alert(db, req: LicenceRequest) -> tuple[str, str, str]:
     return subject, text, html
 
 
+def mac_is_signed(db) -> bool:
+    """True when the Mac link gives the copy signed by Apple (app/mac_signed.py).
+
+    That copy holds no licence: the customer pastes the key once, from the
+    download page. So wherever an email promises "no key to type", a Mac
+    customer must be told the other thing while this is true.
+    """
+    try:
+        from . import mac_signed
+        from .routers.releases import _current_for
+        rel = _current_for(bundler.MAC, db)
+        return bool(rel and mac_signed.disk_image(rel.version))
+    except Exception as exc:
+        print(f"[onboarding] could not tell if the Mac copy is signed: {exc}")
+        return False
+
+
 # ------------------------------------------ E1: "we got your request" email
 def request_received(db, req: LicenceRequest, brand: str | None = None) -> tuple[str, str, str]:
     """(subject, text, html) telling the person who asked that it arrived.
@@ -300,6 +317,9 @@ def request_received(db, req: LicenceRequest, brand: str | None = None) -> tuple
              "You get a second email with your own download link.",
              f"Open it on your computer. Your copy of {brand} is already activated: "
              "there is no key to paste."]
+    if (req.platform or "").strip().lower() == bundler.MAC and mac_is_signed(db):
+        steps[2] = (f"Open it on your Mac. The page gives you {brand} and your licence "
+                    "key, which you paste once.")
     subject = f"We got your {brand} request"
     text = (f"Hello {first},\n\n"
             f"We got your request for {brand}. Nothing more is needed from you now.\n\n"
@@ -339,6 +359,11 @@ def ready_email(db, *, name: str, links: dict[str, str], reason: str = "approved
             else f"Your {brand} licence is approved.")
     inside = ("Your copy already has your licence inside, so there is no key to type."
               if links else "")
+    # The signed Mac copy is the same for everybody and holds no licence; its
+    # download page shows the key to paste once.
+    mac_signed_first = bool(links) and first == bundler.MAC and mac_is_signed(db)
+    if mac_signed_first:
+        inside = ""
 
     # ---- plain text
     text = f"Hi {name},\n\n{lead}" + (f" {inside}" if inside else "") + "\n\n"
@@ -362,8 +387,14 @@ def ready_email(db, *, name: str, links: dict[str, str], reason: str = "approved
                "installs and opens by itself." if setup else
                "Open the download and follow the README inside: one double-click "
                "installs it.")
+    choose = "Choose a password in the window that opens."
+    if mac_signed_first:
+        open_it = (f"Press Download on the page that opens. Open the downloaded file, "
+                   f"drag {brand} into Applications, then open it.")
+        choose = ("Choose a password in the window that opens. Then paste your licence "
+                  "key when it asks: the download page shows it, with a Copy button.")
     text += (f"2. {open_it}\n"
-             "3. Choose a password in the window that opens. That's it.\n\n"
+             f"3. {choose}" + ("" if mac_signed_first else " That's it.") + "\n\n"
              f"On your phone: install the {brand} app.\n"
              f"  Android: {base}/api/public/download?platform=android\n"
              "  iPhone: it installs through TestFlight.\n"
@@ -389,7 +420,7 @@ def ready_email(db, *, name: str, links: dict[str, str], reason: str = "approved
         extra += _button(f"Download {brand}", f"{base}/get")
     extra += _steps("Then, on your computer", [
         open_it,
-        "Choose a password in the window that opens.",
+        choose,
     ])
     android = f"{base}/api/public/download?platform=android"
     extra += _panel("On your phone", [
