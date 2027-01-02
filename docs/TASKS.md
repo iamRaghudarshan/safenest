@@ -275,6 +275,29 @@ you create your account" although the account is made in the small window
 before the browser (`app/installer.py`, `FinishedLabel`; it needs no desktop
 build).
 
+## G — Security re-audit (1 and 2 January 2027, waiting for the owner's pick)
+
+The owner asked for everything to be checked again "like an expert security
+officer", for the Mac, Windows, Android and iPhone apps, with several helpers.
+Five helpers each read one part; every finding was then checked again in the
+code before it was counted. Nothing was changed while checking.
+
+Passed: all 994 backend tests; 410 routes tried with two members (no member
+could read or change another's records); no known-vulnerable packages in the
+server, the web app or the phone app (one Pillow warning, for a part that is
+not used); the website's security headers; the signature on the published
+Android app; sign-in and pairing.
+
+Open: 49 points (6 high, 24 medium, 19 low). **The details are not in this
+file or in `SECURITY_TRACKER.md` on purpose:** both repositories are public,
+and a list of open problems with file and line numbers tells anyone where to
+look. They are kept on the publisher PC only, in
+`backend/private/security-audit-2027-01-01.md` (that folder is never
+committed). Each point moves into `SECURITY_TRACKER.md` once it is fixed and
+tested. Some are the owner's to do (settings on the publisher PC, Cloudflare,
+the domain's DNS, GitHub). The code fixes need a restart, and reach customers'
+copies and phones only with a desktop build and a phone build ("build").
+
 ## Not in scope — decisions, not a backlog
 
 **No trial** (owner, 23 December 2026). A customer requests a licence and the
