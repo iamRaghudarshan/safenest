@@ -581,7 +581,9 @@ export interface StorageReport {
   disk: { free: number; total: number } | null
 }
 
-export type LicenceState = 'ok' | 'expiring' | 'grace' | 'expired' | 'revoked' | 'invalid' | 'missing' | 'suspended'
+/** 'offline': a copy that has not reached its supplier for 60 days, so it
+ *  cannot tell whether its licence still stands (licensing.OFFLINE). */
+export type LicenceState = 'ok' | 'expiring' | 'grace' | 'expired' | 'revoked' | 'invalid' | 'missing' | 'suspended' | 'offline'
 
 /** A licence this installation has issued to somebody else. */
 export interface Licence {

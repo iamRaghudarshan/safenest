@@ -74,7 +74,8 @@ function LicenceCard({ lic, onOpen }: { lic: LicenceStatus | null | undefined; o
   const label = own ? 'Your own copy'
     : lic.perpetual ? 'Lifetime licence'
       : state === 'ok' ? 'Active' : state === 'expiring' ? 'Renew soon' : state === 'grace' ? 'In grace period'
-        : state === 'suspended' ? 'Suspended' : state === 'revoked' ? 'Withdrawn' : 'Expired'
+        : state === 'suspended' ? 'Suspended' : state === 'revoked' ? 'Withdrawn'
+          : state === 'offline' ? 'Needs to check' : 'Expired'
   const days = lic?.days_left ?? null
   const pct = own || lic?.perpetual ? 100 : days != null ? Math.round(Math.min(365, Math.max(0, days)) / 365 * 100) : 0
 

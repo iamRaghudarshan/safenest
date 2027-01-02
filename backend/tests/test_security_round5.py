@@ -1185,6 +1185,34 @@ def test_a_blocked_copy_can_still_look_at_a_key_and_check_again():
         assert path.startswith(main._LICENCE_OPEN)
 
 
+def test_a_copy_kept_offline_is_told_why_and_for_how_long(monkeypatch):
+    """The screen shown instead of the app reads the state, the reason and the
+    days from the 402. It said only "Activate this copy" whatever the cause, and
+    an offline copy needs "Check again", not a new key."""
+    import asyncio
+    import json
+    from app import licensing, main
+    from app.config import settings
+    said = "This copy has not reached its supplier for 64 days, so it cannot tell."
+    monkeypatch.setattr(settings, "licensed_mode", True)
+    monkeypatch.setattr(licensing, "cached_status", lambda *a, **k: {
+        "state": licensing.OFFLINE, "days_away": 64, "reason": said,
+        "kid": "L-0123456789AB", "expires_on": None})
+
+    async def route(_request):
+        raise AssertionError("a blocked copy must not reach the route")
+
+    out = asyncio.run(main.licence_gate(
+        SimpleNamespace(url=SimpleNamespace(path="/api/notes"), method="GET"), route))
+    assert out.status_code == 402
+    body = json.loads(out.body)
+    assert body["detail"] == said
+    assert body["licence"]["state"] == "offline"
+    assert body["licence"]["days_away"] == 64
+    assert body["licence"]["reason"] == said
+    assert body["licence"]["key_id"] == "L-0123456789AB"
+
+
 def test_the_wifi_row_knows_a_mac_and_the_owner_s_choice(records, monkeypatch):
     from app import lanaccess
     from app.routers import hosting

@@ -24,6 +24,7 @@ const LOOK: Record<LicenceState, { label: string; tint: string; icon: string }> 
   invalid: { label: 'Invalid', tint: 'var(--danger)', icon: '⚠️' },
   missing: { label: 'No licence', tint: 'var(--ink-faint)', icon: '—' },
   suspended: { label: 'Suspended', tint: 'var(--warn)', icon: '⏸️' },
+  offline: { label: 'Not checked in', tint: 'var(--warn)', icon: '📡' },
 }
 
 const KIND_ICON: Record<string, string> = { update: '⬆️', news: '📣', urgent: '⚠️' }

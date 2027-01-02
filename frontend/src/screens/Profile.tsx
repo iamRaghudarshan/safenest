@@ -1752,6 +1752,7 @@ function MyLicence() {
     && user.email.trim().toLowerCase() === lic.email.trim().toLowerCase()
   const warn = lic.state === 'expiring' || lic.state === 'grace'
   const bad = lic.state === 'expired' || lic.state === 'revoked' || lic.state === 'invalid'
+    || lic.state === 'offline'
   const tint = bad ? 'var(--danger)' : warn ? 'var(--warn)' : 'var(--ok)'
 
   async function update() {
@@ -3047,6 +3048,8 @@ function HouseholdSheet({ state, onClose, onChanged, toast }: {
 
 interface LocalNetwork {
   platform: string
+  /** "This computer only" was chosen. */
+  lan_off?: boolean
   rule: boolean
   private_network: boolean
   networks: { name: string; category: string }[]
@@ -3072,9 +3075,13 @@ function LocalNetworkRow() {
   }, [])
   useEffect(() => { load() }, [load])
 
-  // Only Windows has this problem; showing an "allowed" row on a Mac would invent
-  // a setting that does not exist there.
-  if (!st || st.platform !== 'windows') return null
+  if (!st) return null
+  // A Mac has no firewall rule or Public network to fix. Its rule is the app's
+  // own: phones are let in on the Wi-Fi it was set up on and on any the owner
+  // allowed, and kept out everywhere else (lanaccess). Without this row a Mac
+  // owner on a new Wi-Fi had no button at all.
+  if (st.platform === 'mac') return <MacWifiRow st={st} onChange={setSt} />
+  if (st.platform !== 'windows') return null
 
   async function run(path: string, done: string) {
     setBusy(true)
@@ -3151,6 +3158,68 @@ function LocalNetworkRow() {
             <p className="form-hint" style={{ marginTop: 12, marginBottom: 0 }}>
               Windows will ask for permission. Only do this on a network you trust —
               your own home or office, not public Wi-Fi.
+            </p>
+          )}
+        </div>
+      </SettingsBlock>
+    </SettingsDisclosure>
+  )
+}
+
+/** The Mac's "Phones on this Wi-Fi": one of three states, whichever is true now.
+ *  Not badged when phones are kept out: on a Mac that is the safe answer in a
+ *  café, and a refused phone is told to come to this row, so nothing fails
+ *  invisibly the way the Windows firewall does. */
+function MacWifiRow({ st, onChange }: { st: LocalNetwork; onChange: (s: LocalNetwork) => void }) {
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  const off = !!st.lan_off
+  const here = !off && st.allowed
+
+  async function change(method: 'POST' | 'DELETE', done: string) {
+    setBusy(true)
+    try {
+      // POST allows this Wi-Fi (and clears "this Mac only"); DELETE keeps it to this Mac.
+      await api('/api/hosting/local-network', { method })
+      onChange(await api<LocalNetwork>('/api/hosting/local-network'))
+      toast(done)
+    } catch (e) { toast(errorMessage(e, 'Could not change it')) }
+    finally { setBusy(false) }
+  }
+
+  const title = here ? 'Your phone can use this Mac here'
+    : off ? 'This Mac only'
+    : 'A different Wi-Fi: phones here are kept out'
+  const text = here ? 'Phones on this Wi-Fi can use this Mac. On other Wi-Fi they are kept out.'
+    : off ? 'No phone can connect on any Wi-Fi. The internet address still works, if you set one up.'
+    : 'Good in a café or an office. At a second home you trust, allow it.'
+
+  return (
+    <SettingsDisclosure icon="📶" tint={here ? 'var(--ok)' : off ? 'var(--ink-faint)' : 'var(--warn)'}
+      label="Phones on this Wi-Fi" sub={title}>
+      <SettingsBlock>
+        <div className="ao">
+          <div className={`ao-state${here ? ' on' : off ? '' : ' warn'}`}>
+            <span className="ao-dot" aria-hidden="true" />
+            <div>
+              <b>{title}</b>
+              <span>{text}</span>
+            </div>
+          </div>
+          {here ? (
+            <button className="btn ghost block" disabled={busy}
+              onClick={() => change('DELETE', 'Only this Mac can open it now')}>
+              {busy ? 'Changing…' : 'Keep it to this Mac only'}
+            </button>
+          ) : (
+            <button className="btn block" disabled={busy}
+              onClick={() => change('POST', 'Phones on this Wi-Fi can use this Mac now')}>
+              {busy ? 'Changing…' : off ? 'Allow phones on this Wi-Fi' : 'Allow on this Wi-Fi'}
+            </button>
+          )}
+          {here && st.address && (
+            <p className="form-hint" style={{ marginTop: 12, marginBottom: 0 }}>
+              Open <code>{st.address}</code> on your phone, while it is on the same Wi-Fi.
             </p>
           )}
         </div>

@@ -5,7 +5,7 @@
 // only lever was changing the password, which signs out everything at once and
 // cannot say what was signed in to begin with.
 import { useCallback, useEffect, useState } from 'react'
-import { api, errorMessage, tokenStore } from '../api'
+import { ApiError, api, errorMessage, tokenStore } from '../api'
 import { appName } from '../branding'
 import { useToast } from '../toast'
 import { Sheet } from '../ui'
@@ -28,7 +28,12 @@ export interface SignedInDevice {
   current: boolean
 }
 
-interface Listing { devices: SignedInDevice[]; others: number; alerts: boolean; can_email: boolean }
+interface Listing {
+  devices: SignedInDevice[]; others: number; alerts: boolean; can_email: boolean
+  /** The server asks for the password before removing a device or signing the
+   *  others out, unless this browser signed in with it in the last 15 minutes. */
+  password_needed?: boolean
+}
 
 /** "Connected by QR code · 22 Dec 2026 · Android 14 · App 2.0.15" */
 function deviceDetail(d: SignedInDevice): string {
@@ -60,6 +65,12 @@ export default function SignedInDevices({ refreshKey = 0 }: { refreshKey?: numbe
   const [removing, setRemoving] = useState<SignedInDevice | null>(null)
   const [allOut, setAllOut] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [pw, setPw] = useState('')
+  const [pwErr, setPwErr] = useState('')
+  // The server can start asking while the page is open (the 15 minutes run
+  // out), so a refusal shows the box even when the list said it was not needed.
+  const [asked, setAsked] = useState(false)
+  const needPw = !!data?.password_needed || asked
 
   const load = useCallback(() => {
     api<Listing>('/api/signins')
@@ -68,30 +79,56 @@ export default function SignedInDevices({ refreshKey = 0 }: { refreshKey?: numbe
   }, [])
   useEffect(() => { load() }, [load, refreshKey])
 
+  function openRemove(d: SignedInDevice) { setPw(''); setPwErr(''); setRemoving(d) }
+  function openAllOut() { setPw(''); setPwErr(''); setAllOut(true) }
+
+  /** "That password is not right." or "Type your password to do this.": the
+   *  sheet stays open with the box, and nothing was signed out. */
+  function refused(e: unknown): boolean {
+    if (!(e instanceof ApiError) || e.status !== 403) return false
+    setAsked(true)
+    setPwErr(e.message)
+    return true
+  }
+
   async function remove(d: SignedInDevice) {
     setBusy(true)
     try {
-      await api(`/api/signins/${d.id}`, { method: 'DELETE' })
+      await api(`/api/signins/${d.id}`, { method: 'DELETE', body: needPw ? { password: pw } : undefined })
       toast(`${d.name} is signed out`)
       setRemoving(null)
       load()
-    } catch (e) { toast(errorMessage(e, `Could not remove ${d.name}`)) }
+    } catch (e) { if (!refused(e)) toast(errorMessage(e, `Could not remove ${d.name}`)) }
     finally { setBusy(false) }
   }
 
   async function signOutOthers() {
     setBusy(true)
     try {
-      const r = await api<{ signed_out: number; token: string }>('/api/signins/sign-out-others', { method: 'POST' })
+      const r = await api<{ signed_out: number; token: string }>('/api/signins/sign-out-others',
+        { method: 'POST', body: needPw ? { password: pw } : undefined })
       // This browser's old token is retired with the others, so switch now or
       // the next request signs this tab out too.
       if (r.token) tokenStore.set(r.token)
       toast(r.signed_out === 1 ? '1 device signed out' : `${r.signed_out} devices signed out`)
       setAllOut(false)
       load()
-    } catch (e) { toast(errorMessage(e, 'Could not sign the other devices out')) }
+    } catch (e) { if (!refused(e)) toast(errorMessage(e, 'Could not sign the other devices out')) }
     finally { setBusy(false) }
   }
+
+  // Shown in both sheets, only when the server will ask for it.
+  const passwordBox = needPw && (
+    <div className="field sd-pw">
+      <label htmlFor="sd-pw">Your password</label>
+      <input id="sd-pw" className="input" type="password" autoComplete="current-password" autoFocus
+        value={pw} onChange={(e) => { setPw(e.target.value); setPwErr('') }} />
+      {pwErr
+        ? <span className="sd-pw-err" role="alert">{pwErr}</span>
+        : <span className="sd-pw-note">Asked so that nobody else at this screen can lock you out of your account.</span>}
+    </div>
+  )
+  const waiting = busy || (needPw && !pw)
 
   async function setAlerts(on: boolean) {
     if (!data) return
@@ -134,7 +171,7 @@ export default function SignedInDevices({ refreshKey = 0 }: { refreshKey?: numbe
           </div>
           {!d.current && (
             <button type="button" className="sd-remove" aria-label={`Remove ${d.name}`}
-              onClick={() => setRemoving(d)}>Remove</button>
+              onClick={() => openRemove(d)}>Remove</button>
           )}
         </div>
       ))}
@@ -142,7 +179,7 @@ export default function SignedInDevices({ refreshKey = 0 }: { refreshKey?: numbe
       {others > 0 && (
         <div className="sd-foot">
           <span>Lost a phone? Remove it here, then change your password.</span>
-          <button type="button" className="sd-remove" onClick={() => setAllOut(true)}>
+          <button type="button" className="sd-remove" onClick={openAllOut}>
             Sign out all other devices ({others})
           </button>
         </div>
@@ -177,9 +214,10 @@ export default function SignedInDevices({ refreshKey = 0 }: { refreshKey?: numbe
             <span>{deviceDetail(removing)}</span>
             <span>Last used: {removing.seen.replace(/^Last used /, '').replace(/^Active now$/, 'active now')} · {removing.network.toLowerCase()}</span>
           </div>
+          {passwordBox}
           <div className="sd-confirm-act">
             <button type="button" className="btn ghost" disabled={busy} onClick={() => setRemoving(null)}>Cancel</button>
-            <button type="button" className="btn danger" disabled={busy} onClick={() => remove(removing)}>
+            <button type="button" className="btn danger" disabled={waiting} onClick={() => remove(removing)}>
               {busy ? 'Removing…' : `Remove ${removing.name}`}
             </button>
           </div>
@@ -194,9 +232,10 @@ export default function SignedInDevices({ refreshKey = 0 }: { refreshKey?: numbe
             {others === 1 ? 'The other device is' : `All ${others} other devices are`} signed out right away.
             This one stays signed in. Each can come back by signing in with your password, or a phone by scanning the QR code.
           </p>
+          {passwordBox}
           <div className="sd-confirm-act">
             <button type="button" className="btn ghost" disabled={busy} onClick={() => setAllOut(false)}>Cancel</button>
-            <button type="button" className="btn danger" disabled={busy} onClick={signOutOthers}>
+            <button type="button" className="btn danger" disabled={waiting} onClick={signOutOthers}>
               {busy ? 'Signing out…' : others === 1 ? 'Sign out 1 device' : `Sign out ${others} devices`}
             </button>
           </div>

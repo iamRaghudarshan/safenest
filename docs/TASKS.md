@@ -302,11 +302,12 @@ pass). GitHub's secret scanning, push protection, Dependabot alerts and
 approval for every outside pull request are on for both repositories, and
 the domain now says that no mail is sent from it (SPF and DMARC). Still to do:
 
-- The owner's pick on six small screens (the design board "SafeNest safety
-  screens"): the account check before a QR sign-in, the password box before
-  signing other devices out, the licence-from-a-link screen, the
-  offline-licence screen and the Mac "Phones on this Wi-Fi" row. Then the
-  web and phone code for them.
+- The six small screens are built (the owner said OK to the design board on
+  2 January 2027): the account check after a QR code or a link, the password
+  box before removing a device or signing the others out (web and phone), the
+  licence screen (a key from a link only fills the box and shows whose
+  licence it is), the offline-licence screen and the Mac "Phones on this
+  Wi-Fi" row. The web part is live; the rest goes out with the builds below.
 - The server fixes are live (restarted 2 January 2027; 13 of them are in
   `SECURITY_TRACKER.md` Phase 8). Still: a desktop build ("build") and a Mac
   signing run ("sign") for customers' copies, a phone build, and a push for

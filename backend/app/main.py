@@ -1219,8 +1219,12 @@ async def licence_gate(request: Request, call_next):
     if licensing.is_blocked(kind):
         return JSONResponse(status_code=402, content={
             "detail": state.get("reason") or f"This copy of {_app_name()} needs a valid licence.",
+            # reason and days_away are for the screen the copy shows instead of
+            # the app: it said only "Activate this copy" whatever the cause, and
+            # an OFFLINE copy needs "check again", not a new key.
             "licence": {"state": kind, "expires_on": state.get("expires_on"),
-                        "key_id": state.get("kid")},
+                        "key_id": state.get("kid"), "reason": state.get("reason"),
+                        "days_away": state.get("days_away")},
         })
     # Export already returned above, so it needs no second exemption here.
     if kind == licensing.GRACE and request.method not in ("GET", "HEAD", "OPTIONS"):

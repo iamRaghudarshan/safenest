@@ -43,6 +43,9 @@ export type LicenceBlock = {
   name?: string
   key_id?: string
   expires_on?: string
+  /** 'offline' only: days since this copy last reached its supplier. */
+  days_away?: number
+  readOnly?: boolean
 }
 // Fired when any call returns 402 (the licence gate is closed) so the app can
 // show the activation screen instead of a dead error toast on every request.
@@ -155,7 +158,9 @@ export async function api<T = unknown>(path: string, opts: Options = {}): Promis
       (data && typeof data === 'object' && 'licence' in data
         ? (data as { licence?: LicenceBlock }).licence
         : undefined) || {}
-    onLicenceBlocked.handler?.(licence)
+    // The reason is also the answer's detail; a server before 3.52 sent only that.
+    const said = data && typeof data === 'object' ? (data as { detail?: unknown }).detail : undefined
+    onLicenceBlocked.handler?.({ ...licence, reason: licence.reason || (typeof said === 'string' ? said : undefined) })
   }
 
   if (!res.ok) {
