@@ -6,6 +6,7 @@ process: a restart used to reset every limit, and a second worker process kept
 its own counts, so an attacker got a fresh allowance per worker."""
 from __future__ import annotations
 
+import ipaddress
 import time
 
 from fastapi import HTTPException, Request, status
@@ -22,17 +23,46 @@ _PREFIX = "rl:"
 _LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 
 
+def _is_ip(value: str) -> bool:
+    try:
+        ipaddress.ip_address(value)
+        return True
+    except ValueError:
+        return False
+
+
 def client_ip(request: Request) -> str:
-    """Real visitor IP, resolved safely regardless of how the app is exposed."""
+    """Real visitor IP, resolved safely regardless of how the app is exposed.
+
+    A forwarded value is used only when it IS an address. Any text at all used
+    to be taken, so each made-up value was a fresh limit of its own."""
     peer = request.client.host if request.client else ""
     if peer in _LOOPBACK:
-        cf = request.headers.get("cf-connecting-ip")
-        if cf:
-            return cf.strip()
-        xff = request.headers.get("x-forwarded-for")
-        if xff:
-            return xff.split(",")[0].strip()
+        for raw in (request.headers.get("cf-connecting-ip"),
+                    (request.headers.get("x-forwarded-for") or "").split(",")[0]):
+            value = (raw or "").strip()
+            if value and _is_ip(value):
+                return value
     return peer or "unknown"
+
+
+def visitor(ip: str) -> str:
+    """What ONE visitor controls: an IPv4 address, or an IPv6 /64 network.
+
+    A home or phone on IPv6 is given a whole /64 (18 billion billion
+    addresses) and may use any of them, so counting each address on its own
+    gave every such visitor an endless supply of fresh limits: on the request
+    form, on pairing and on sign-in (2 January 2027). An IPv4 address written
+    inside IPv6 (::ffff:1.2.3.4) counts as that IPv4 address."""
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if addr.version == 6:
+        if addr.ipv4_mapped:
+            return str(addr.ipv4_mapped)
+        return str(ipaddress.ip_network(f"{addr}/64", strict=False))
+    return str(addr)
 
 
 def rate_limit(request: Request, bucket: str, limit: int, window: int,
@@ -44,7 +74,7 @@ def rate_limit(request: Request, bucket: str, limit: int, window: int,
     Raises 429 with Retry-After when exceeded. Each bucket expires `window`
     seconds after its last hit, so it is judged by its own window."""
     now = time.time()
-    who = per if per is not None else client_ip(request)
+    who = per if per is not None else visitor(client_ip(request))
     key = f"{_PREFIX}{bucket}:{who}"[:190]
 
     def step(cur):

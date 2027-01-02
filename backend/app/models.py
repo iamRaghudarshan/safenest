@@ -1083,6 +1083,10 @@ class LicenceRequest(Base):
     id = Column(Integer, primary_key=True)
     name = Column(String(120))
     email = Column(String(160), index=True)
+    # The same inbox however it was typed (helpers.email_key: case, "+tag",
+    # Gmail's dots), so one person cannot hold several open requests, or pass
+    # as new, by spelling their address differently.
+    email_key = Column(String(160), index=True)
     message = Column(String(500))
     platform = Column(String(16))                          # windows / mac, optional
     status = Column(String(16), default="pending", index=True)  # pending/approved/rejected
@@ -1092,6 +1096,23 @@ class LicenceRequest(Base):
     created_at = Column(FlexDateTime)
     handled_at = Column(FlexDateTime)
     handled_by = Column(Integer)                           # users.id of the approver
+
+
+class AddressHold(Base):
+    """A free address that was given up, kept for its last licence for a while.
+
+    Publisher-side only. A family's phones, bookmarks and shared links still
+    point at the old name after a rename or a release, so a stranger who took
+    it at once would receive their visits, and could ask for their password on
+    a page that looks like home. Until `hold_until` only the licence in
+    `license_id` may take the name again.
+    """
+    __tablename__ = "address_holds"
+    id = Column(Integer, primary_key=True)
+    hostname = Column(String(255), unique=True, index=True)
+    license_id = Column(Integer, index=True)
+    released_at = Column(FlexDateTime)
+    hold_until = Column(FlexDateTime, index=True)
 
 
 class MailSettings(Base):

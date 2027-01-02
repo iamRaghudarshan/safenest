@@ -155,7 +155,7 @@ def setup(token: str, hostname: str, port: int = 8080,
     _call(token, "PUT",
           f"/accounts/{account_id}/cfd_tunnel/{tunnel_id}/configurations",
           json={"config": {"ingress": [
-              {"hostname": host, "service": f"http://localhost:{int(port)}"},
+              {"hostname": host, "service": f"http://127.0.0.1:{int(port)}"},
               {"service": "http_status:404"},
           ]}})
 

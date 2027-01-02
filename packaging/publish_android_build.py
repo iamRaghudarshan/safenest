@@ -113,8 +113,28 @@ def download(token: str, url: str) -> bytes:
         return resp.read()
 
 
+#: The only workflow whose APK may reach a phone, and the only ways it starts.
+RELEASE_WORKFLOW = ".github/workflows/release.yml"
+RELEASE_EVENTS = ("push", "workflow_dispatch")
+
+#: SHA-256 of the certificate every SafeNest phone release is signed with (the
+#: permanent release key, CLAUDE.md of safenest-mobile). Public: anyone holding
+#: an APK can read it. An APK signed with anything else is not ours.
+RELEASE_CERT_SHA256 = "548e91432bd0b6e5d99ba9666e532420358a3c81a8282ef465031bc3c826984e"
+
+
+def _ours(r: dict, slug: str) -> bool:
+    """A run of the release workflow, started in THIS repository by a tag push
+    or the button. The repository is public: anyone can open a pull request
+    from a fork with a branch called "android-9.9", and the runs list shows
+    that run too, with an artifact its author built (found 1 January 2027)."""
+    head = (r.get("head_repository") or {}).get("full_name") or ""
+    return (r.get("event") in RELEASE_EVENTS and r.get("path") == RELEASE_WORKFLOW
+            and head.lower() == slug.lower())
+
+
 def pick_run(token: str, slug: str, tag: str | None) -> dict:
-    """The newest SUCCESSFUL run that built an APK.
+    """The newest SUCCESSFUL release run that built an APK.
 
     Only `android-*` tags build one: a `v*` tag spends a macOS runner and the
     Android job is gated off for it, so a `v*` run is green with no artifact.
@@ -123,7 +143,7 @@ def pick_run(token: str, slug: str, tag: str | None) -> dict:
     """
     runs = api(token, f"/repos/{slug}/actions/runs?per_page=50").get("workflow_runs", [])
     for r in runs:
-        if r.get("conclusion") != "success":
+        if r.get("conclusion") != "success" or not _ours(r, slug):
             continue
         branch = str(r.get("head_branch") or "")
         if tag:
@@ -183,6 +203,109 @@ def check_apk(data: bytes) -> str:
     return f"{len(names)} entries, runnable on: {', '.join(runnable)}"
 
 
+_SIG_MAGIC = b"APK Sig Block 42"
+_SCHEMES = (0x7109871A, 0xF05368C0, 0x1B93AD61)     # APK signature v2, v3, v3.1
+
+
+def _lp(buf: bytes, off: int) -> tuple[bytes, int]:
+    """A little-endian u32 length, then that many bytes."""
+    n = int.from_bytes(buf[off:off + 4], "little")
+    if off + 4 + n > len(buf):
+        raise ValueError("truncated")
+    return buf[off + 4:off + 4 + n], off + 4 + n
+
+
+def signing_certificates(data: bytes) -> set[str]:
+    """SHA-256 of every certificate in the APK's signing block (v2/v3), or of
+    the v1 signature when there is no such block. Lower-case hex.
+
+    Pure Python, so it runs on any computer this script runs on. It reads WHO
+    signed; apksigner (below, when present) also proves the signature holds."""
+    import hashlib
+    eocd = data.rfind(b"PK\x05\x06", max(0, len(data) - 65557))
+    if eocd < 0:
+        raise Stop("The APK is not a valid zip.")
+    cd = int.from_bytes(data[eocd + 16:eocd + 20], "little")
+    out: set[str] = set()
+    if cd >= 24 and data[cd - 16:cd] == _SIG_MAGIC:
+        size = int.from_bytes(data[cd - 24:cd - 16], "little")
+        start = cd - size - 8
+        if start < 0 or int.from_bytes(data[start:start + 8], "little") != size:
+            raise Stop("The APK's signing block is damaged.")
+        pairs, i = data[start + 8:cd - 24], 0
+        try:
+            while i + 12 <= len(pairs):
+                n = int.from_bytes(pairs[i:i + 8], "little")
+                pid = int.from_bytes(pairs[i + 8:i + 12], "little")
+                if pid in _SCHEMES:
+                    signers, _ = _lp(pairs[i + 12:i + 8 + n], 0)
+                    off = 0
+                    while off < len(signers):
+                        signer, off = _lp(signers, off)
+                        signed, _ = _lp(signer, 0)
+                        _digests, o = _lp(signed, 0)
+                        certs, _ = _lp(signed, o)
+                        co = 0
+                        while co < len(certs):
+                            der, co = _lp(certs, co)
+                            out.add(hashlib.sha256(der).hexdigest())
+                i += 8 + n
+        except ValueError:
+            raise Stop("The APK's signing block is damaged.")
+    if out:
+        return out
+    try:                                    # an old-style (v1) signature only
+        from cryptography.hazmat.primitives.serialization import Encoding
+        from cryptography.hazmat.primitives.serialization.pkcs7 import (
+            load_der_pkcs7_certificates)
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            for name in z.namelist():
+                if re.fullmatch(r"META-INF/[^/]+\.(RSA|DSA|EC)", name, re.I):
+                    for cert in load_der_pkcs7_certificates(z.read(name)):
+                        out.add(hashlib.sha256(cert.public_bytes(Encoding.DER)).hexdigest())
+    except ImportError:
+        pass
+    return out
+
+
+def _apksigner() -> Path | None:
+    """apksigner from the newest Android build-tools on this computer, if any."""
+    roots = [os.environ.get("ANDROID_HOME"), os.environ.get("ANDROID_SDK_ROOT"),
+             os.path.join(os.environ.get("LOCALAPPDATA", ""), "Android", "Sdk")]
+    name = "apksigner.bat" if os.name == "nt" else "apksigner"
+    found = [p for r in roots if r for p in Path(r).glob(f"build-tools/*/{name}")]
+    return max(found, key=lambda p: [int(x) if x.isdigit() else 0
+                                     for x in p.parent.name.split(".")]) if found else None
+
+
+def check_signer(apk: bytes) -> str:
+    """Refuse an APK that is not signed with SafeNest's release key.
+
+    Android itself refuses such an APK as an UPDATE, but a phone installing
+    fresh takes whatever it is given, so this is the last place it can be
+    stopped. Returns a one-line description."""
+    certs = signing_certificates(apk)
+    if certs != {RELEASE_CERT_SHA256}:
+        raise Stop("This APK is not signed with the SafeNest release key, so it was "
+                   "not published.\n  Signed by: "
+                   + (", ".join(sorted(c[:12] + "..." for c in certs)) or "nobody"))
+    tool = _apksigner()
+    if tool is None:
+        return "signed with the release key (certificate compared; apksigner not found)"
+    import subprocess
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "check.apk"
+        f.write_bytes(apk)
+        run = subprocess.run([str(tool), "verify", "--print-certs", str(f)],
+                             capture_output=True, text=True, timeout=300)
+    said = (run.stdout or "") + (run.stderr or "")
+    if run.returncode != 0 or RELEASE_CERT_SHA256 not in said.replace(":", "").lower():
+        raise Stop("apksigner could not verify this APK's signature, so it was not "
+                   "published.\n  " + (said.strip().splitlines() or ["(no output)"])[-1])
+    return "signed with the release key (verified by apksigner)"
+
+
 def publish(version: str, build: int, notes: str, apk: bytes, filename: str) -> None:
     DEST.mkdir(parents=True, exist_ok=True)
     # The APK first and atomically: mobile.py reads from disk per request, so a
@@ -228,6 +351,7 @@ def main() -> int:
     blob = download(token, match[0]["archive_download_url"])
     name, apk = apk_from_zip(blob)
     print(f"  {name}: {len(apk) / 1048576:.1f} MB — {check_apk(apk)}")
+    print(f"  {check_signer(apk)}")
 
     notes = args.notes.strip() or f"SafeNest {version}."
     publish(version, build, notes, apk, "app-release.apk")

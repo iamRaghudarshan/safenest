@@ -24,6 +24,7 @@ Every part is size-checked before it is read.
 """
 from __future__ import annotations
 
+import re
 import zipfile
 from xml.etree import ElementTree as ET
 
@@ -310,8 +311,48 @@ PLAIN_EXT = {"txt", "md", "csv", "tsv", "json", "log", "xml", "html", "htm", "rt
 SEARCH_EXT = set(EXT) | PLAIN_EXT
 
 
+_CLOSING = {"script": re.compile(r"</script", re.I), "style": re.compile(r"</style", re.I)}
+
+
+def strip_markup(text: str) -> str:
+    """The words of an HTML or XML file: tags out, script and style bodies out.
+
+    A scanner, not the two regular expressions it replaced
+    (`<(script|style)\\b.*?</\\1>` and `<[^>]+>`). Both take time that grows
+    with the SQUARE of the file on text with many "<" and no ">": 2 MB of "<"
+    took over an hour (measured 1 January 2027), and the indexer held the
+    interpreter all that time, so the whole server answered nobody because one
+    file had been uploaded. Every step here moves forward, so the time grows
+    with the file, not its square. Never lower-case the whole text to search
+    it: a few letters (the Turkish dotted I) change length when lowered, and
+    every position after them would then point at the wrong character.
+    """
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        lt = text.find("<", i)
+        if lt < 0:
+            out.append(text[i:])
+            break
+        out.append(text[i:lt])
+        gt = text.find(">", lt + 1)
+        if gt < 0:                      # "<" and no ">" after it: the rest is text
+            out.append(text[lt:])
+            break
+        out.append(" ")
+        i = gt + 1
+        if text[lt + 1:lt + 2] in ("s", "S"):
+            for name, closing in _CLOSING.items():
+                after = text[lt + 1 + len(name):lt + 2 + len(name)]
+                if (text[lt + 1:lt + 1 + len(name)].lower() == name
+                        and not (after.isalnum() or after == "_")):
+                    m = closing.search(text, i)
+                    i = n if m is None else (text.find(">", m.end()) + 1 or n)
+                    break
+    return "".join(out)
+
+
 def _plain(path: str, ext: str) -> str:
-    import re
     with open(path, "rb") as fh:
         raw = fh.read(2 * 1024 * 1024)
     for enc in (("utf-16",) if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else ()) + ("utf-8",):
@@ -323,8 +364,7 @@ def _plain(path: str, ext: str) -> str:
     else:
         text = raw.decode("latin-1", "replace")
     if ext in ("html", "htm", "xml"):
-        text = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", text)
-        text = re.sub(r"<[^>]+>", " ", text)
+        text = strip_markup(text)
         import html as _html
         text = _html.unescape(text)
     elif ext == "rtf":

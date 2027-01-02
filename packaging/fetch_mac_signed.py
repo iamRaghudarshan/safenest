@@ -368,13 +368,28 @@ def download(tok: str, url: str, into: Path) -> None:
         raise Stop(f"The download stopped early ({got} of {total} bytes).")
 
 
+def ours(run: dict, slug: str) -> bool:
+    """A signing run this script may take a copy from: started on `main` of
+    THIS repository, by a push or the button. The repository is public, so a
+    run with somebody else's code in it (a pull request from a fork, were the
+    workflow ever to allow one) must never be mistaken for ours, however new
+    it is. Checked here as well as in the workflow's own `on:` block, so that
+    a later edit there cannot open the door by itself."""
+    head = (run.get("head_repository") or {}).get("full_name") or ""
+    return (run.get("event") in ("push", "workflow_dispatch")
+            and run.get("head_branch") == "main"
+            and run.get("path") == f".github/workflows/{WORKFLOW}"
+            and head.lower() == slug.lower())
+
+
 def pick_run(tok: str, slug: str, wait: int) -> dict:
     """The newest signing run, waiting out one that is still going."""
     deadline, told = time.time() + wait, False
     appear_by = time.time() + min(wait, 180)
     while True:
         runs = api(tok, f"/repos/{slug}/actions/workflows/{WORKFLOW}/runs"
-                        "?per_page=5").get("workflow_runs") or []
+                        "?per_page=10").get("workflow_runs") or []
+        runs = [r for r in runs if ours(r, slug)]
         if not runs:
             # Straight after the push that starts the very first run, GitHub
             # does not list it yet. Give it a moment before calling it "never".

@@ -135,6 +135,13 @@ def _enhanced(pil):
     """Grey, contrast stretched, enlarged when small, sharpened: what makes
     faint or soft lettering readable to the recogniser."""
     from PIL import ImageFilter, ImageOps
+    w, h = pil.size
+    if max(w, h) > MAX_SIDE:
+        # Down to the size the reader works at FIRST. The sharpening ran on the
+        # full picture, so one 100-megapixel photo held several copies of it in
+        # memory at once, only for _prepare to shrink the result afterwards.
+        k = MAX_SIDE / max(w, h)
+        pil = pil.resize((max(1, int(w * k)), max(1, int(h * k))))
     g = ImageOps.autocontrast(pil.convert("L"), cutoff=1)
     w, h = g.size
     if max(w, h) < ENLARGE_TO:

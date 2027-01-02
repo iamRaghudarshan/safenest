@@ -275,7 +275,7 @@ you create your account" although the account is made in the small window
 before the browser (`app/installer.py`, `FinishedLabel`; it needs no desktop
 build).
 
-## G — Security re-audit (1 and 2 January 2027, waiting for the owner's pick)
+## G — Security re-audit (1 and 2 January 2027)
 
 The owner asked for everything to be checked again "like an expert security
 officer", for the Mac, Windows, Android and iPhone apps, with several helpers.
@@ -288,15 +288,34 @@ server, the web app or the phone app (one Pillow warning, for a part that is
 not used); the website's security headers; the signature on the published
 Android app; sign-in and pairing.
 
-Open: 49 points (6 high, 24 medium, 19 low). **The details are not in this
-file or in `SECURITY_TRACKER.md` on purpose:** both repositories are public,
-and a list of open problems with file and line numbers tells anyone where to
-look. They are kept on the publisher PC only, in
+49 points were found (6 high, 24 medium, 19 low). **The details are not in
+this file or in `SECURITY_TRACKER.md` on purpose:** both repositories are
+public, and a list of open problems with file and line numbers tells anyone
+where to look. They are kept on the publisher PC only, in
 `backend/private/security-audit-2027-01-01.md` (that folder is never
-committed). Each point moves into `SECURITY_TRACKER.md` once it is fixed and
-tested. Some are the owner's to do (settings on the publisher PC, Cloudflare,
-the domain's DNS, GitHub). The code fixes need a restart, and reach customers'
-copies and phones only with a desktop build and a phone build ("build").
+committed), with the state of each point. Each point moves into
+`SECURITY_TRACKER.md` once it is fixed everywhere it runs.
+
+State on 2 January 2027, after the owner asked to fix every point: 39 are
+fixed in the code or the settings and tested (all backend and phone tests
+pass). GitHub's secret scanning, push protection, Dependabot alerts and
+approval for every outside pull request are on for both repositories, and
+the domain now says that no mail is sent from it (SPF and DMARC). Still to do:
+
+- The owner's pick on six small screens (the design board "SafeNest safety
+  screens"): the account check before a QR sign-in, the password box before
+  signing other devices out, the licence-from-a-link screen, the
+  offline-licence screen and the Mac "Phones on this Wi-Fi" row. Then the
+  web and phone code for them.
+- The server fixes are live (restarted 2 January 2027; 13 of them are in
+  `SECURITY_TRACKER.md` Phase 8). Still: a desktop build ("build") and a Mac
+  signing run ("sign") for customers' copies, a phone build, and a push for
+  two workflow fixes (pushing the Mac signing files starts a signing run).
+- The owner: BitLocker on D:, a copy of the signing keys kept off this PC,
+  passwords on every Windows account, Minimum TLS 1.2 in Cloudflare, and a
+  yes for the script that locks the signing keys' folders on this PC.
+- Decisions: whether one licence may run on a second computer, and TLS for
+  phones on home Wi-Fi (accepted as later on 16 December 2026).
 
 ## Not in scope — decisions, not a backlog
 

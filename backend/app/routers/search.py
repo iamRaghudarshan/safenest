@@ -610,7 +610,11 @@ def warm(user: User = Depends(get_current_user)):
 def search(q: str = "", limit: int = PER_KIND,
            user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Everything matching, grouped by what kind of thing it is, best first."""
-    intent = parse(q)
+    from ..docsearch import MAX_QUERY_CHARS, MAX_TERMS
+    # Bounded like the documents search: each word is matched, with typo
+    # tolerance, against every row of every module.
+    intent = parse((q or "")[:MAX_QUERY_CHARS])
+    intent["terms"] = intent["terms"][:MAX_TERMS]
     text = intent["text"]
     if len(text) < 2:
         return {"query": text, "groups": [], "total": 0, "understood": {}}

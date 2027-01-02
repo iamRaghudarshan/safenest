@@ -18,6 +18,7 @@ config and tells the person the one command to run.
 import ipaddress
 import os
 import re
+import sys
 from pathlib import Path
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
@@ -333,11 +334,15 @@ def auto_setup(request: Request, body: dict = Body(...),
     except cfbinary.ConnectorError as exc:
         raise HTTPException(422, str(exc))
 
+    # The port this server listens on, not the one in the browser's address: a
+    # setup done through the web address itself arrived on 443.
+    port = _listen_port(request)
     try:
-        result = cfsetup.setup(token, host, port=_request_port(request),
+        result = cfsetup.setup(token, host, port=port,
                                tunnel_name=(body.get("tunnel_name") or "").strip())
     except cfsetup.SetupError as exc:
         raise HTTPException(422, str(exc))
+    tunnelrun.remember_port(port)
 
     row = weburl._row(db)
     previous = weburl.public_url(db)
@@ -484,6 +489,13 @@ def _signed_in(request: Request, db: Session) -> bool:
         return False
 
 
+def _platform_name() -> str:
+    """Which Wi-Fi row the Profile screen shows: windows, mac or other."""
+    if os.name == "nt":
+        return "windows"
+    return "mac" if sys.platform == "darwin" else "other"
+
+
 @router.get("/local-network")
 def local_network(request: Request, user: User = Depends(_manager)):
     """Can a phone on the same Wi-Fi reach this computer?
@@ -496,16 +508,22 @@ def local_network(request: Request, user: User = Depends(_manager)):
     from .. import lanaccess
     rule = lanaccess.exists()
     private = lanaccess.on_private_network()
-    return {"platform": "windows" if os.name == "nt" else "other",
+    allowed = lanaccess.wanted() and private
+    return {"platform": _platform_name(),
+            # "This computer only" chosen. With `allowed` it tells the Mac row's
+            # three states apart: off / allowed on this Wi-Fi / a different Wi-Fi.
+            "lan_off": lanaccess.choice_off(),
             # Reported separately because they fail the same way and are fixed
             # differently: a missing rule is ours to add, a Public network is a
             # Windows setting only the person there should change.
             "rule": rule,
             "private_network": private,
             "networks": lanaccess.networks(),
-            "allowed": rule and private,
+            # The owner's own choice, which the app now keeps and honours on
+            # every platform (lanaccess, main.py::lan_gate).
+            "allowed": allowed,
             "address": lanaccess.lan_url(_request_port(request)),
-            "advice": "" if (rule and private) else lanaccess.advice(0)}
+            "advice": "" if allowed else lanaccess.advice(0)}
 
 
 @router.post("/local-network/private")
@@ -728,10 +746,15 @@ def free_claim(request: Request, body: dict = Body(...),
         cfbinary.ensure()
     except cfbinary.ConnectorError as exc:
         raise HTTPException(422, str(exc))
+    # The port this server listens on. The browser's address carried 443 when
+    # the owner renamed from their phone or through the web address itself,
+    # and the address was then pointed at a port nothing listens on.
+    port = _listen_port(request)
     got = _ask_supplier("POST", "/api/licence/address", ctx=ctx, json={
         "licence": ctx["licence"], "machine_id": ctx["machine_id"],
         "name": (body.get("name") or "").strip().lower()[:40],
-        "port": _request_port(request)})
+        "port": port})
+    tunnelrun.remember_port(port)
     row = weburl._row(db)
     previous = weburl.public_url(db)
     row.public_url = got["url"]

@@ -92,6 +92,37 @@ def read_link_token(token: str, now: float | None = None) -> str | None:
     return None if expired else kid
 
 
+#: Downloads one link may start. A family reinstalling, a download that broke
+#: half way, and a mail scanner opening the link all fit. A link that was
+#: forwarded around or posted somewhere runs out, and whoever holds it is
+#: offered a new one, sent only to the licence's own email address.
+LINK_USES = 6
+
+
+def _uses_key(token: str) -> str:
+    return "my-copy-uses:" + (token or "").strip().split(".")[-1][:40]
+
+
+def link_uses(token: str) -> int:
+    """Downloads started through this link so far."""
+    from . import shared_state
+    return int(shared_state.get(_uses_key(token)) or 0)
+
+
+def note_link_use(token: str, now: float | None = None) -> int:
+    """Count one more download started through this link. Kept until the link
+    itself expires. Returns the count so far."""
+    from . import shared_state
+    parts = (token or "").strip().split(".")
+    exp = int(parts[1]) if len(parts) == 3 and parts[1].isdigit() else 0
+    ttl = max(3600.0, exp - (now or time.time()))
+
+    def bump(cur):
+        n = int(cur or 0) + 1
+        return n, n
+    return shared_state.update(_uses_key(token), bump, ttl=ttl)
+
+
 # ---------------------------------------------------------------- the files
 def _root() -> Path:
     d = bundler.PROJECT_ROOT / "releases" / "personal"
@@ -159,7 +190,7 @@ def _build(kid: str, platform: str, version: str, release_path: Path,
         target.parent.mkdir(parents=True, exist_ok=True)
         if platform == bundler.MAC:
             res = bundler.build_licensed(platform, licence_token, out_root=tmp / "out",
-                                         tarball=release_path)
+                                         tarball=release_path, version=version)
         else:
             # The released Windows archive is the compiled folder zipped with
             # `App/` at the top (releases.publish), so it unpacks straight into
@@ -173,7 +204,7 @@ def _build(kid: str, platform: str, version: str, release_path: Path,
             if src is None:
                 raise FileNotFoundError("the release archive holds no app folder")
             res = bundler.build_licensed(platform, licence_token, out_root=tmp / "out",
-                                         source=src)
+                                         source=src, version=version)
             if target.suffix == ".exe":
                 # One Setup.exe instead of a zip to unpack. If it cannot be made
                 # the zip is a complete copy too, so the customer gets that

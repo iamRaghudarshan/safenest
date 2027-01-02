@@ -258,6 +258,7 @@ def run_once(directory: Path | None = None) -> str:
             return SKIP
     finally:
         db.close()
+    tunnelrun.remember_port(_port())       # the port the supplier pointed it at
     try:
         tunnelrun.restart()
     except Exception as exc:

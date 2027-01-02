@@ -16,6 +16,8 @@ the signature. A licence issued before seats existed has no such field and reads
 as 1, which is what those copies could already do.
 """
 import os
+from pathlib import Path
+from urllib.parse import urljoin, urlsplit
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from sqlalchemy import func
@@ -288,6 +290,50 @@ def _fits_seal(offer: dict, updates) -> bool:
                 and offer.get("seal") != updates.seal())
 
 
+#: The most an update download may be when its manifest gives no size. A release
+#: is about 180 MB; this only stops an answer that never ends.
+MAX_UPDATE_BYTES = 2 * 1024 ** 3
+
+
+def _download_address(url: str, issuer: str) -> str:
+    """Where to fetch the offered archive from: always the supplier's own site.
+
+    The archive is checked against the signed manifest once it arrives, so a
+    wrong link cannot install anything. It could still make this computer fetch
+    whatever it names -- a page on the home network, or a file with no end. So
+    only the path of the offered link is kept, and it is asked of the site the
+    offer itself came from. A supplier that moves to a new domain keeps
+    answering on the old one, which is where this copy asks, so a move does
+    not strand anybody.
+    """
+    parts = urlsplit(url or "")
+    if not parts.path.startswith("/") or parts.path.startswith("//"):
+        raise HTTPException(502, "Your supplier's download link could not be read.")
+    return f"{issuer}{parts.path}" + (f"?{parts.query}" if parts.query else "")
+
+
+def _open_download(requests, url: str):
+    """GET the archive, following a redirect only within the same site.
+
+    (connect, read) rather than one timeout: fifteen seconds to answer, two
+    minutes of silence mid-stream, and it says so.
+    """
+    from .. import updates
+    host = (urlsplit(url).hostname or "").lower()
+    for _hop in range(4):
+        resp = requests.get(url, stream=True, timeout=(15, 120), allow_redirects=False)
+        if not resp.is_redirect:
+            return resp
+        url = urljoin(url, resp.headers.get("location", ""))
+        resp.close()
+        if (urlsplit(url).hostname or "").lower() != host:
+            raise updates.UpdateError("Your supplier's download link pointed at another "
+                                      "website, so it was not used. Nothing has been "
+                                      "changed.")
+    raise updates.UpdateError("Your supplier's download link kept moving, so it was "
+                              "not used. Nothing has been changed.")
+
+
 # Where an install has got to. One at a time, so a single dict is enough — and it
 # is module state rather than a database row on purpose: the download must survive
 # nothing, and the process is about to be replaced anyway.
@@ -374,6 +420,11 @@ def install_update(request: Request, user: User = Depends(_manager),
                                   settings.license_public_key_hex)
     except updates.UpdateError as exc:
         raise HTTPException(422, str(exc))
+    # The check screen asked this too, but the offer is fetched again here and
+    # an old manifest is still a validly signed one: without it, an answer
+    # replayed from last year would put last year's program back.
+    if not updates.is_newer(manifest["version"], updates.current_version()):
+        raise HTTPException(409, "You are on the newest version.")
 
     if _INSTALL.get("state") in ("downloading", "checking", "unpacking"):
         raise HTTPException(409, "An update is already being installed.")
@@ -382,7 +433,10 @@ def install_update(request: Request, user: User = Depends(_manager),
           {"label": manifest["version"]}, request=request)
 
     version = manifest["version"]
-    url = info["url"]
+    url = _download_address(info.get("url") or "", issuer)
+    # The signed size is the limit. A download that goes past it is not the
+    # file that was signed, and an answer with no end would fill the disk.
+    limit = int(manifest.get("size") or 0) or MAX_UPDATE_BYTES
 
     def run() -> None:
         """Fetch, check and stage — off the request, so progress can be watched.
@@ -392,7 +446,7 @@ def install_update(request: Request, user: User = Depends(_manager),
         untouched on any of them; nothing is replaced until the very last step.
         """
         staging = updates.staging_dir()
-        blob = staging / (manifest.get("filename") or "update.zip")
+        blob = staging / (Path(manifest.get("filename") or "").name or "update.zip")
         try:
             staging.mkdir(parents=True, exist_ok=True)
             total = int(manifest.get("size") or 0)
@@ -405,13 +459,18 @@ def install_update(request: Request, user: User = Depends(_manager),
             # slow connection, and the one thing the person watching needs to be
             # able to tell apart. Fifteen seconds to answer, two minutes of
             # silence mid-stream, and it says so.
-            with requests.get(url, stream=True, timeout=(15, 120)) as resp:
+            with _open_download(requests, url) as resp:
                 resp.raise_for_status()
-                total = int(resp.headers.get("content-length") or total or 0)
+                total = total or int(resp.headers.get("content-length") or 0)
                 with open(blob, "wb") as fh:
                     for chunk in resp.iter_content(updates.CHUNK):
-                        fh.write(chunk)
                         done += len(chunk)
+                        if done > limit:
+                            raise updates.UpdateError(
+                                "The download is larger than what your supplier "
+                                "signed, so it has been discarded. Nothing has "
+                                "been changed.")
+                        fh.write(chunk)
                         # 0-80 of the bar. Downloading really is most of the wait,
                         # and a bar that reaches 100% then sits there is worse than
                         # one that is honest about having more to do.
@@ -442,6 +501,11 @@ def install_update(request: Request, user: User = Depends(_manager),
             script = updates.apply_staged(staged)
             _INSTALL["script"] = str(script)
         except updates.UpdateError as exc:
+            # Refused, so nothing of it is worth keeping for the next try.
+            try:
+                blob.unlink(missing_ok=True)
+            except OSError:
+                pass
             _progress("failed", 0, str(exc))
             return
         except Exception as exc:

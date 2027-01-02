@@ -59,6 +59,11 @@ TYPE_WORDS = {e: words for exts, words in _TYPE_WORDS for e in exts}
 
 _QUOTED = re.compile(r'"([^"]+)"')
 
+#: The most of a query that is read, and the most words, phrases and
+#: exclusions kept from it (see parse).
+MAX_QUERY_CHARS = 200
+MAX_TERMS = 12
+
 
 def _gs():
     # The global search owns the shared scoring. Imported late: it imports this
@@ -70,7 +75,10 @@ def _gs():
 def parse(query: str) -> dict:
     """Words, required phrases and excluded words out of what was typed."""
     gs = _gs()
-    raw = (query or "").strip()
+    # Bounded: every term is matched against every file (up to 2000), with
+    # typo tolerance, so a pasted page of text as the "query" was minutes of
+    # work for one request. Nobody searches with more than a sentence.
+    raw = (query or "").strip()[:MAX_QUERY_CHARS]
     phrases = [p for p in (" ".join(gs._WORD.findall(gs._norm(m)))
                            for m in _QUOTED.findall(raw)) if p]
     rest = _QUOTED.sub(" ", raw)
@@ -90,7 +98,8 @@ def parse(query: str) -> dict:
             continue
         if w not in terms:
             terms.append(w)
-    return {"text": raw, "terms": terms, "phrases": phrases, "excludes": excludes}
+    return {"text": raw, "terms": terms[:MAX_TERMS], "phrases": phrases[:MAX_TERMS],
+            "excludes": excludes[:MAX_TERMS]}
 
 
 def folder_paths(db, uid: int) -> dict[int, str]:

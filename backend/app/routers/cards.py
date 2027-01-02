@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from .. import ist, money
 from ..database import get_db
-from ..helpers import audit, changes, snapshot, to_dict
+from ..helpers import audit, changes, one_line, snapshot, to_dict
 from ..models import CardCycleEdit, CardPayment, CreditCard, User
 from ..security import guard
 
@@ -74,10 +74,20 @@ def _clean(body: dict) -> dict:
     b = dict(body)
     if "card_name" in b and "bank" not in b:
         b["bank"] = b["card_name"]
+    # One line. A card's name goes into the subject of its bill email, and a
+    # line break there once stopped every email the app sends (mailer.send).
     if b.get("bank") not in (None, ""):
-        b["bank"] = str(b["bank"]).strip()[:120]
+        b["bank"] = one_line(b["bank"])[:120]
     if b.get("issuer_bank") not in (None, ""):
-        b["issuer_bank"] = str(b["issuer_bank"]).strip()[:120]
+        b["issuer_bank"] = one_line(b["issuer_bank"])[:120]
+    if b.get("last4") not in (None, ""):
+        # The LAST FOUR digits and nothing more. SQLite does not hold a column
+        # to its length, so a whole card number typed here used to be kept in
+        # plain text and shown in notifications. Only its last four are kept.
+        digits = "".join(ch for ch in str(b["last4"]) if ch.isdigit())
+        if len(digits) < 4:
+            raise HTTPException(422, "Type the last 4 digits of the card.")
+        b["last4"] = digits[-4:]
     if b.get("network") not in (None, ""):
         n = NETWORKS.get(str(b["network"]).strip().lower())
         if not n:

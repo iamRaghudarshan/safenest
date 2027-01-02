@@ -36,17 +36,51 @@ def _password(m) -> str:
         return ""
 
 
+#: Mail servers a password may be sent to without encryption: this computer only.
+_LOOPBACK = {"localhost", "127.0.0.1", "::1"}
+
+
 def _connect(m):
+    """Connect and sign in, CHECKING THE SERVER'S CERTIFICATE.
+
+    Until 2 January 2027 neither `SMTP_SSL` nor `starttls()` was given a context,
+    and Python then encrypts without checking who it is talking to. Anyone on
+    the path (a café's Wi-Fi, a compromised router) could have posed as Gmail
+    and read the mail password and every email: sign-in codes, licence keys,
+    download links. `create_default_context()` checks the certificate and the
+    server's name, as a browser does.
+    """
+    import ssl
     sec = (m.security or "tls").lower()
+    ctx = ssl.create_default_context()
+    try:
+        # certifi's roots as well as the system's: a packaged Mac copy's Python
+        # knows no system roots at all, and would then refuse every server.
+        import certifi
+        ctx.load_verify_locations(certifi.where())
+    except Exception:
+        pass
     if sec == "ssl":
-        srv = smtplib.SMTP_SSL(m.host, int(m.port or 465), timeout=20)
+        srv = smtplib.SMTP_SSL(m.host, int(m.port or 465), timeout=20, context=ctx)
     else:
         srv = smtplib.SMTP(m.host, int(m.port or 587), timeout=20)
         if sec == "tls":
-            srv.starttls()
+            srv.starttls(context=ctx)
+        elif m.username and (m.host or "").strip().lower() not in _LOOPBACK:
+            srv.close()
+            raise smtplib.SMTPException(
+                "Refused to send the mail password without encryption. Choose "
+                "TLS (port 587) or SSL (port 465) on the Email settings screen.")
     if m.username:
         srv.login(m.username, _password(m))
     return srv
+
+
+def _header(value) -> str:
+    """One line, with no control characters: a line break in a header value
+    made EmailMessage raise, and see send() for what that did to the queue."""
+    from .helpers import one_line
+    return one_line(value)
 
 
 def parse_addresses(raw: str | None) -> list[str]:
@@ -89,18 +123,26 @@ def send(db, to: str, subject: str, body: str, html: str | None = None,
         return False, "Email is not configured."
     if not (to or "").strip():
         return False, "No recipient."
-    msg = EmailMessage()
-    msg["Subject"] = subject
-    msg["From"] = f"{m.from_name} <{m.from_addr}>" if m.from_name else m.from_addr
-    msg["To"] = to.strip()
-    if (cc or "").strip():
-        msg["Cc"] = cc.strip()
-    if (bcc or "").strip():
-        msg["Bcc"] = bcc.strip()
-    msg.set_content(body)
-    if html:
-        msg.add_alternative(html, subtype="html")
+    # Everything from here is inside the try. Setting a header raises on a line
+    # break, and it used to sit outside: one card named "Visa<Enter>Gold" made
+    # the bill email raise, the row stayed "queued", and the worker, which
+    # always takes the oldest queued row first, tried it again every ten
+    # seconds for ever, so NO email went out after it: no sign-in codes, no
+    # password resets, no licences. Header values are also made one line here,
+    # which mends rows queued before enqueue() cleaned them.
     try:
+        msg = EmailMessage()
+        msg["Subject"] = _header(subject)
+        name = _header(m.from_name)
+        msg["From"] = f"{name} <{_header(m.from_addr)}>" if name else _header(m.from_addr)
+        msg["To"] = _header(to)
+        if _header(cc):
+            msg["Cc"] = _header(cc)
+        if _header(bcc):
+            msg["Bcc"] = _header(bcc)
+        msg.set_content(body or "")
+        if html:
+            msg.add_alternative(html, subtype="html")
         srv = _connect(m)
         try:
             srv.send_message(msg)
@@ -111,6 +153,11 @@ def send(db, to: str, subject: str, body: str, html: str | None = None,
                 pass
         return True, "sent"
     except Exception as exc:
+        import ssl
+        if isinstance(exc, ssl.SSLCertVerificationError):
+            return False, ("The mail server's certificate did not match its name, so "
+                           "nothing was sent. Use the server's own name (for Gmail: "
+                           f"smtp.gmail.com). Detail: {exc.verify_message or exc}")
         return False, f"{exc.__class__.__name__}: {exc}"
 
 
@@ -207,7 +254,7 @@ def enqueue(db, to: str, subject: str, body: str, kind: str = "broadcast",
     """Add one email to the queue (a mail_log row). A background worker sends it
     one at a time, so a bulk send never blocks the request that started it. An
     optional HTML part rides alongside the plain-text body."""
-    row = MailLog(to_addr=_join(to)[:255], subject=(subject or "")[:255],
+    row = MailLog(to_addr=_join(to)[:255], subject=_header(subject)[:255],
                   body=body or "", html=html, kind=kind, status="queued",
                   attempts=0, created_at=ist.now(),
                   cc_addrs=_join(cc)[:500] or None, bcc_addrs=_join(bcc)[:500] or None)
@@ -257,9 +304,12 @@ def _worker_loop() -> None:
                 if not pending:
                     _wake.wait(timeout=30); _wake.clear(); continue
                 for row in pending:
-                    ok, msg = send(db, row.to_addr, row.subject, row.body,
-                                   html=row.html, cc=row.cc_addrs, bcc=row.bcc_addrs)
-                    row.attempts = (row.attempts or 0) + 1
+                    try:
+                        ok, msg = send(db, row.to_addr, row.subject, row.body,
+                                       html=row.html, cc=row.cc_addrs, bcc=row.bcc_addrs)
+                    except Exception as exc:     # send() should not raise; if it
+                        ok, msg = False, f"{exc.__class__.__name__}: {exc}"  # does, fail
+                    row.attempts = (row.attempts or 0) + 1   # THIS row, not the queue
                     row.status = "sent" if ok else "failed"
                     row.error = None if ok else msg[:300]
                     row.sent_at = ist.now()

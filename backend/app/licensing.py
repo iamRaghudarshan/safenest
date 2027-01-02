@@ -45,8 +45,17 @@ EXPIRED = "expired"
 REVOKED = "revoked"
 INVALID = "invalid"     # signature failed, or the file is not a licence
 MISSING = "missing"
+OFFLINE = "offline"     # the supplier has not been reached for OFFLINE_DAYS
 
-BLOCKING = {EXPIRED, REVOKED, INVALID, MISSING}
+BLOCKING = {EXPIRED, REVOKED, INVALID, MISSING, OFFLINE}
+
+#: How long a copy runs without a single answer from its supplier. The check
+#: is what hears of a withdrawn licence, and it failed open for ever: a copy
+#: kept away from the supplier (one line in a firewall) never heard, and a
+#: licence with no end date then ran for good (2 January 2027). Two months is
+#: far past any ordinary outage, on either side, and the copy opens again by
+#: itself within minutes of the supplier answering.
+OFFLINE_DAYS = 60
 
 
 # --------------------------------------------------------------------- encoding
@@ -90,8 +99,13 @@ def _public_key(hex_key: str) -> Ed25519PublicKey:
 
 
 def new_key_id() -> str:
-    """Short, unmistakable, and safe in a URL — it goes in the revocation path."""
-    return "L-" + secrets.token_hex(4).upper()
+    """Short, unmistakable, and safe in a URL — it goes in the revocation path.
+
+    48 random bits ("L-3F2A9C1B04DE"), up from 32 on 2 January 2027: a key id
+    is not a secret, but the fewer of them can be guessed, the less anyone can
+    ask about licences they were never given. Still within the 16 characters
+    the column and every reader allow; older ids stay valid."""
+    return "L-" + secrets.token_hex(6).upper()
 
 
 # ------------------------------------------------------------ publisher: issue
@@ -414,6 +428,18 @@ def bind_machine(kid: str, issuer: str, mid: str, timeout: float = 8.0,
         return False, BIND_UNREACHABLE
 
 
+def proof_headers(path) -> dict:
+    """The signed licence this copy holds, sent with its daily check-in and
+    message collection so the supplier knows it is this licence asking, and
+    not somebody who only knows its key id. The supplier issued it, so nothing
+    leaves that they do not already have. Empty when there is no licence."""
+    try:
+        token = (read_token(path) or "").strip()
+    except Exception:
+        token = ""
+    return {"X-Licence": token} if token and len(token) <= 8192 else {}
+
+
 def check_revoked(kid: str, issuer: str, path, timeout: float = 6.0) -> bool:
     """Has the supplier withdrawn this licence?
 
@@ -431,10 +457,12 @@ def check_revoked(kid: str, issuer: str, path, timeout: float = 6.0) -> bool:
     import requests
     try:
         r = requests.get(f"{issuer.rstrip('/')}/api/licence/check/{kid}",
-                         params=about_this_copy(), timeout=timeout)
+                         params=about_this_copy(), headers=proof_headers(path),
+                         timeout=timeout)
         if r.status_code == 200:
             revoked = bool(r.json().get("revoked"))
             _remember_revocation(path, kid, revoked)
+            _note_server_date(path, r.headers.get("Date", ""))
             return revoked
     except Exception:
         pass
@@ -522,7 +550,90 @@ def status(path, public_key_hex: str, issuer: str = "",
         revoked = check_revoked(kid, issuer, path)
     else:
         revoked = bool(_cached_revocation(path).get("revoked"))
-    return evaluate(payload, revoked=revoked)
+    today = effective_today(path)
+    out = evaluate(payload, revoked=revoked, today=today)
+    if out.get("state") in (OK, EXPIRING, GRACE) and issuer:
+        away = days_without_answer(path, payload, today)
+        if away is not None and away > OFFLINE_DAYS:
+            return {**out, "state": OFFLINE, "days_away": away,
+                    "reason": (f"This copy has not reached its supplier for {away} days, "
+                               f"so it cannot tell whether its licence still stands. "
+                               f"Connect this computer to the internet: it checks by "
+                               f"itself and opens again within a few minutes.")}
+    return out
+
+
+# ------------------------------------------------------- the date and contact
+def _seen_file(path):
+    """The latest day this copy has known, next to the licence."""
+    return path.with_name(path.name + ".seen")
+
+
+def _latest_seen(path) -> date | None:
+    try:
+        return date.fromisoformat(_seen_file(path).read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+
+
+def _note_seen(path, day: date) -> None:
+    seen = _latest_seen(path)
+    if seen and seen >= day:
+        return
+    try:
+        _seen_file(path).write_text(day.isoformat() + "\n", encoding="utf-8")
+    except OSError:
+        pass                                    # a read-only disk must not stop the app
+
+
+def effective_today(path) -> date:
+    """Today, as far as the licence is concerned: never earlier than a day this
+    copy has already seen, by its own clock or by its supplier's.
+
+    The end date is checked against the computer's clock, so turning the clock
+    back made an ended licence good again (2 January 2027). A clock set wrong by
+    accident moves the other way only, and by as much as it was wrong.
+    """
+    today = ist.today()
+    seen = _latest_seen(path)
+    if seen and seen > today:
+        return seen
+    _note_seen(path, today)
+    return today
+
+
+def _note_server_date(path, header: str) -> None:
+    """Remember the supplier's own date (its reply's Date header): the one
+    clock on the way that the customer does not set."""
+    if not header:
+        return
+    try:
+        from email.utils import parsedate_to_datetime
+        when = parsedate_to_datetime(header)
+        _note_seen(path, when.astimezone(ist.TZ).date())
+    except Exception:
+        pass
+
+
+def days_without_answer(path, payload: dict, today: date) -> int | None:
+    """Days since the supplier last answered this copy about this licence.
+
+    Counted from the last answer (the .check file), or from the day the licence
+    was issued when this copy has had none yet. None when neither can be read.
+    """
+    last = None
+    remembered = _cached_revocation(path)
+    if remembered.get("kid") == payload.get("kid"):
+        try:
+            last = datetime.fromisoformat(remembered["at"]).date()
+        except (KeyError, TypeError, ValueError):
+            last = None
+    if last is None:
+        try:
+            last = date.fromisoformat(payload.get("issued") or "")
+        except ValueError:
+            return None
+    return max(0, (today - last).days)
 
 
 def refresh(path, public_key_hex: str, issuer: str = "") -> dict:
@@ -596,7 +707,8 @@ def pull_announcements(db, path, public_key_hex: str, issuer: str = "",
     last = _last_seen(path)
     try:
         r = requests.get(f"{issuer}/api/licence/announcements/{kid}",
-                         params={"since": last}, timeout=timeout)
+                         params={"since": last}, headers=proof_headers(path),
+                         timeout=timeout)
         if r.status_code != 200:
             return 0
         items = (r.json() or {}).get("items") or []

@@ -96,8 +96,7 @@ def _at_the_machine(request: Request) -> None:
     # address through the tunnel arrives looking exactly like the person at the
     # keyboard. Those hops always add a forwarding header and a browser on this
     # machine never does, so the presence of one means "came from elsewhere".
-    if any(request.headers.get(h) for h in
-           ("cf-connecting-ip", "x-forwarded-for", "x-real-ip", "forwarded")):
+    if any(request.headers.get(h) for h in _FORWARD_HEADERS):
         raise HTTPException(403, "This can only be done on the computer itself.")
     # A web page open in a browser ON this computer also arrives from loopback,
     # and a plain form POST needs no CORS preflight -- so any site the owner
@@ -113,18 +112,29 @@ def _at_the_machine(request: Request) -> None:
     raise HTTPException(403, "This can only be done on the computer itself.")
 
 
+#: Headers a hop adds (cloudflared, a proxy); a browser on this computer or on
+#: the home network never sends them.
+_FORWARD_HEADERS = ("cf-connecting-ip", "x-forwarded-for", "x-real-ip", "forwarded")
+
+
 @router.get("/problem")
-def problem():
+def problem(request: Request):
     """What is wrong with the records folder, if anything.
 
     Open on purpose, and readable from the phone: the phone is very often where
     somebody first notices, and "your computer's records drive is not readable"
     is a far better thing for it to show than a licence error it cannot act on.
-    It exposes a folder path and nothing else -- no records, no credentials.
+
+    Through the public address it says THAT something is wrong and not where:
+    the folder path carries the Windows user name and the drive layout, and the
+    error text more, and anyone on the internet could read them here (found
+    1 January 2027). On this computer and the home network it says it all.
     """
     p = _problem()
     if p is None:
         return {"ok": True}
+    if any(request.headers.get(h) for h in _FORWARD_HEADERS):
+        return {"ok": False, **{k: p[k] for k in ("mode", "reason") if k in p}}
     return {"ok": False, **p}
 
 

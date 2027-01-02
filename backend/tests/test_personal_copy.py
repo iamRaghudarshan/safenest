@@ -123,6 +123,49 @@ def test_personal_copy_carries_the_licence(world):
         assert any(n.endswith(".exe") for n in names)
 
 
+def test_a_personal_copy_carries_no_key_to_the_customer_s_passwords(world):
+    """The copy makes its own vault key and push keys when it first starts
+    (test_copy_makes_its_own_keys.py). One made here would be a key this computer,
+    and every backup of it, could still hold."""
+    c = world["client"]
+    url = f"/api/public/my-copy/{personal_copy.make_link_token('L-TEST1')}/windows"
+    c.get(url)
+    assert _wait("L-TEST1", "windows", "9.9") == "ready"
+    got = c.get(url)
+    assert got.status_code == 200
+    out = Path(bundler.PROJECT_ROOT) / "dl-keys.zip"
+    out.write_bytes(got.content)
+    with zipfile.ZipFile(out) as z:
+        names = z.namelist()
+        assert not [n for n in names if n.endswith(("carried-secrets.env", "instance.env"))]
+        for n in names:
+            if "/data/" in f"/{n}":
+                body = z.read(n)
+                assert b"VAULT_KEY_HEX" not in body and b"VAPID_PRIVATE_KEY" not in body, n
+    # The copy kept here for the link holds no key either.
+    kept = personal_copy.built_path("L-TEST1", "windows", "9.9")
+    with zipfile.ZipFile(kept) as z:
+        assert not [n for n in z.namelist() if n.endswith("carried-secrets.env")]
+
+
+def test_a_copy_of_an_older_release_gets_push_keys_but_never_a_vault_key(world, tmp_path):
+    """3.51's launcher cannot make push keys, so they still travel with a copy of
+    it; the vault key never does. From 3.52 nothing travels (the test above)."""
+    src = Path(bundler.PROJECT_ROOT) / "rel-src" / "App"
+
+    def carried(version: str) -> str | None:
+        res = bundler.build_licensed(bundler.WINDOWS, world["licence"], source=src,
+                                     out_root=tmp_path / f"out-{version}", version=version)
+        with zipfile.ZipFile(res["zip"]) as z:
+            hit = [n for n in z.namelist() if n.endswith("data/carried-secrets.env")]
+            return z.read(hit[0]).decode() if hit else None
+
+    old = carried("3.51")
+    assert old and "VAPID_PUBLIC_KEY=" in old and "VAPID_PRIVATE_KEY=" in old
+    assert "VAULT_KEY_HEX" not in old
+    assert carried("3.52") is None
+
+
 def test_forged_or_expired_link_gets_a_page_not_a_file(world):
     c = world["client"]
     r = c.get("/api/public/my-copy/L-TEST1.9999999999.forged/windows")

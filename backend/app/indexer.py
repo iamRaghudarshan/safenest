@@ -172,6 +172,10 @@ def index_ocr_photo(db, photo: GalleryPhoto) -> int:
     path = storage.media_path(storage.GALLERY, photo.user_id, storage.ORIGINAL,
                               photo.filename)
     text = ""
+    # Stamped before reading too, as index_ocr_doc does: a picture that
+    # crashes the OCR engine must not be tried again after every restart.
+    photo.ocr_at = ist.now()
+    db.commit()
     try:
         from PIL import Image, ImageOps
         with Image.open(path) as im:
@@ -210,6 +214,13 @@ def index_ocr_doc(db, doc: Document) -> int:
     text = ""
     path = storage.media_path(storage.DOCUMENTS, doc.user_id, storage.ORIGINAL,
                               doc.filename)
+    # Stamped BEFORE reading as well as after. A file that crashes or stalls
+    # the reader then costs one attempt, not one after every restart: an
+    # HTML file of nothing but "<" once held the whole server for an hour, and
+    # being picked first again after each restart made it a server that never
+    # came back. Editing the file clears the stamp, so it is read again then.
+    doc.ocr_at = ist.now()
+    db.commit()
     if ext == "pdf":
         text = ocr.read_pdf(path)
         # No text layer: a scan saved as PDF. Draw the pages and read them.

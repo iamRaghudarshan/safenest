@@ -1053,10 +1053,10 @@ real run, which makes it the marker that distinguishes "fresh out of the zip" fr
 "in use".
 
 **Choosing another folder has to take the shipped data with it.** That folder is
-not empty: it holds the signed licence, the vault key generated for that copy
-alone, and the branded database. Left behind, the copy starts with no licence (so
-it refuses to run) and a different vault key (so saved passwords are unreadable) —
-both of which look like picking a folder broke the app.
+not empty: it holds the signed licence and the branded database, and on a copy
+installed before 3.52 the vault key it was sent with. Left behind, the copy starts
+with no licence (so it refuses to run) and a different vault key (so saved
+passwords are unreadable) — both of which look like picking a folder broke the app.
 `_carry_shipped_data()` copies rather than moves and never overwrites, and the
 pointer is written only after it returns, so a failure leaves everything where it
 was.
@@ -1401,10 +1401,23 @@ source bundle is for moving your OWN installation between your OWN machines.
 
 `build_licensed()` copies `dist-app/App`, renames the executable to the app's
 current name, then writes the `data/` folder the packaged runner already knows how
-to read: an empty database, the branding, their signed licence, and a vault key
-generated for that copy alone. It always produces a zip — one file to send, and on
-a Mac the zip is the only way the executable arrives with its executable bit
-intact.
+to read: an empty database, the branding and their signed licence. It always
+produces a zip — one file to send, and on a Mac the zip is the only way the
+executable arrives with its executable bit intact.
+
+**A customer copy carries no vault key.** It used to carry a vault key and
+push keys made on this computer (`data/carried-secrets.env`). The vault key seals
+the passwords a family saves, so one made here was a key this computer, and every
+backup of it, could still hold. The copy now makes its vault key, session keys and
+push keys itself on its first start (`runner.instance_secrets`,
+`bundle/setup.py new_push_pair`, `app/vapid_keys.py`). `carried-secrets.env` still
+wins where it exists: records moved from another computer were sealed with the key
+in it, and a copy installed before 3.52 has used its key ever since. A copy of a
+release before 3.52 still gets push keys made here (`bundler._carry_push_keys`),
+because its launcher cannot make them; they open nothing without each browser's
+subscription, which lives only in the customer's database. Pinned by
+`tests/test_copy_makes_its_own_keys.py` and a real personal-copy build in
+`tests/test_personal_copy.py`.
 
 **It refuses rather than falling back.** With no compiled build present it raises
 with the exact command to run. A silent fallback to the source bundle would be the
@@ -1419,7 +1432,7 @@ Verified on a real copy for `L-32968114` (153 MB zip):
 | Compiled `app.*.pyd` present | yes |
 | Publisher signing key / vault key / `.env` | **absent** |
 | Database | 31 tables, **only** the branding row |
-| Their own licence + fresh vault key | present |
+| Their own licence + fresh vault key | present (no key from 3.52: the copy makes its own) |
 | Executable named | `SafeNest.exe` |
 | `THIRD-PARTY-NOTICES.txt` | present, 57 packages |
 

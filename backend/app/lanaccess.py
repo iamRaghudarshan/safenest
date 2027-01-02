@@ -27,15 +27,42 @@ If both fail, `advice()` gives the person something they can actually do.
 
 macOS has no equivalent problem: the application firewall is off by default and
 allows incoming connections for signed binaries when on.
+
+THE OWNER'S CHOICE IS KEPT BY THE APP (2 January 2027)
+The copy listens on every network connection, and until now the owner's "No"
+only skipped the Windows firewall rule. Windows keeps a cafe out by itself --
+the rule is for Private networks only -- but a Mac has no such thing, so on a
+cafe or office Wi-Fi anybody nearby could open the sign-in page, and the
+owner's own phone on that Wi-Fi would connect to it unencrypted. So the choice
+is now kept beside the records and honoured by main.py::lan_gate on every
+visit from another device, on every platform:
+
+  .lan-off       "this computer only", on every network, until Allow is pressed.
+  .lan-networks  (Mac) the networks phones may use it on, one router hardware
+                 address a line. The network a copy first starts on is where it
+                 was set up and is added by itself; pressing Allow adds the
+                 current one. Anywhere else the copy does not answer phones,
+                 which is what Windows' Public networks already do.
 """
 import os
+import re
 import subprocess
 import sys
-from pathlib import Path
+import time
+from pathlib import Path
 from .sysexe import sysexe
 
 _WINDOWS = os.name == "nt"
 RULE_PREFIX = "SafeNest LAN"      # a literal, not the brand: see _rule_name()
+
+OFF_MARKER = ".lan-off"
+NETWORKS_FILE = ".lan-networks"
+#: The ports the launcher chooses from (runner.free_port), so the firewall rule
+#: opens those and nothing else the program might ever listen on.
+PORTS = "8080-8099"
+#: How long an answer about the owner's choice and the current network is kept.
+#: lan_gate asks on every visit from another device; netsh and route are slow.
+CACHE_SECONDS = 30
 
 
 def _no_window() -> dict:
@@ -82,23 +109,33 @@ def _add_command() -> list:
             f"program={_exe()}", "enable=yes",
             # Private only. See the module docstring: a records machine has no
             # business answering an airport network.
-            "profile=private", "protocol=TCP"]
+            "profile=private", "protocol=TCP",
+            # The app's own ports, and only devices on this network. Without
+            # these the rule let the program accept anything, from anywhere
+            # Windows counts as Private.
+            f"localport={PORTS}", "remoteip=localsubnet"]
 
 
 def ensure(elevate: bool = False) -> tuple[bool, str]:
-    """Make sure the rule is there. Returns (allowed, how).
+    """Let devices on this network in: the owner pressed Allow. Returns (allowed, how).
+
+    Clears "this computer only" and, on a Mac, adds the current network. On
+    Windows it also makes sure the firewall rule is there.
 
     `elevate` is opt-in because a UAC dialog appearing unrequested, at login, on
     a machine somebody was handed, is alarming rather than helpful.
     """
     if not _WINDOWS:
-        return True, "not needed on this platform"
+        _allow_here()
+        return True, "allowed on this network"
     if exists():
+        _allow_here()
         return True, "already allowed"
     try:
         r = subprocess.run(_add_command(), capture_output=True, text=True,
                            timeout=20, **_no_window())
         if r.returncode == 0:
+            _allow_here()
             return True, "added"
     except Exception:
         pass
@@ -112,23 +149,209 @@ def ensure(elevate: bool = False) -> tuple[bool, str]:
         rc = ctypes.windll.shell32.ShellExecuteW(
             None, "runas", sysexe("netsh"), args, None, 0)
         if int(rc) > 32:
-            return exists(), "added with permission"
+            ok = exists()
+            if ok:
+                _allow_here()
+            return ok, "added with permission"
         return False, "permission refused"
     except Exception as exc:
         return False, f"could not ask: {exc}"
 
 
 def remove() -> bool:
+    """Keep the app to this computer: the owner pressed Block. True when done.
+
+    The choice is written down first, so it holds even when the firewall rule
+    cannot be deleted -- and on a Mac, where there is no rule at all and this
+    used to report success while changing nothing.
+    """
+    folder = _records_dir()
+    kept = False
+    if folder is not None:
+        try:
+            (folder / OFF_MARKER).write_text("this computer only\n", encoding="utf-8")
+            (folder / NETWORKS_FILE).unlink(missing_ok=True)
+            kept = True
+        except OSError:
+            kept = False
+    reset_cache()
     if not _WINDOWS:
-        return True
+        return kept
     try:
         r = subprocess.run(
             [sysexe("netsh"), "advfirewall", "firewall", "delete", "rule",
              f"name={_rule_name()}"],
             capture_output=True, text=True, timeout=20, **_no_window())
-        return r.returncode == 0
+        return kept or r.returncode == 0
     except Exception:
+        return kept
+
+
+def startup(first_time: bool) -> None:
+    """What the launcher does at every start: honour the owner's choice.
+
+    Windows: put the firewall rule back unless the owner chose "this computer
+    only", asking with a permission box the first time only. A "No" in that box
+    is kept as the choice: an account with administrator rights used to have
+    the rule added silently at the next start, whatever the answer had been.
+    Mac: remember the network the copy was set up on.
+    """
+    folder = _records_dir()
+    if folder is not None and (folder / OFF_MARKER).exists():
+        return
+    if not _WINDOWS:
+        remember_first_network()
+        return
+    ok, how = ensure(elevate=first_time)
+    if first_time and not ok and how == "permission refused" and folder is not None:
+        try:
+            (folder / OFF_MARKER).write_text("no, at the first start\n", encoding="utf-8")
+        except OSError:
+            pass
+    reset_cache()
+
+
+# ---------------------------------------------------------- the owner's choice
+_choice: tuple[float, bool] = (0.0, True)
+_network: tuple[float, str] = (0.0, "")
+
+
+def reset_cache() -> None:
+    """Forget cached answers, after the choice changes (and in tests)."""
+    global _choice, _network
+    _choice = (0.0, True)
+    _network = (0.0, "")
+
+
+def _records_dir() -> Path | None:
+    """The records folder, where the choice is kept beside the licence."""
+    try:
+        from .config import settings
+        return settings.license_path.parent
+    except Exception:
+        return None
+
+
+def _trusted_networks() -> set[str]:
+    folder = _records_dir()
+    if folder is None:
+        return set()
+    try:
+        text = (folder / NETWORKS_FILE).read_text(encoding="utf-8")
+    except OSError:
+        return set()
+    return {line.strip() for line in text.splitlines() if line.strip()}
+
+
+def _trust(network: str) -> None:
+    folder = _records_dir()
+    if folder is None or not network:
+        return
+    known = _trusted_networks() | {network}
+    try:
+        (folder / NETWORKS_FILE).write_text("\n".join(sorted(known)) + "\n",
+                                            encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _allow_here() -> None:
+    """Pressing Allow: clear "this computer only", and on a Mac trust this network."""
+    folder = _records_dir()
+    if folder is not None:
+        try:
+            (folder / OFF_MARKER).unlink(missing_ok=True)
+        except OSError:
+            pass
+    if not _WINDOWS:
+        _trust(network_id())
+    reset_cache()
+
+
+def remember_first_network() -> None:
+    """The first network a Mac copy starts on is where it was set up, so phones
+    there keep working with nothing to press. Does nothing once one is known."""
+    if _WINDOWS or _trusted_networks():
+        return
+    net = network_id()
+    if net:
+        _trust(net)
+        reset_cache()
+
+
+def parse_gateway(route_out: str) -> str:
+    """The default router's address from `route -n get default`, or ""."""
+    m = re.search(r"^\s*gateway:\s*([0-9.]+)\s*$", route_out or "", re.M)
+    return m.group(1) if m else ""
+
+
+def parse_router_id(arp_out: str) -> str:
+    """The router's hardware address from `arp -n <address>`, written in full, or ""."""
+    m = re.search(r"\sat\s+([0-9a-f]{1,2}(?::[0-9a-f]{1,2}){5})\b", (arp_out or "").lower())
+    return ":".join(p.zfill(2) for p in m.group(1).split(":")) if m else ""
+
+
+def network_id() -> str:
+    """Which network this Mac is on, as its router's hardware address, or "".
+
+    A Mac has no "Private" or "Public" network, so the router is what tells home
+    from a cafe. Both the routing table and the ARP cache can be read by any
+    account. "" when it cannot be told (no network, not a Mac), which keeps the
+    old behaviour rather than shutting a phone out on a guess.
+    """
+    global _network
+    if sys.platform != "darwin":
+        return ""
+    at, value = _network
+    if time.time() - at < CACHE_SECONDS:
+        return value
+    value = ""
+    try:
+        route = subprocess.run([sysexe("route"), "-n", "get", "default"],
+                               capture_output=True, text=True, timeout=5)
+        gateway = parse_gateway(route.stdout)
+        if gateway:
+            arp = subprocess.run([sysexe("arp"), "-n", gateway],
+                                 capture_output=True, text=True, timeout=5)
+            value = parse_router_id(arp.stdout)
+    except Exception:
+        value = ""
+    _network = (time.time(), value)
+    return value
+
+
+def wanted() -> bool:
+    """May other devices on this network use the app right now?
+
+    Asked by main.py::lan_gate on every visit from another device, so the answer
+    is cached for CACHE_SECONDS.
+    """
+    global _choice
+    at, value = _choice
+    if time.time() - at < CACHE_SECONDS:
+        return value
+    value = _decide()
+    _choice = (time.time(), value)
+    return value
+
+
+def choice_off() -> bool:
+    """Has the owner chosen "this computer only"?"""
+    folder = _records_dir()
+    return bool(folder is not None and (folder / OFF_MARKER).exists())
+
+
+def _decide() -> bool:
+    if choice_off():
         return False
+    if _WINDOWS:
+        # The rule is the owner's yes; Windows' Private/Public does the rest.
+        return exists()
+    net = network_id()
+    if not net:
+        return True
+    trusted = _trusted_networks()
+    return not trusted or net in trusted
 
 
 def _powershell(script: str) -> tuple[int, str]:
@@ -212,7 +435,7 @@ def reachable() -> bool:
 
     Both conditions, because either one alone is silently useless.
     """
-    return exists() and on_private_network()
+    return wanted() and on_private_network()
 
 
 def lan_address() -> str:
@@ -303,7 +526,8 @@ def advice(port: int) -> str:
                   "",
                   f'      netsh advfirewall firewall add rule name="{_rule_name()}"',
                   f'        dir=in action=allow program="{_exe()}" enable=yes',
-                  "        profile=private protocol=TCP"]
+                  f"        profile=private protocol=TCP localport={PORTS}"
+                  " remoteip=localsubnet"]
     if not on_private_network():
         nets = ", ".join(n["name"] for n in networks()) or "your Wi-Fi"
         lines += ["",

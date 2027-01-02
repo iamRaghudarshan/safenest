@@ -100,6 +100,52 @@ auth sso secure security safenest safenesthub finmate aibit ai-bit test dev
 staging beta demo root system official team your-name yourname
 """.split())
 
+#: Parts no free address may CONTAIN, anywhere, even split by hyphens or with
+#: digits for letters ("pay-pal", "g00gle", "hdfc-netbanking"): the names of
+#: banks, payment apps and big brands, and the words a fake sign-in page is
+#: built from. A page at "sbi-kyc-update.safenesthub.in" would carry our
+#: domain's good name into somebody else's trick (found 1 January 2027).
+#: Only words that are not inside ordinary names: "apple" is in "pineapple",
+#: "pay" in "payal", "mail" in "ismail" and "kotak" is a surname, so those are
+#: in _LOOKALIKE_WORDS below instead.
+_LOOKALIKE_PARTS = (
+    "safenest", "finmate", "aibit",
+    "login", "logon", "signin", "verify", "verification", "password", "passwd",
+    "otpcode", "netbanking", "banking", "helpline", "customercare", "tollfree",
+    "paypal", "paytm", "phonepe", "googlepay", "gpay", "razorpay",
+    "google", "gmail", "youtube", "icloud", "microsoft", "office365", "hotmail",
+    "whatsapp", "facebook", "instagram", "telegram", "amazon", "flipkart",
+    "netflix", "hdfc", "icici", "axisbank", "kotakbank", "yesbank", "indusind",
+    "canarabank", "unionbank", "bankofbaroda", "idfcbank", "incometax",
+    "uidai", "aadhaar", "aadhar", "digilocker", "epfo", "irctc", "binance",
+)
+
+#: Whole words (the parts between hyphens, trailing digits ignored) that no
+#: free address may have, because on their own they say "bank", "pay" or
+#: "government", though inside a longer name they are harmless.
+_LOOKALIKE_WORDS = frozenset("""
+pay upi otp kyc bank banks wallet refund refunds cashback reward rewards prize
+lottery loan loans apple outlook mail email care service services helpdesk
+tax gst gov govt rbi sbi pnb boi lic police court official verified
+admin secure account accounts billing invoice update
+""".split())
+
+#: Digits people write for letters, to get past a word list.
+_LEET = str.maketrans("013457@$", "oleastas")
+
+
+def _lookalike(v: str) -> bool:
+    joined = v.replace("-", "")
+    for form in {joined, joined.translate(_LEET)}:
+        if any(p in form for p in _LOOKALIKE_PARTS):
+            return True
+    for word in v.split("-"):
+        w = word.rstrip("0123456789") or word
+        if w in _LOOKALIKE_WORDS or w.translate(_LEET) in _LOOKALIKE_WORDS:
+            return True
+    return False
+
+
 #: A free address is a word people type on a phone: keep it short.
 FREE_MIN, FREE_MAX = 3, 30
 
@@ -124,6 +170,9 @@ def free_label_problem(label: str) -> str:
         return "Do not use two hyphens in a row."
     if v in RESERVED or v.startswith(("safenest", "xn--", "_")):
         return "That name is reserved. Try another."
+    if _lookalike(v):
+        return ("That name looks like a bank, a brand or a sign-in page. "
+                "Use your own name or your family's.")
     return ""
 
 
@@ -193,7 +242,7 @@ def create_tunnel(name: str, port: int = 8080, hostname: str = "") -> dict:
         _call("PUT",
               f"/accounts/{settings.cf_account_id}/cfd_tunnel/{tunnel_id}/configurations",
               json={"config": {"ingress": [
-                  {"hostname": hostname, "service": f"http://localhost:{int(port)}"},
+                  {"hostname": hostname, "service": f"http://127.0.0.1:{int(port)}"},
                   {"service": "http_status:404"},
               ]}})
 
@@ -215,11 +264,15 @@ def delete_tunnel(tunnel_id: str) -> None:
 
 def set_ingress(tunnel_id: str, hostname: str, port: int) -> None:
     """Point an existing tunnel at a hostname and local port (a reinstall may have
-    moved the app to another port)."""
+    moved the app to another port).
+
+    127.0.0.1, not "localhost": the app listens on IPv4, and "localhost" may be
+    tried as ::1 first, where a different program can be listening on the same
+    port and would then be handed the family's visits (2 January 2027)."""
     _call("PUT",
           f"/accounts/{settings.cf_account_id}/cfd_tunnel/{tunnel_id}/configurations",
           json={"config": {"ingress": [
-              {"hostname": hostname, "service": f"http://localhost:{int(port)}"},
+              {"hostname": hostname, "service": f"http://127.0.0.1:{int(port)}"},
               {"service": "http_status:404"},
           ]}})
 

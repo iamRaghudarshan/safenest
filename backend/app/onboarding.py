@@ -147,13 +147,30 @@ def approval_defaults(db) -> dict:
 
 
 def existing_licence(db, email: str) -> License | None:
-    """The live licence this email already holds, which approval would refuse."""
+    """The live licence this email already holds, which approval would refuse.
+
+    Matched on the inbox, not the spelling (helpers.email_key), so
+    "priya.s+2@gmail.com" is seen to be the "priyas@gmail.com" that already
+    has a licence. Licences keep the address as typed, so the few on the same
+    domain are compared here rather than in SQL."""
+    from .helpers import email_key
     e = (email or "").strip().lower()
     if not e:
         return None
-    return (db.query(License)
-            .filter(func.lower(License.email) == e, License.revoked_at.is_(None))
-            .order_by(License.id.desc()).first())
+    exact = (db.query(License)
+             .filter(func.lower(License.email) == e, License.revoked_at.is_(None))
+             .order_by(License.id.desc()).first())
+    if exact or "@" not in e:
+        return exact
+    key = email_key(e)
+    domain = key.rpartition("@")[2]
+    domains = ("gmail.com", "googlemail.com") if domain == "gmail.com" else (domain,)
+    from sqlalchemy import or_
+    rows = (db.query(License)
+            .filter(License.revoked_at.is_(None),
+                    or_(*[func.lower(License.email).like(f"%@{d}") for d in domains]))
+            .order_by(License.id.desc()).limit(500).all())
+    return next((r for r in rows if email_key(r.email) == key), None)
 
 
 def progress(lic: License, now: datetime | None = None) -> dict:
@@ -311,8 +328,9 @@ def request_received(db, req: LicenceRequest, brand: str | None = None) -> tuple
     no link, none of their message, and nothing about whether that address
     already holds a licence.
     """
+    from .helpers import mail_name
     brand = brand or _brand(db)
-    first = (req.name or "").split()[0] if (req.name or "").split() else "there"
+    first = mail_name(req.name)
     steps = ["We look at your request. This is done by a person, usually within a day.",
              "You get a second email with your own download link.",
              f"Open it on your computer. Your copy of {brand} is already activated: "
@@ -347,7 +365,9 @@ def ready_email(db, *, name: str, links: dict[str, str], reason: str = "approved
     only included when there is no personal link to give, since the generic
     download is the one thing that still asks for it.
     """
+    from .helpers import mail_name
     brand = brand or _brand(db)
+    name = mail_name(name, whole=True)
     base = weburl.public_url(db).rstrip("/")
     plats = list(links)
     first = plats[0] if plats else ""
@@ -551,7 +571,9 @@ def address_off_email(db, lic: License, since: datetime) -> tuple[str, str, str]
     safe = ("Your photos and files are safe. They are on your computer, not with us. "
             "We only see that your address stopped answering.")
     last = "We send this once. Switched off on purpose? You can ignore this email."
-    text = (f"Hi {lic.name},\n\n"
+    from .helpers import mail_name
+    who = mail_name(lic.name, whole=True)
+    text = (f"Hi {who},\n\n"
             f"Your address {lic.hostname} has not answered since {day}. Your computer "
             f"is probably switched off.\n\n"
             "While it is off:\n" + "".join(f"  - {x}\n" for x in off)
@@ -563,7 +585,7 @@ def address_off_email(db, lic: License, since: datetime) -> tuple[str, str, str]
     extra += _panel("", [_esc(safe)], bg="#F0FDF4", border="#BBF7D0", fg="#14532D")
     html = mailer.alert_html(
         db, title=f"Your {brand} looks switched off",
-        intro=f"Hi {lic.name}, your address {lic.hostname} has not answered since {day}. "
+        intro=f"Hi {who}, your address {lic.hostname} has not answered since {day}. "
               "Your computer is probably switched off.",
         accent=AMBER, emoji="🔌", extra_html=extra, footer=last)
     return subject, text, html

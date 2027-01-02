@@ -13,7 +13,6 @@ import base64
 import json
 import os
 import re
-import secrets
 import shutil
 import subprocess
 import sys
@@ -231,51 +230,52 @@ def _export_database(target: Path) -> bool:
     return result.returncode == 0 and target.exists()
 
 
-def new_vapid_keys() -> tuple[str, str]:
-    """A fresh push-notification keypair for a copy that is going somewhere else.
+#: The first release whose launcher makes a copy's push keys itself
+#: (runner.instance_secrets). A copy of an older release still needs them carried.
+MAKES_OWN_PUSH_KEYS_FROM = "3.52"
 
-    Push identifies the *server* to Apple and Google by this key, so the publisher's
-    pair cannot be handed out — and simply omitting it, which is what happened
-    before, leaves the customer with "push notifications are not configured on the
-    server" and no way to fix it. Every independent copy needs its own.
 
-    Raw P-256, base64url, unpadded: 65 bytes uncompressed point for the public half
-    and the 32-byte scalar for the private one, which is the shape pywebpush wants.
+def _carry_push_keys(data_dir: Path, version: str) -> bool:
+    """Push keys for a customer copy whose launcher cannot make its own. Never a vault key.
+
+    Made here only for a release before 3.52 (or one whose version is not known),
+    because its launcher has no way to make them and a copy without them has
+    notifications off for good. They open nothing by themselves: a push also
+    needs each browser's own subscription, which lives only in the customer's
+    database. From 3.52 the copy makes its own and nothing is carried.
     """
-    from cryptography.hazmat.primitives import serialization
-    from cryptography.hazmat.primitives.asymmetric import ec
-
-    key = ec.generate_private_key(ec.SECP256R1())
-    private = key.private_numbers().private_value.to_bytes(32, "big")
-    public = key.public_key().public_bytes(
-        serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
-
-    def b64(raw: bytes) -> str:
-        import base64
-        return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-
-    return b64(public), b64(private)
+    from .updates import is_newer
+    from .vapid_keys import new_pair
+    if version and not is_newer(MAKES_OWN_PUSH_KEYS_FROM, version):
+        return False
+    public, private = new_pair()
+    (data_dir / "carried-secrets.env").write_text(
+        "# Push notification identity for this copy. No vault key: the copy makes\n"
+        "# its own the first time it starts.\n"
+        f"VAPID_PUBLIC_KEY={public}\nVAPID_PRIVATE_KEY={private}\n", encoding="utf-8")
+    return True
 
 
 def _write_carried_secrets(data_dir: Path, vault_key: str | None = None):
     """Carry only the secrets whose loss would destroy data.
 
+    Only for records that travel. A new customer copy has an empty database and
+    carries no keys at all; it makes its own when it first starts.
+
     The vault key is the one that truly matters: saved passwords are encrypted with
     it and are unreadable without it. JWT and media secrets are deliberately left
     behind — regenerating them just means signing in again on the new machine.
 
-    A personal export passes its own freshly-generated `vault_key`, so this server's
-    shared key (which protects every other user's secrets) never leaves the machine.
+    A personal export passes the key its records were re-sealed under, so this
+    server's shared key (which protects every other user's secrets) never leaves
+    the machine. It carries no push keys: the copy at the far end makes its own
+    (app/vapid_keys.py), because push identifies the server by them and a key
+    made here is one this computer could still hold.
     """
     lines = ["# Secrets that travel with your data. Keep this file private.",
              "# VAULT_KEY_HEX decrypts your saved passwords — without it they are lost."]
     if vault_key:
         lines.append(f"VAULT_KEY_HEX={vault_key}")
-        # Its own push identity, generated here. Without this the copy starts up
-        # with push permanently unavailable and nothing the owner can do about it.
-        pub, priv = new_vapid_keys()
-        lines += ["# Push notification identity, generated for this copy alone.",
-                  f"VAPID_PUBLIC_KEY={pub}", f"VAPID_PRIVATE_KEY={priv}"]
     else:
         lines.append(f"VAULT_KEY_HEX={_read_env_value('VAULT_KEY_HEX')}")
         legacy = _read_env_value("VAULT_KEY_LEGACY_HEX")
@@ -1243,13 +1243,15 @@ def _licensed_readme(dest: Path, app_name: str, launcher: str, token: str,
 def build_licensed(platform: str, licence_token: str, out_root: Path | None = None,
                    progress=lambda step, pct: None, folder_suffix: str = "",
                    hosting: dict | None = None, source: Path | None = None,
-                   tarball: Path | None = None) -> dict:
+                   tarball: Path | None = None, version: str = "") -> dict:
     """A customer's copy: the compiled app plus their licence, and no source.
 
     This is the delivery path for someone who bought a licence. It copies the
     already-compiled executable rather than the source tree, then writes the same
     `data/` files the packaged runner already knows how to read — the licence, an
-    empty database, this copy's own vault key, and the branding.
+    empty database and the branding. No vault key: the copy makes its own the
+    first time it starts. `version` is the release being packaged; a copy of one
+    before 3.52 is given push keys, because its launcher cannot make them.
 
     Deliberately refuses rather than falling back. A licensed build that silently
     shipped source would be the one failure nobody would catch until the code was
@@ -1359,9 +1361,12 @@ def build_licensed(platform: str, licence_token: str, out_root: Path | None = No
     result["branding"] = _carry_branding(data_dir / "finmate.db", data_dir / "media")
 
     progress("Adding the licence", 70)
-    # A vault key generated for them: this server's key protects everyone else's
-    # saved passwords and must never leave the building.
-    _write_carried_secrets(data_dir, vault_key=secrets.token_hex(32))
+    # NO vault key. The database is empty, so nothing is sealed yet, and the copy
+    # makes its own the first time it starts (runner.instance_secrets). A key
+    # made here would be a key to the customer's saved passwords that this
+    # computer, and every backup of it, could still hold. This server's own key
+    # never leaves either. Push keys only for a release that cannot make them.
+    result["push_keys_carried"] = _carry_push_keys(data_dir, version)
     # No token → a GENERIC build: it carries the public key (so it can verify a
     # pasted licence and check for updates) but NO licence.key, so it boots
     # blocked and shows the activation screen. One download, activated per
@@ -1501,16 +1506,16 @@ def build(platform: str, include_data: bool, out_root: Path | None = None,
               "app_name": app_name, "launcher": layout[platform]["launcher"]}
 
     if licence_token:
-        # Software, not records. No database copy, no media copy, and a vault key
-        # generated for them — this server's key protects everyone else's saved
-        # passwords and must never leave the building.
+        # Software, not records. No database copy, no media copy, and no vault
+        # key: setup.py makes one on the customer's computer, as the packaged
+        # runner does (see build_licensed). This server's key protects everyone
+        # else's saved passwords and must never leave the building.
         progress("Preparing a clean database", 40)
         result["database"] = _empty_database(data_dir / "finmate.db")
         # The app's name and icon are the one thing that SHOULD travel into an
         # otherwise empty database — without it the copy installs under whatever
         # name the software was compiled with rather than the current one.
         result["branding"] = _carry_branding(data_dir / "finmate.db", data_dir / "media")
-        _write_carried_secrets(data_dir, vault_key=secrets.token_hex(32))
         result["with_data"] = False
     elif include_data:
         progress("Exporting your records", 40)

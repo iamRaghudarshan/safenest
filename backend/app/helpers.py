@@ -89,6 +89,52 @@ def audit(db: Session, user_id, action, entity=None, entity_id=None, meta=None,
     db.commit()
 
 
+_TITLE_WORDS = frozenset("mr mrs ms miss dr prof sri shri smt kumari".split())
+
+
+def mail_name(name, whole: bool = False) -> str:
+    """A typed name, safe to greet someone with in an email ("Hi Priya").
+
+    Letters, hyphens and apostrophes only, and it stops at the first word that
+    is anything else. The name is typed by whoever fills in a form, and several
+    emails go to an address nobody has confirmed yet, so "Hello
+    https://pay-here.example" would have been a line written by a stranger
+    inside a real email from us (found 1 January 2027). `whole` keeps up to
+    four words ("Priya Sharma"); otherwise only the first. "there" when
+    nothing is left."""
+    out: list[str] = []
+    for w in one_line(name).split():
+        if not out and w.rstrip(".").lower() in _TITLE_WORDS:
+            continue
+        if not (all(c.isalpha() or c in "-'" for c in w) and any(c.isalpha() for c in w)):
+            break
+        out.append(w)
+        if not whole or len(out) == 4:
+            break
+    return " ".join(out)[:40].strip() or "there"
+
+
+def email_key(email) -> str:
+    """One inbox, however its address was typed: "Priya.S+x@GoogleMail.com"
+    and "priyas@gmail.com" give the same key.
+
+    Lower case, no "+tag" (most providers deliver those to the same inbox),
+    and for Gmail no dots either, because Gmail ignores them. Used to keep one
+    open licence request per person and to see that a "new" address already
+    holds a licence; never used to send mail, which goes to the address as
+    typed."""
+    e = str(email or "").strip().lower()
+    local, at, domain = e.rpartition("@")
+    if not at or not local or not domain:
+        return e
+    local = local.split("+", 1)[0] or local
+    if domain == "googlemail.com":
+        domain = "gmail.com"
+    if domain == "gmail.com":
+        local = local.replace(".", "") or local
+    return f"{local}@{domain}"
+
+
 def one_line(v) -> str:
     """A user-typed single-line field (a name, a subject): trimmed, with every
     control character turned into a space. A line break in a name would

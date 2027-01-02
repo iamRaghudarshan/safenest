@@ -42,8 +42,10 @@ def _notify_admin(db: Session, t: Ticket, body: str) -> None:
 
 def _notify_customer(db: Session, t: Ticket, body: str) -> None:
     if mailer.is_configured(db) and t.email:
+        from ..helpers import mail_name
         mailer.enqueue(db, t.email, f"Re: {t.subject} - {app_name(db)} support",
-            f"Hi {t.name},\n\n{body}\n\n- {app_name(db)} support", kind="ticket")
+            f"Hi {mail_name(t.name, whole=True)},\n\n{body}\n\n- {app_name(db)} support",
+            kind="ticket")
 
 
 # ------------------------------------------------------------- customer (website)

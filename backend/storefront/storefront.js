@@ -258,21 +258,8 @@ if (reqForm) {
   });
 }
 
-// The Mac one-line installer, built from wherever the page is served so it always
-// points at the right host. curl-fetched files are not quarantined, which is the
-// whole reason this avoids the "damaged" Gatekeeper block on un-notarised apps.
-const macCmdEl = document.getElementById('mac-cmd');
-const MAC_CMD = `curl -fsSL ${location.origin}/install-mac.sh | bash`;
-if (macCmdEl) macCmdEl.textContent = MAC_CMD;
-const macCopy = document.getElementById('mac-copy');
-if (macCopy) {
-  macCopy.addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(MAC_CMD); }
-    catch { const r = document.createRange(); r.selectNode(macCmdEl); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
-    const was = macCopy.textContent; macCopy.textContent = 'Copied ✓';
-    setTimeout(() => { macCopy.textContent = was; }, 1600);
-  });
-}
+// (The Mac one-line Terminal installer that was here is retired, 2 January
+// 2027: it switched Apple's checks off. The Mac copy is signed by Apple now.)
 
 const supForm = document.getElementById('sup');
 if (supForm) {

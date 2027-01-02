@@ -38,7 +38,7 @@ import zipfile
 from pathlib import Path
 
 from . import ist
-from .licensing import _b64, _canonical, _private_key, _public_key, _unb64
+from .licensing import _b64, _canonical, _private_key, _public_key, _unb64
 from .sysexe import sysexe
 
 PREFIX = "FMUPD"
@@ -408,7 +408,33 @@ def seal() -> str:
     return "apple" if apple_sealed() else ""
 
 
-def _sealed_swap_body(new_root: Path, app_root: Path) -> str:
+#: How long a swap waits for this program to close before it gives up and
+#: leaves everything as it was. The program closes itself two seconds after
+#: handing over, so this is only ever reached when something is wrong -- and
+#: replacing the files of a program that is still running would break it.
+WAIT_SECONDS = 300
+
+#: The only folders a Mac swap takes its tools from. The app may have been
+#: started from a Terminal whose PATH names folders the user can write to.
+_POSIX_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+
+
+def _posix_wait(pid: int) -> str:
+    """Shell lines that wait for THIS process to end, and for nothing else.
+
+    It used to wait while any process had the app's name in its command line,
+    which a Finder preview or a second copy elsewhere also has.
+    """
+    return (
+        f"PATH={_POSIX_PATH}; export PATH\n"
+        "N=0\n"
+        f"while kill -0 {int(pid)} 2>/dev/null; do\n"
+        f'  N=$((N+1)); [ "$N" -ge {WAIT_SECONDS} ] && exit 1\n'
+        "  sleep 1\n"
+        "done\n")
+
+
+def _sealed_swap_body(new_root: Path, app_root: Path, pid: int | None = None) -> str:
     """The Mac swap for a copy that carries Apple's seal.
 
     The incoming bundle is put in place untouched: no names written back, no
@@ -417,7 +443,7 @@ def _sealed_swap_body(new_root: Path, app_root: Path) -> str:
     """
     return (
         "#!/bin/sh\n"
-        f'while pgrep -f "{app_root.name}" >/dev/null 2>&1; do sleep 1; done\n'
+        + _posix_wait(pid or os.getpid()) +
         "sleep 1\n"
         f'rm -rf "{app_root}.old"\n'
         f'mv "{app_root}" "{app_root}.old" 2>/dev/null\n'
@@ -434,7 +460,8 @@ def _sealed_swap_body(new_root: Path, app_root: Path) -> str:
 
 
 def _swap_script(new_root: Path, app_root: Path, exe: Path,
-                 src_exe_name: str | None = None, sealed: bool = False) -> Path:
+                 src_exe_name: str | None = None, sealed: bool = False,
+                 pid: int | None = None) -> Path:
     """The script that does the replacing once this program has exited.
 
     `src_exe_name` is what the executable is called INSIDE the update — the build
@@ -444,8 +471,15 @@ def _swap_script(new_root: Path, app_root: Path, exe: Path,
     new `App.exe` sitting beside the stale `SafeNest.exe`, `start` would relaunch
     the OLD one, and every update check afterwards would offer the same version
     again — the update appearing to reach 100% and then never take.
+
+    The script waits for this process by its number, not by its name, and gives
+    up after WAIT_SECONDS without touching anything. Every Windows tool in it is
+    named by its full path: the script runs in the folder that holds the app --
+    often Downloads -- and cmd looks a bare name up in the current folder before
+    System32, so a planted tasklist.exe or robocopy.exe there would run instead.
     """
     src_exe_name = src_exe_name or exe.name
+    pid = int(pid or os.getpid())
     if os.name == "nt":
         rename = ""
         if src_exe_name.lower() != exe.name.lower():
@@ -453,22 +487,30 @@ def _swap_script(new_root: Path, app_root: Path, exe: Path,
                 f'if exist "{app_root}\\{exe.name}" del /q "{app_root}\\{exe.name}"\r\n'
                 f'if exist "{app_root}\\{src_exe_name}" '
                 f'move /y "{app_root}\\{src_exe_name}" "{app_root}\\{exe.name}" >nul\r\n')
+        tasklist, find, ping, robocopy = (
+            sysexe(n) for n in ("tasklist", "find", "ping", "robocopy"))
         script = app_root.parent / f".{app_root.name}-apply.cmd"
         script.write_text(
             "@echo off\r\n"
             "rem Written by the app. Waits for it to close, swaps the program\r\n"
             "rem files, and starts the new version. data\\ is never touched.\r\n"
             f'cd /d "{app_root.parent}"\r\n'
+            "set TRIES=0\r\n"
             ":wait\r\n"
-            f'tasklist /FI "IMAGENAME eq {exe.name}" | find /I "{exe.name}" >nul\r\n'
-            "if not errorlevel 1 (\r\n"
-            "  timeout /t 1 /nobreak >nul\r\n"
-            "  goto wait\r\n"
-            ")\r\n"
+            f'"{tasklist}" /FI "PID eq {pid}" /FI "IMAGENAME eq {exe.name}" /NH '
+            f'| "{find}" /I "{exe.name}" >nul\r\n'
+            "if errorlevel 1 goto gone\r\n"
+            "set /a TRIES+=1\r\n"
+            f"if %TRIES% GEQ {WAIT_SECONDS} exit /b 1\r\n"
+            # ping, not timeout: this runs with no console, and timeout refuses
+            # to run without one, which turned the wait into a busy loop.
+            f'"{ping}" -n 2 127.0.0.1 >nul\r\n'
+            "goto wait\r\n"
+            ":gone\r\n"
             # Only the program. Anything else in the folder -- above all data\ --
             # is left exactly where it is.
             f'if exist "{app_root}\\_internal" rmdir /s /q "{app_root}\\_internal"\r\n'
-            f'robocopy "{new_root}" "{app_root}" /E /XD data /NFL /NDL /NJH /NJS >nul\r\n'
+            f'"{robocopy}" "{new_root}" "{app_root}" /E /XD data /NFL /NDL /NJH /NJS >nul\r\n'
             # The build's App.exe carries the customer's brand name back.
             f'{rename}'
             f'start "" "{exe}"\r\n'
@@ -478,8 +520,17 @@ def _swap_script(new_root: Path, app_root: Path, exe: Path,
         return script
 
     script = app_root.parent / f".{app_root.name}-apply.sh"
+    script.write_text(_posix_swap_body(new_root, app_root, exe, sealed, pid),
+                      encoding="ascii")
+    script.chmod(0o755)
+    return script
+
+
+def _posix_swap_body(new_root: Path, app_root: Path, exe: Path, sealed: bool,
+                     pid: int) -> str:
+    """The Mac (and other Unix) half of _swap_script, as text."""
     if app_root.suffix == ".app" and sealed:
-        body = _sealed_swap_body(new_root, app_root)
+        body = _sealed_swap_body(new_root, app_root, pid)
     elif app_root.suffix == ".app":
         # Replace the bundle whole, and use `ditto` rather than `cp`: it keeps the
         # symlinks inside Python.framework and the extended attributes the code
@@ -490,7 +541,7 @@ def _swap_script(new_root: Path, app_root: Path, exe: Path,
         # so replacing the bundle cannot touch them.
         body = (
             "#!/bin/sh\n"
-            f'while pgrep -f "{app_root.name}" >/dev/null 2>&1; do sleep 1; done\n'
+            + _posix_wait(pid) +
             "sleep 1\n"
             f'rm -rf "{app_root}.old"\n'
             # Moved aside rather than deleted: if the copy fails there is still a
@@ -559,16 +610,14 @@ def _swap_script(new_root: Path, app_root: Path, exe: Path,
     else:
         body = (
             "#!/bin/sh\n"
-            f'while pgrep -f "{exe.name}" >/dev/null 2>&1; do sleep 1; done\n'
+            + _posix_wait(pid) +
             f'rm -rf "{app_root}/_internal"\n'
             f'ditto "{new_root}" "{app_root}"\n'
             f'chmod +x "{exe}" 2>/dev/null\n'
             f'open "{exe}" 2>/dev/null || "{exe}" &\n'
             f'rm -rf "{new_root.parent}"\n'
             'rm -- "$0"\n')
-    script.write_text(body, encoding="ascii")
-    script.chmod(0o755)
-    return script
+    return body
 
 
 def apply_staged(new_root: Path) -> Path:
@@ -581,6 +630,10 @@ def apply_staged(new_root: Path) -> Path:
     if app_root is None:
         raise UpdateError("Updates only apply to an installed copy.")
     exe = Path(sys.executable).resolve()
+    # Set before the branch: only the Windows branch below names it, and a Mac
+    # bundle reached the call at the end with it unset, so every Mac in-app
+    # update stopped there with "The update did not finish".
+    src_exe_name = None
 
     if is_app_bundle(app_root):
         # The whole bundle is the unit. Find the .app inside what was unpacked --

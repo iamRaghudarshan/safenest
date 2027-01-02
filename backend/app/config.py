@@ -119,6 +119,10 @@ class Settings(BaseSettings):
     # How close to expiry a copy has to be before it starts checking regularly.
     # Outside this window it sleeps -- see main.py::_wait_seconds().
     licence_watch_days: int = 7
+    # Inno Setup's compiler, for Windows Setup files (installer.py). Named here
+    # because the server runs under the system account, whose folders do not
+    # hold it, and other accounts' folders are never searched.
+    inno_setup_iscc: str = ""
 
     @property
     def is_publisher(self) -> bool:

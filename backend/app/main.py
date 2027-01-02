@@ -446,6 +446,10 @@ def _migrate() -> None:
         ("gallery_photos", "place", "ALTER TABLE gallery_photos ADD COLUMN place VARCHAR(120) NULL"),
         # The edit applied to a photo, so it can be re-rendered or reverted.
         ("gallery_photos", "edit", "ALTER TABLE gallery_photos ADD COLUMN edit TEXT NULL"),
+        # One inbox however it was typed (2 Jan 2027). NULL on older requests,
+        # which are matched on `email` as before.
+        ("licence_requests", "email_key",
+         "ALTER TABLE licence_requests ADD COLUMN email_key VARCHAR(160) NULL"),
     ]
 
     # Face embeddings moved from JSON text to a packed float16 blob (July 2026).
@@ -892,19 +896,23 @@ def _on_startup() -> None:
             it as the app reporting on them — which is a fair reading, and not what
             this is for.
 
-            So: once at startup, then quiet until the licence is close to running
-            out, then attentively while it matters. Expiry itself needs no network
-            at all — the date is inside the signed licence and is checked offline
-            on every request. This trip exists only to hear about a withdrawal.
+            So: once at startup, then once a day until the licence is close to
+            running out, then attentively while it matters. Expiry itself needs no
+            network at all — the date is inside the signed licence and is checked
+            offline on every request. This trip exists to hear about a withdrawal,
+            and to show the supplier is still being reached (licensing.OFFLINE).
             """
             days = state.get("days_left")
-            if not isinstance(days, int):
+            if state.get("state") == licensing.OFFLINE or not isinstance(days, int):
                 return settings.licence_poll_minutes * 60
             if days <= settings.licence_watch_days:
                 return settings.licence_poll_minutes * 60
             # Sleep until the watch window opens, waking a little early so a
-            # renewal that lands during it is still noticed.
-            return max(3600.0, (days - settings.licence_watch_days) * 86400.0)
+            # renewal that lands during it is still noticed -- but never more
+            # than a day. A copy now stops when its supplier has not answered
+            # for licensing.OFFLINE_DAYS, and sleeping for months between
+            # checks would have stopped a copy that was simply never restarted.
+            return min(86400.0, max(3600.0, (days - settings.licence_watch_days) * 86400.0))
 
         def _check_licence():
             # Still a loop, not a single check at startup: a withdrawal has to be
@@ -1003,6 +1011,11 @@ def _on_startup() -> None:
     # once; returns at once and never raises.
     from . import reserved_address
     reserved_address.ask_soon()
+    if settings.licensed_mode:
+        try:
+            tunnelrun.note_port_of_an_older_address()
+        except Exception as e:
+            print(f"[tunnel] could not note the address's port: {e}")
     tunnelrun.start()
 
     # "Don't sleep while plugged in" (Profile > Keep it running). Off unless the
@@ -1079,6 +1092,9 @@ _LICENCE_OPEN = ("/api/health", "/api/auth/login", "/api/auth/me",
                  # home Wi-Fi sends it a token; reveals nothing, rate limited.
                  "/api/connect/prove",
                  "/api/licence/status", "/api/licence/activate",
+                 # Whose licence a pasted key is, and "Check again" on the
+                 # screen of a copy that has been offline too long.
+                 "/api/licence/preview", "/api/licence/check-now",
                  # The lapsed-licence screen still has to say the app's own name
                  # and show its icon, so reading the branding stays open. It is a
                  # read of the name and colour only — never anything about data.
@@ -1248,6 +1264,48 @@ async def storage_gate(request: Request, call_next):
         "detail": _storage_sentence(problem),
         "storage": problem,
     })
+
+
+def _from_the_local_network(request: Request) -> bool:
+    """True for a visit from another device on this computer's own network.
+
+    Judged on the connection's own address, never on a header anybody can
+    send. Visits through the copy's web address come from the connector on
+    this computer, and uvicorn writes the visitor's public address in for
+    those -- so loopback and public addresses are this computer and the
+    internet, and only a private (home-network) address is another device
+    here. Anything that is not an address at all (a test client) is local.
+    """
+    import ipaddress
+    host = request.client.host if request.client else ""
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if addr.version == 6 and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    return not (addr.is_loopback or addr.is_global)
+
+
+@app.middleware("http")
+async def lan_gate(request: Request, call_next):
+    """Refuse other devices on this network when the owner kept the copy to
+    this computer, or when a Mac is on a network it was never allowed on.
+
+    The choice lives in lanaccess (see its docstring). Only in a licensed
+    copy: the publisher's own server listens on 127.0.0.1 behind its tunnel
+    and has no such choice to make.
+    """
+    if not settings.licensed_mode or not _from_the_local_network(request):
+        return await call_next(request)
+    from . import lanaccess
+    if lanaccess.wanted():
+        return await call_next(request)
+    said = ("This computer is not letting other devices on this network in. "
+            "Use its web address, or on the computer allow Phones on this Wi-Fi.")
+    if request.url.path.startswith("/api/"):
+        return JSONResponse(status_code=403, content={"detail": said, "lan": "off"})
+    return Response(said, status_code=403, media_type="text/plain; charset=utf-8")
 
 
 #: Where refused uploads are recorded, so a backup that "keeps failing" can be

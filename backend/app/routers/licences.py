@@ -13,11 +13,13 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
-from .. import cftunnel, ist, licensing, onboarding, weburl
+import time
+
+from .. import cftunnel, ist, licensing, onboarding, shared_state, weburl
 from ..config import settings
 from ..database import get_db
 from ..helpers import audit
-from ..models import Broadcast, BroadcastReceipt, License, User, UserModule
+from ..models import AddressHold, Broadcast, BroadcastReceipt, License, User, UserModule
 from ..ratelimit import client_ip, rate_limit
 from ..security import check_password_strength, hash_password, get_current_user, require_admin
 from .auth import ALL_MODULES
@@ -27,6 +29,18 @@ public = APIRouter(prefix="/api/licence", tags=["licence"])
 
 APP_VERSION = "2.0"
 MAX_DAYS = 3650          # ten years; anything longer is a typo, not a decision
+
+
+def _cf_failed(what: str, exc: Exception) -> str:
+    """What a CUSTOMER's copy is told when Cloudflare fails: a plain sentence.
+
+    These routes answer anyone holding a licence, and Cloudflare's own text can
+    carry the account and zone ids, or a whole API URL when the connection fails
+    (found 1 January 2027). The detail goes to this server's log, where the
+    publisher can read it."""
+    print(f"[licence] Cloudflare could not {what}: {exc}", flush=True)
+    return (f"Could not {what} just now. Nothing was changed on your computer. "
+            "Please try again in a few minutes.")
 
 
 def _days(body: dict) -> int | None:
@@ -771,6 +785,39 @@ def resend(id: int, request: Request, body: dict = Body(default={}),
 
 
 # ------------------------------------------------------------------- public API
+#: The first desktop version that proves which licence is asking when it
+#: checks in and collects messages: it sends its signed licence in the
+#: X-Licence header (licensing.proof_headers). Older copies send only the key
+#: id, which anyone who has seen a download link or an email could copy.
+#: They are still answered, but a bare key id can speak for a licence only
+#: while that licence's copy has never been seen on this version or later.
+#: If the build that first carries proof_headers is given another number,
+#: change this to match.
+PROVES_ITSELF_FROM = "3.52"
+
+
+def _proved(request: Request, lic: License) -> bool:
+    """Did this request carry the signed licence for `lic` (any date)?"""
+    held = (request.headers.get("x-licence") or "").strip()[:8192]
+    pub = _public_key_hex()
+    if not (held and pub):
+        return False
+    seen = licensing.parse(held, pub)
+    return seen.get("state") == licensing.OK and seen.get("kid") == lic.key_id
+
+
+def _bare_trusted(request: Request, lic: License) -> bool:
+    """May a request naming only the key id speak for `lic`? Only while its
+    copy is older than PROVES_ITSELF_FROM, and the request does not claim a
+    version that would have sent its licence."""
+    from .. import updates
+    claimed = (request.query_params.get("version") or "").strip()[:20]
+    for v in (lic.last_version, claimed):
+        if v and not updates.is_newer(PROVES_ITSELF_FROM, v):
+            return False
+    return True
+
+
 @public.get("/announcements/{key_id}")
 def announcements(request: Request, key_id: str, since: str = "",
                   db: Session = Depends(get_db)):
@@ -784,9 +831,12 @@ def announcements(request: Request, key_id: str, since: str = "",
     lic = db.query(License).filter(License.key_id == (key_id or "")[:16]).first()
     if not lic or lic.revoked_at:
         return {"items": [], "latest_version": APP_VERSION}
+    # Messages to every copy are no secret. One written to THIS licence, and
+    # the record that it was collected, are only for the copy itself.
+    own = _proved(request, lic) or _bare_trusted(request, lic)
+    audiences = ("all", "licensed", f"licence:{lic.key_id}") if own else ("all", "licensed")
 
-    query = db.query(Broadcast).filter(
-        Broadcast.audience.in_(("all", "licensed", f"licence:{lic.key_id}")))
+    query = db.query(Broadcast).filter(Broadcast.audience.in_(audiences))
     try:
         after = int(since or 0)
     except (TypeError, ValueError):
@@ -800,7 +850,7 @@ def announcements(request: Request, key_id: str, since: str = "",
     # delivery is pull-only, so there is no acknowledgement to wait for. Record it
     # here, before answering, and treat a failure as unimportant: a lost receipt
     # must never cost the customer the message itself.
-    if rows:
+    if rows and own:
         _record_receipts(db, lic.key_id, [r.id for r in rows])
     return {
         "items": [{"id": r.id, "title": r.title, "body": r.body, "url": r.url,
@@ -860,12 +910,16 @@ def check(request: Request, key_id: str, db: Session = Depends(get_db)):
     # hammer the database.
     rate_limit(request, "licence-check", limit=60, window=300)
     lic = db.query(License).filter(License.key_id == (key_id or "")[:16]).first()
-    if lic:
+    # Only the copy itself may say it is alive, and on what, or read the
+    # supplier's note about a suspension. Somebody who knows the id gets the
+    # same yes/no answer, and writes nothing.
+    own = bool(lic and (_proved(request, lic) or _bare_trusted(request, lic)))
+    if own:
         _record_checkin(request, lic, db)
     # Suspension and revocation both stop the copy; only revocation is permanent.
     blocked = bool(lic and (lic.revoked_at or lic.suspended_at))
     return {"revoked": blocked,
-            "reason": (lic.suspend_reason if lic and lic.suspended_at and not lic.revoked_at
+            "reason": (lic.suspend_reason if own and lic.suspended_at and not lic.revoked_at
                        else None)}
 
 
@@ -1041,9 +1095,57 @@ def status(user: User = Depends(get_current_user)):
     }
 
 
+@public.post("/preview")
+def preview(request: Request, body: dict = Body(...),
+            user: User = Depends(get_current_user)):
+    """Whose licence a key is, WITHOUT putting it in.
+
+    The activation screen used to put in a key that arrived in a link by
+    itself, so a stranger's link could install their licence on this copy
+    (S-12, 2 January 2027). Now the screen fills the box, shows whose licence
+    it is from this answer, and waits for a press. The signature is checked
+    here, so a name on that screen is one the supplier really signed. Nothing
+    is written. The caller holds the key already, so nothing is revealed.
+    """
+    rate_limit(request, "licence-preview", limit=20, window=300, per=f"u{user.id}")
+    if not settings.licensed_mode:
+        raise HTTPException(409, "This copy is not a licensed build")
+    token = str(body.get("token") or "").strip()[:8192]
+    if not token:
+        raise HTTPException(422, "Paste the licence key you were sent")
+    payload = licensing.parse(token, settings.license_public_key_hex)
+    if payload.get("state") in (licensing.INVALID, licensing.MISSING):
+        raise HTTPException(422, payload.get("reason") or "That is not a valid licence key")
+    live = licensing.evaluate(payload)
+    blocked = licensing.is_blocked(live.get("state", ""))
+    return {"name": live.get("name"), "email": live.get("email"),
+            "key_id": live.get("kid"), "expires_on": live.get("expires_on"),
+            "perpetual": bool(live.get("perpetual")), "state": live.get("state"),
+            "usable": not blocked, "reason": live.get("reason") if blocked else None}
+
+
+@public.post("/check-now")
+def check_now(request: Request, user: User = Depends(get_current_user)):
+    """"Check again" on the screen of a copy that has been offline too long.
+
+    Does now what the background check does at its next turn: collect a
+    renewal, ask whether the licence still stands, and drop the remembered
+    answer so the very next request sees the result.
+    """
+    rate_limit(request, "licence-check-now", limit=6, window=300, per=f"u{user.id}")
+    if not settings.licensed_mode:
+        return {"licensed": False, "state": licensing.OK, "blocked": False}
+    licensing.fetch_renewal(settings.license_path, settings.license_public_key_hex)
+    state = licensing.refresh(settings.license_path, settings.license_public_key_hex)
+    licensing.forget()
+    kind = state.get("state", "")
+    return {"licensed": True, "state": kind, "reason": state.get("reason"),
+            "blocked": licensing.is_blocked(kind)}
+
+
 @public.post("/activate")
 def activate(request: Request, body: dict = Body(...),
-             user: User = Depends(get_current_user)):
+             user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Install a licence key on THIS copy — the customer side of a generic build.
 
     A generic download boots with LICENSED_MODE on and no licence.key, so the
@@ -1065,20 +1167,6 @@ def activate(request: Request, body: dict = Body(...),
         # and writing a key here would be meaningless.
         raise HTTPException(409, "This copy is not a licensed build")
 
-    # Only the LICENCE HOLDER may swap a live licence. A licensed copy has no admin
-    # (every account is `user` by design), so this cannot be role-gated — it is tied
-    # to the account whose email is inside the currently installed licence. First
-    # activation stays open: a fresh or lapsed copy has no holder to check against,
-    # and whoever is setting it up must be able to enter the key. So the check
-    # applies ONLY when a live (non-blocked) licence is already installed, i.e. a
-    # genuine replacement — a household member cannot repoint someone else's copy.
-    current = licensing.status(settings.license_path, settings.license_public_key_hex)
-    if not licensing.is_blocked(current.get("state", "")):
-        holder = (current.get("email") or "").strip().lower()
-        if holder and (user.email or "").strip().lower() != holder:
-            raise HTTPException(403,
-                "Only the licence holder can change the licence key on this copy.")
-
     token = (body.get("token") or body.get("key") or "").strip()
     if not token:
         raise HTTPException(422, "Paste the licence key you were sent")
@@ -1088,6 +1176,36 @@ def activate(request: Request, body: dict = Body(...),
     payload = licensing.parse(token, settings.license_public_key_hex)
     if payload.get("state") in (licensing.INVALID, licensing.MISSING):
         raise HTTPException(422, payload.get("reason") or "That is not a valid licence key")
+
+    # Only the LICENCE HOLDER may swap a licence. A licensed copy has no admin
+    # (every account is `user` by design), so this cannot be role-gated — it is tied
+    # to the account whose email is inside the currently installed licence. A
+    # fresh copy (no licence, or an unreadable one) has no holder to check
+    # against, and whoever is setting it up must be able to enter the key.
+    #
+    # A licence that ran out or was withdrawn still names its holder. Until
+    # 2 January 2027 that holder stopped counting the moment it lapsed, so any
+    # member of the family could put in a licence of their own, and the copy,
+    # which takes its owner from the licence's email (household._owner_id), then
+    # made them its owner. Now, while it is lapsed, anybody may put in the SAME
+    # licence renewed (same key id, or same holder), which changes nothing about
+    # who owns the copy; a different licence needs the holder, or the account
+    # that owns this copy.
+    current = licensing.status(settings.license_path, settings.license_public_key_hex)
+    holder = (current.get("email") or "").strip().lower()
+    me = (user.email or "").strip().lower()
+    if holder and me != holder:
+        same_licence = ((payload.get("kid") and payload.get("kid") == current.get("kid"))
+                        or (payload.get("email") or "").strip().lower() == holder)
+        lapsed = licensing.is_blocked(current.get("state", ""))
+        if not lapsed:
+            raise HTTPException(403,
+                "Only the licence holder can change the licence key on this copy.")
+        if not same_licence:
+            from .household import _owner_id
+            if user.id != _owner_id(db):
+                raise HTTPException(403,
+                    "Only the licence holder can put a different licence on this copy.")
 
     # And refuse one that is already dead on arrival, so a stale key cannot
     # overwrite a live one. GRACE / EXPIRING still install — those are usable.
@@ -1153,9 +1271,16 @@ def _public_key_hex() -> str:
     return pub
 
 
-def _address_owner(body: dict, db: Session) -> License:
+def _address_owner(body: dict, db: Session, lapsed_ok: bool = False) -> License:
     """The licence asking, proven: the signed licence itself (not just its id),
     live, and on the one computer it belongs to.
+
+    Live means not withdrawn or suspended, and in date by THIS server's record
+    (so a renewal counts at once, before the copy has collected the new
+    licence). Until 2 January 2027 the date was not checked at all, and a copy
+    whose licence had run out could still take or rename an address.
+    `lapsed_ok` lets a licence past its date do the one thing that only helps:
+    give its address up.
 
     A licence no computer has claimed yet is TIED HERE to the computer asking,
     by the same rule /bind uses for a pasted key. Until 25 December 2026 an
@@ -1175,12 +1300,14 @@ def _address_owner(body: dict, db: Session) -> License:
         else {"state": licensing.INVALID}
     mid = (body.get("machine_id") or "").strip()[:64]
     lic = None
-    if seen.get("state") == licensing.OK and mid:
+    if seen.get("state") == licensing.OK and mid:     # a true signature, any date
         lic = db.query(License).filter(License.key_id == seen.get("kid")).first()
-    if lic and not (lic.revoked_at or lic.suspended_at):
+    lapsed = bool(lic and lic.expires_on and lic.expires_on < ist.today())
+    if lic and not (lic.revoked_at or lic.suspended_at or (lapsed and not lapsed_ok)):
         _bind_first(db, lic, mid)
     # One answer for every refusal, so this cannot be used to probe licences.
-    if not lic or lic.revoked_at or lic.suspended_at or lic.machine_id != mid:
+    if (not lic or lic.revoked_at or lic.suspended_at or lic.machine_id != mid
+            or (lapsed and not lapsed_ok)):
         raise HTTPException(403, "This copy cannot have a free address. Check its "
                                  "licence is active on this computer.")
     return lic
@@ -1189,6 +1316,123 @@ def _address_owner(body: dict, db: Session) -> License:
 def _hosting_ready():
     if not settings.licence_hosting_enabled:
         raise HTTPException(503, "Free addresses are not available right now.")
+
+
+# ------------------------------------------------- names that were given up
+#: How long a given-up free address stays with its last licence. The family's
+#: phones, bookmarks and the links they shared still point at the old name
+#: after a rename or a release; a stranger who took it at once would receive
+#: those visits, and could ask for their password on a page that looks like
+#: home. Half a year is long enough for all of that to move on.
+HOLD_DAYS = 180
+
+#: A licence that ran out this many days ago, and was not renewed, gives its
+#: address up (into the hold above). A renewal in that time keeps it.
+LAPSED_ADDRESS_DAYS = 60
+
+
+def _hold_name(db: Session, host: str, lic: License) -> None:
+    """Keep `host` for `lic` for HOLD_DAYS. Written in the caller's commit."""
+    if not host:
+        return
+    now = ist.now()
+    row = db.query(AddressHold).filter(AddressHold.hostname == host).first()
+    if row is None:
+        row = AddressHold(hostname=host)
+        db.add(row)
+    row.license_id = lic.id
+    row.released_at = now
+    row.hold_until = now + ist.timedelta(days=HOLD_DAYS)
+    shared_state.delete(_dns_key(host))
+
+
+def _held_for_another(db: Session, host: str, lic: License | None = None) -> bool:
+    """Is `host` being kept for some licence other than `lic`?"""
+    row = db.query(AddressHold).filter(AddressHold.hostname == host).first()
+    if row is None or not row.hold_until or row.hold_until <= ist.now():
+        return False
+    return lic is None or row.license_id != lic.id
+
+
+def _name_in_use(db: Session, host: str, lic: License | None = None) -> bool:
+    """Held by another licence in this database (now, or kept after a release)."""
+    q = db.query(License).filter(License.hostname == host)
+    if lic is not None:
+        q = q.filter(License.id != lic.id)
+    return q.first() is not None or _held_for_another(db, host, lic)
+
+
+# ------------------------------------------------------- asking Cloudflare
+#: The public name checks may ask Cloudflare this many times in five minutes,
+#: whoever is asking. Cloudflare allows an API token about 1,200 calls in that
+#: time for EVERYTHING this server does with it, so a crowd typing names, or
+#: a script pretending to be one, can never use up what approvals and address
+#: changes need.
+LOOKUPS_PER_5_MIN = 300
+
+#: A name's answer is remembered this long, so typing and retyping the same
+#: name costs one call.
+DNS_REMEMBER_SECONDS = 300
+
+
+def _dns_key(host: str) -> str:
+    return f"cf-dns:{host}"
+
+
+def _lookup_allowed() -> bool:
+    window = int(time.time() // 300)
+
+    def take(cur):
+        n = int(cur or 0)
+        return (n, False) if n >= LOOKUPS_PER_5_MIN else (n + 1, True)
+    return bool(shared_state.update(f"cf-lookups:{window}", take, ttl=600))
+
+
+def _dns_taken(label: str) -> bool | None:
+    """Is there a DNS record for this name already? None when Cloudflare cannot
+    say, or when the public checks have used this five minutes' share."""
+    host = cftunnel.hostname_for(label)
+    seen = shared_state.get(_dns_key(host))
+    if seen is not None:
+        return bool(seen)
+    if not _lookup_allowed():
+        return None
+    try:
+        taken = bool(cftunnel.dns_exists(host))
+    except cftunnel.CloudflareError:
+        return None
+    shared_state.update(_dns_key(host), lambda _cur: (1 if taken else 0, None),
+                        ttl=DNS_REMEMBER_SECONDS)
+    return taken
+
+
+def _tell_owner_new_address(db: Session, lic: License, host: str, old: str = "") -> None:
+    """Email the publisher that a customer picked (or changed) their address.
+
+    The name rules (cftunnel.free_label_problem) stop the obvious fakes of a
+    bank or a brand, but no list of words can stop them all; a person reading
+    the name can. Nothing is needed unless the name looks wrong, and then the
+    licence can be withdrawn from the Licences screen, which removes the
+    address at once. Never raises: the address is already made."""
+    try:
+        from .. import mailer
+        base = weburl.public_url(db).rstrip("/")
+        what = f"changed their address from {old} to {host}" if old else f"picked {host}"
+        text = (f"{lic.name} ({lic.key_id}) {what}.\n\n"
+                "Nothing is needed from you. If the name looks like a bank, a "
+                "brand or a fake of someone else, withdraw the licence from the "
+                "Licences screen: that removes the address at once.\n"
+                + (f"\n{base}/#/licences\n" if base else ""))
+        html = mailer.alert_html(
+            db, title="New web address", emoji="🌐",
+            intro=("A customer chose a web address. Nothing is needed unless the "
+                   "name looks like a bank, a brand or a fake of someone else."),
+            rows=[("Customer", lic.name or lic.key_id), ("Licence", lic.key_id),
+                  ("Address", host)] + ([("Was", old)] if old else []))
+        mailer.enqueue_alert(db, f"New web address: {host}", text, kind="address",
+                             html=html)
+    except Exception as exc:
+        print(f"[licence] could not queue the new-address email: {exc}", flush=True)
 
 
 @public.get("/address/check")
@@ -1200,12 +1444,14 @@ def address_check(request: Request, name: str = "", db: Session = Depends(get_db
     problem = cftunnel.free_label_problem(label)
     host = cftunnel.hostname_for(label) if not problem else ""
     if not problem:
-        taken = db.query(License).filter(License.hostname == host).first()
-        try:
-            if taken or cftunnel.dns_exists(host):
-                problem = f"{host} is taken. Try another name."
-        except cftunnel.CloudflareError:
-            raise HTTPException(502, "Could not check that name right now. Try again.")
+        taken = _name_in_use(db, host)
+        if not taken:
+            taken = _dns_taken(label)
+            if taken is None:
+                raise HTTPException(502, "Could not check that name right now. "
+                                         "Try again in a few minutes.")
+        if taken:
+            problem = f"{host} is taken. Try another name."
     return {"ok": not problem, "hostname": host, "reason": problem,
             "domain": settings.licence_domain}
 
@@ -1229,7 +1475,7 @@ def address_check_many(request: Request, body: dict = Body(...),
         label = str(raw or "").strip().lower()[:40]
         if label in labels or cftunnel.free_label_problem(label):
             continue
-        if db.query(License).filter(License.hostname == cftunnel.hostname_for(label)).first():
+        if _name_in_use(db, cftunnel.hostname_for(label)):
             continue
         labels.append(label)
 
@@ -1250,16 +1496,9 @@ def address_check_many(request: Request, body: dict = Body(...),
             if len(free) == 4:
                 break
     if failed and not free:
-        raise HTTPException(502, "Could not check names right now. Try again.")
+        raise HTTPException(502, "Could not check names right now. "
+                                 "Try again in a few minutes.")
     return {"free": free, "domain": settings.licence_domain}
-
-
-def _dns_taken(label: str) -> bool | None:
-    """Is there a DNS record for this name already? None when Cloudflare cannot say."""
-    try:
-        return cftunnel.dns_exists(cftunnel.hostname_for(label))
-    except cftunnel.CloudflareError:
-        return None
 
 
 @public.post("/address")
@@ -1276,9 +1515,12 @@ def address_claim(request: Request, body: dict = Body(...), db: Session = Depend
     label = (body.get("name") or "").strip().lower()
     port = _port_of(body)
     problem = cftunnel.free_label_problem(label)
+    if problem and lic.hostname and lic.hostname == cftunnel.hostname_for(label):
+        problem = ""        # the name they already hold, accepted under older rules
     if problem:
         raise HTTPException(422, problem)
     host = cftunnel.hostname_for(label)
+    fresh = not (lic.hostname == host and lic.tunnel_id)   # a new name, not a repoint
 
     try:
         if lic.hostname == host and lic.tunnel_id:
@@ -1288,8 +1530,7 @@ def address_claim(request: Request, body: dict = Body(...), db: Session = Depend
             token = lic.tunnel_token or cftunnel.tunnel_token(lic.tunnel_id)
             made = {"hostname": host, "tunnel_id": lic.tunnel_id, "token": token}
         else:
-            if db.query(License).filter(License.hostname == host,
-                                        License.id != lic.id).first():
+            if _name_in_use(db, host, lic):
                 raise HTTPException(409, f"{host} is taken. Try another name.")
             made = cftunnel.provision_free(label, f"safenest-{lic.key_id}-{label}", port)
             old_host, old_tunnel = lic.hostname, lic.tunnel_id
@@ -1298,8 +1539,15 @@ def address_claim(request: Request, body: dict = Body(...), db: Session = Depend
     except cftunnel.NameTaken as exc:
         raise HTTPException(409, str(exc))
     except cftunnel.CloudflareError as exc:
-        raise HTTPException(502, f"Could not set the address up: {exc}")
+        raise HTTPException(502, _cf_failed("set the address up", exc))
 
+    was = lic.hostname if lic.hostname != made["hostname"] else ""
+    if was:
+        _hold_name(db, was, lic)        # the old name stays theirs for a while
+    # Taking back a name of their own that was being kept: it is simply theirs.
+    db.query(AddressHold).filter(AddressHold.hostname == made["hostname"]).delete(
+        synchronize_session=False)
+    shared_state.delete(_dns_key(made["hostname"]))
     lic.hostname = made["hostname"]
     lic.tunnel_id = made["tunnel_id"]
     lic.tunnel_token = made["token"]
@@ -1307,7 +1555,9 @@ def address_claim(request: Request, body: dict = Body(...), db: Session = Depend
     db.commit()
     audit(db, None, "licence_address", "licence", lic.id,
           {"label": f"{lic.name} ({lic.key_id})", "hostname": lic.hostname,
-           "port": port})
+           "port": port, **({"was": was} if was else {})})
+    if fresh:
+        _tell_owner_new_address(db, lic, lic.hostname, old=was)
     return {"ok": True, "hostname": lic.hostname, "url": f"https://{lic.hostname}",
             "tunnel_id": lic.tunnel_id, "tunnel_token": lic.tunnel_token}
 
@@ -1349,7 +1599,7 @@ def address_mine(request: Request, body: dict = Body(...), db: Session = Depends
         cftunnel.set_ingress(lic.tunnel_id, lic.hostname, port)
         token = lic.tunnel_token or cftunnel.tunnel_token(lic.tunnel_id)
     except cftunnel.CloudflareError as exc:
-        raise HTTPException(502, f"Could not get the address ready: {exc}")
+        raise HTTPException(502, _cf_failed("get the address ready", exc))
     audit(db, None, "licence_address", "licence", lic.id,
           {"label": f"{lic.name} ({lic.key_id})", "hostname": lic.hostname,
            "port": port, "via": "first start"})
@@ -1405,12 +1655,13 @@ def reserve_address(db: Session, lic: License) -> str:
             return ""
         for label in cftunnel.free_name_candidates(lic.name or "", lic.email or ""):
             host = cftunnel.hostname_for(label)
-            if db.query(License).filter(License.hostname == host).first():
+            if _name_in_use(db, host, lic):
                 continue
             try:
                 made = cftunnel.provision_free(label, f"safenest-{lic.key_id}-{label}")
             except cftunnel.NameTaken:
                 continue
+            shared_state.delete(_dns_key(made["hostname"]))
             lic.hostname = made["hostname"]
             lic.tunnel_id = made["tunnel_id"]
             lic.tunnel_token = made["token"]
@@ -1431,16 +1682,61 @@ def address_release(request: Request, body: dict = Body(...), db: Session = Depe
     """Give the free address up (they moved to their own domain, or turned it off)."""
     rate_limit(request, "address-claim", limit=10, window=600)
     _hosting_ready()
-    lic = _address_owner(body, db)
+    lic = _address_owner(body, db, lapsed_ok=True)
     if lic.hostname or lic.tunnel_id:
         try:
             cftunnel.deprovision(lic.hostname or "", lic.tunnel_id or "")
         except cftunnel.CloudflareError as exc:
-            raise HTTPException(502, f"Could not remove the address: {exc}")
+            raise HTTPException(502, _cf_failed("remove the address", exc))
     was = lic.hostname
+    _hold_name(db, was or "", lic)      # theirs again if they change their mind
     lic.hostname = lic.tunnel_id = lic.tunnel_token = None
     lic.updated_at = ist.now()
     db.commit()
     audit(db, None, "licence_address_release", "licence", lic.id,
           {"label": f"{lic.name} ({lic.key_id})", "hostname": was})
     return {"ok": True}
+
+
+def release_lapsed_addresses(db: Session, now=None) -> int:
+    """Give up the free address of every licence that ran out more than
+    LAPSED_ADDRESS_DAYS ago and was not renewed. The name is then kept for that
+    licence for HOLD_DAYS, like any name given up, so a late renewal can still
+    take it back.
+
+    Until 2 January 2027 an address outlived its licence for ever: the name
+    stayed out of everyone's reach and the tunnel and DNS record stayed up for
+    a copy that no longer opens. Runs once a day from the scheduler (publisher
+    only, through growth.run_passes); a licence Cloudflare fails on is tried
+    again the next day. Returns how many addresses were given up."""
+    if not settings.licence_hosting_enabled:
+        return 0
+    now = now or ist.now()
+    day = now.date().isoformat()
+    first = shared_state.update(f"lapsed-address-pass:{day}",
+                                lambda cur: (1, cur is None), ttl=2 * 86400)
+    if not first:
+        return 0
+    cutoff = now.date() - ist.timedelta(days=LAPSED_ADDRESS_DAYS)
+    rows = (db.query(License)
+            .filter(License.expires_on.isnot(None), License.expires_on < cutoff,
+                    License.revoked_at.is_(None),
+                    or_(License.hostname.isnot(None), License.tunnel_id.isnot(None)))
+            .order_by(License.id).limit(50).all())
+    done = 0
+    for lic in rows:
+        try:
+            cftunnel.deprovision(lic.hostname or "", lic.tunnel_id or "")
+        except cftunnel.CloudflareError as exc:
+            print(f"[licence] lapsed address of {lic.key_id} kept for now: {exc}", flush=True)
+            continue
+        was = lic.hostname
+        _hold_name(db, was or "", lic)
+        lic.hostname = lic.tunnel_id = lic.tunnel_token = None
+        lic.updated_at = ist.now()
+        db.commit()
+        audit(db, None, "licence_address_release", "licence", lic.id,
+              {"label": f"{lic.name} ({lic.key_id})", "hostname": was,
+               "via": f"ran out over {LAPSED_ADDRESS_DAYS} days ago"})
+        done += 1
+    return done

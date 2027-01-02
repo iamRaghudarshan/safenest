@@ -75,12 +75,18 @@ def stored_token() -> str:
         return ""
 
 
-def _command() -> list | None:
-    """How to start the connector, or None when there is nothing to start.
+def _launch() -> tuple[list, dict] | None:
+    """How to start the connector: (command, extra environment), or None when
+    there is nothing to start.
 
     Token first: it is the arrangement the app sets up itself and needs no files.
     The config file remains supported for installations that were set up by hand
     before this existed, and for anyone who prefers to manage it themselves.
+
+    The token travels in the environment (TUNNEL_TOKEN, which cloudflared reads
+    for `tunnel run`), never on the command line: any program on the computer,
+    under any account, can list other programs' command lines (Task Manager,
+    `ps`), and the token is the whole key to this address (2 January 2027).
     """
     exe = binary()
     if not exe:
@@ -88,10 +94,64 @@ def _command() -> list | None:
     token = stored_token()
     if token:
         flags = ["--no-autoupdate"] if os.name == "nt" else []
-        return [exe, "tunnel", *flags, "run", "--token", token]
+        return [exe, "tunnel", *flags, "run"], {"TUNNEL_TOKEN": token}
     if config_path().is_file():
-        return [exe, "--config", str(config_path()), "tunnel", "run"]
+        return [exe, "--config", str(config_path()), "tunnel", "run"], {}
     return None
+
+
+def _command() -> list | None:
+    """The command alone (no token in it). None when there is nothing to start."""
+    got = _launch()
+    return got[0] if got else None
+
+
+# ------------------------------------------------- the port the address uses
+#: Beside the licence: the port this copy's web address sends visitors to.
+PORT_FILE = ".web-port"
+
+
+def _port_file() -> Path | None:
+    try:
+        from .config import settings
+        return settings.license_path.parent / PORT_FILE
+    except Exception:
+        return None
+
+
+def remember_port(port: int) -> None:
+    """Note the port the web address was just pointed at.
+
+    The launcher starts on it next time (packaging/runner.py). The address
+    sends visitors to 127.0.0.1:<that port>, and the launcher used to move to
+    8081 by itself whenever something else had 8080 -- which handed the
+    family's visits, sign-ins included, to whatever program held 8080, possibly
+    one of another account on the same computer (2 January 2027).
+    """
+    path = _port_file()
+    if path is None or not 1 <= int(port) <= 65535:
+        return
+    try:
+        path.write_text(f"{int(port)}\n", encoding="utf-8")
+    except OSError as exc:
+        print(f"[tunnel] could not note the address's port: {exc}", flush=True)
+
+
+def remembered_port(path: Path | None = None) -> int | None:
+    """The port noted by remember_port, or None."""
+    path = path or _port_file()
+    try:
+        port = int((path.read_text(encoding="utf-8") if path else "").strip())
+    except (OSError, ValueError):
+        return None
+    return port if 1 <= port <= 65535 else None
+
+
+def note_port_of_an_older_address() -> None:
+    """A copy that had its address before the port was noted: the address was
+    made for 8080 (reserved_address.py), so that is noted."""
+    if remembered_port() is None and stored_token():
+        remember_port(8080)
 
 
 def configured(db=None) -> tuple[bool, str]:
@@ -121,14 +181,15 @@ def _run_forever() -> None:
                 # No console window: this is a background helper, and a black box
                 # appearing at every login looks like something went wrong.
                 flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            cmd = _command()
-            if cmd is None:          # set up, then unset, between the two checks
+            got = _launch()
+            if got is None:          # set up, then unset, between the two checks
                 if _stop.wait(60):
                     return
                 continue
+            cmd, extra = got
             _proc = subprocess.Popen(
                 cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                creationflags=flags)
+                creationflags=flags, env={**os.environ, **extra})
             print("[tunnel] connector started")
             _proc.wait()
             if _stop.is_set():

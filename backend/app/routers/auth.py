@@ -30,6 +30,11 @@ from ..security import (check_password_strength, create_2fa_challenge,
 from ..signing import sign, verify
 # routers/storage.py, the recovery screen's own module, not app/storage.py above.
 from .storage import _at_the_machine
+# This computer's own id: public, stable, one per install (routers/connect.py).
+# Every sign-in answer carries it, so the phone can tell which computer a copy
+# of offline records belongs to before it shows any of them, with no second
+# request -- and with none that a lapsed licence would refuse.
+from .connect import server_id
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -194,7 +199,7 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     audit(db, user.id, "login", "user", user.id, request=request)
     sid = signins.start(db, user, request, "password")
     return {"token": create_token(user, sid=sid), "user": public_user(user),
-            "modules": modules_for(user, db)}
+            "modules": modules_for(user, db), "server_id": server_id()}
 
 
 @router.post("/login/2fa")
@@ -252,7 +257,7 @@ def login_2fa(body: dict = Body(...), request: Request = None,
         audit(db, user.id, "login", "user", user.id, request=request)
         sid = signins.start(db, user, request, "2fa")
         return {"token": create_token(user, sid=sid), "user": public_user(user),
-                "modules": modules_for(user, db)}
+                "modules": modules_for(user, db), "server_id": server_id()}
 
     # A wrong code counts towards the same lockout the password uses. Otherwise
     # the second factor would be the one door with no limit behind it.
@@ -457,7 +462,8 @@ def _consume_second_factor(db: Session, user: User, code: str,
 
 @router.get("/me")
 def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return {"user": public_user(user), "modules": modules_for(user, db)}
+    return {"user": public_user(user), "modules": modules_for(user, db),
+            "server_id": server_id()}
 
 
 @router.post("/refresh")
@@ -565,7 +571,7 @@ def redeem_handoff(body: dict = Body(...), request: Request = None,
     else:
         audit(db, user.id, "login_handoff", "user", user.id, request=request)
     return {"token": create_token(user, sid=parent), "user": public_user(user),
-            "modules": modules_for(user, db)}
+            "modules": modules_for(user, db), "server_id": server_id()}
 
 
 # ---------------------------------------------------------------------------
@@ -758,7 +764,7 @@ def pair_redeem(body: dict = Body(...), request: Request = None,
     audit(db, user.id, "login_pair", "user", user.id, {"label": device}, request=request)
     sid = signins.start(db, user, request, "qr", device=device)
     return {"token": create_token(user, sid=sid), "user": public_user(user),
-            "modules": modules_for(user, db)}
+            "modules": modules_for(user, db), "server_id": server_id()}
 
 
 class ProfileIn(BaseModel):

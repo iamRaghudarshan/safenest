@@ -187,6 +187,12 @@ def noted(db, kind: str, ref) -> GrowthEvent | None:
             .order_by(GrowthEvent.id.desc()).first())
 
 
+def times(db, kind: str, ref) -> int:
+    """How many such events `ref` has had, ever."""
+    return int(db.query(func.count(GrowthEvent.id))
+               .filter(GrowthEvent.kind == kind, GrowthEvent.ref == str(ref)).scalar() or 0)
+
+
 def how_many(db, kind: str, since: datetime | None = None) -> int:
     q = db.query(func.count(GrowthEvent.id)).filter(GrowthEvent.kind == kind)
     if since is not None:
@@ -215,8 +221,8 @@ def counted(db, kind: str, days: int | None = None, now: datetime | None = None)
 
 
 def _first_name(name: str | None) -> str:
-    parts = (name or "").split()
-    return parts[0] if parts else "there"
+    from .helpers import mail_name
+    return mail_name(name)
 
 
 def _day_words(d: date, now: datetime) -> str:
@@ -795,11 +801,19 @@ def run_site_alert(db, now: datetime | None = None) -> int:
     return 1
 
 
+def run_lapsed_addresses(db) -> None:
+    """Not a Growth switch: housekeeping that is always on. A licence that ran
+    out long ago gives up its web address (routers/licences.py, once a day)."""
+    from .routers.licences import release_lapsed_addresses
+    release_lapsed_addresses(db)
+
+
 def run_passes(db) -> None:
     """Every Growth job, one after the other, from the scheduler. A job that
     throws must not stop the ones after it."""
     for name, job in (("site alert", run_site_alert), ("follow-up", run_followups),
-                      ("before it ends", run_expiry)):
+                      ("before it ends", run_expiry),
+                      ("lapsed addresses", run_lapsed_addresses)):
         try:
             job(db)
         except Exception as exc:

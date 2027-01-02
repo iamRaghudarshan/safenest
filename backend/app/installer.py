@@ -45,20 +45,23 @@ COMPILE_TIMEOUT = 20 * 60
 
 
 def iscc_path() -> Path | None:
-    """Inno Setup's compiler, wherever it was installed, or None."""
-    named = os.environ.get("INNO_SETUP_ISCC", "").strip()
+    """Inno Setup's compiler, or None.
+
+    Only from places another Windows account cannot write to: the path named
+    in the settings (INNO_SETUP_ISCC), the machine-wide Program Files, and the
+    folder of the account this server runs under. Every account's own folder
+    used to be searched as well, so any account on the computer could put a
+    program called ISCC.exe in its own folder and have this server run it --
+    as the system account -- while it built a customer's Setup (2 January
+    2027). A per-user install elsewhere is named in the settings instead.
+    """
+    from .config import settings
+    named = (settings.inno_setup_iscc or os.environ.get("INNO_SETUP_ISCC", "")).strip()
     places = [Path(named)] if named else []
     for root in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"),
                  os.environ.get("LOCALAPPDATA") and str(Path(os.environ["LOCALAPPDATA"]) / "Programs")):
         if root:
             places.append(Path(root) / "Inno Setup 6" / "ISCC.exe")
-    # A per-user install belongs to whoever installed it, which is not always
-    # the account this server runs under.
-    users = Path(os.environ.get("SystemDrive", "C:") + "\\Users")
-    try:
-        places += sorted(users.glob("*/AppData/Local/Programs/Inno Setup 6/ISCC.exe"))
-    except OSError:
-        pass
     for p in places:
         try:
             if p.is_file():
@@ -155,7 +158,7 @@ Name: "{{userdesktop}}\\{brand_c}"; Filename: "{{app}}\\{exe_c}"; WorkingDir: "{
 [Run]
 ; Private networks only, the same rule app/lanaccess.py writes. "runas" is what
 ; raises Windows' permission box; refusing it changes nothing else.
-Filename: "{{sys}}\\netsh.exe"; Parameters: "advfirewall firewall add rule name=""{rule}"" dir=in action=allow program=""{{app}}\\{exe_c}"" enable=yes profile=private protocol=TCP"; Verb: runas; Flags: shellexec runhidden waituntilterminated; Tasks: phone; StatusMsg: "Asking Windows to let your phone connect..."
+Filename: "{{sys}}\\netsh.exe"; Parameters: "advfirewall firewall add rule name=""{rule}"" dir=in action=allow program=""{{app}}\\{exe_c}"" enable=yes profile=private protocol=TCP localport=8080-8099 remoteip=localsubnet"; Verb: runas; Flags: shellexec runhidden waituntilterminated; Tasks: phone; StatusMsg: "Asking Windows to let your phone connect..."
 Filename: "{{app}}\\{exe_c}"; WorkingDir: "{{app}}"; Description: "Open {brand_c} now"; Flags: postinstall nowait skipifsilent
 
 [UninstallDelete]

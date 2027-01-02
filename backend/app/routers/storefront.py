@@ -26,7 +26,7 @@ from ..database import SessionLocal, get_db, release
 from ..helpers import audit
 from ..models import LicenceRequest, SiteStat, User
 from ..ratelimit import client_ip, rate_limit
-from ..helpers import one_line
+from ..helpers import email_key, one_line
 from ..security import require_admin
 from .branding import app_name
 from .licences import _days, _require_publisher, _row, _seats, issue_and_store
@@ -74,9 +74,9 @@ def public_download(request: Request, platform: str = "",
 
     `?platform=mac&format=dmg` is the Mac copy signed by Apple, as a disk image
     (mac_signed.py). It is a separate address on purpose. The address without
-    `format` must keep answering with the unsigned tar.gz: /install-mac.sh below
-    unpacks a tar, and the signing job fetches the original from that address
-    and refuses any file with another hash.
+    `format` must keep answering with the unsigned tar.gz: the signing job
+    fetches the original from that address and refuses any file with another
+    hash. (/install-mac.sh unpacked that tar too; it is retired, see below.)
     """
     rate_limit(request, "public-download", limit=30, window=3600)
     # Only the platforms the page links to. An unrecognised value used to fall
@@ -288,7 +288,8 @@ def personal_download(token: str, platform: str, request: Request,
     """A customer's own copy: the current release with their licence inside.
 
     See app/personal_copy.py. The link is the only credential; it is refused once
-    the licence is revoked or suspended, and it expires after 30 days.
+    the licence is revoked or suspended, it expires after 30 days, and it
+    starts at most personal_copy.LINK_USES downloads.
     """
     from ..models import License
     from .releases import _current_for
@@ -303,6 +304,12 @@ def personal_download(token: str, platform: str, request: Request,
         return _not_active_page()
     if expired:
         return _renew_offer(db, lic, token[:200])
+    # A new download (not the next piece of one already under way) through a
+    # link that has started LINK_USES of them already: offer a fresh link,
+    # emailed to the licence's own address, instead of another copy.
+    if _starts_the_file(request) and \
+            personal_copy.link_uses(token[:200]) >= personal_copy.LINK_USES:
+        return _renew_offer(db, lic, token[:200], used_up=True)
     rel = _current_for(platform, db)
     if not rel or not (rel.path and Path(rel.path).is_file()):
         return _page("Not available", f"<h1>Not available yet</h1><p>{brand} for "
@@ -321,6 +328,7 @@ def personal_download(token: str, platform: str, request: Request,
         if want == "dmg":
             if _starts_the_file(request):
                 _note_download(kid, platform)
+                personal_copy.note_link_use(token[:200])
             return FileResponse(str(image), filename=mac_signed.download_name(image),
                                 media_type="application/x-apple-diskimage",
                                 headers={"Cache-Control": "no-store"})
@@ -330,6 +338,7 @@ def personal_download(token: str, platform: str, request: Request,
         path = personal_copy.built_path(kid, platform, version)
         if _starts_the_file(request):
             _note_download(kid, platform)
+            personal_copy.note_link_use(token[:200])
         return FileResponse(str(path), filename=personal_copy.download_name(platform, path),
                             media_type=personal_copy.media_type(path),
                             headers={"Cache-Control": "no-store"})
@@ -347,8 +356,9 @@ def _not_active_page() -> HTMLResponse:
                  "<p>The licence it belongs to is no longer active.</p>")
 
 
-def _renew_offer(db: Session, lic, token: str) -> HTMLResponse:
-    """An expired link that is genuinely ours: offer to email a new one.
+def _renew_offer(db: Session, lic, token: str, used_up: bool = False) -> HTMLResponse:
+    """An expired (or used up) link that is genuinely ours: offer to email a
+    new one.
 
     A form, because the page may run no script (CSP) and because a new email
     must never be sent by merely opening a link: mail scanners and link
@@ -359,9 +369,14 @@ def _renew_offer(db: Session, lic, token: str) -> HTMLResponse:
         return _expired_page()          # nothing can be sent; the old advice stands
     to = _h.escape(onboarding.mask_email(lic.email))
     action = f"/api/public/my-copy/{_h.escape(token, quote=True)}/renew"
-    return _page("Link expired",
-                 "<h1>This link has expired</h1>"
-                 "<p>Download links work for 30 days. We can send you a new one.</p>"
+    head, why = (("This link has been used up",
+                  f"One link gives {personal_copy.LINK_USES} downloads. "
+                  "We can send you a new one.") if used_up else
+                 ("This link has expired",
+                  "Download links work for 30 days. We can send you a new one."))
+    return _page("Link used up" if used_up else "Link expired",
+                 f"<h1>{head}</h1>"
+                 f"<p>{why}</p>"
                  f'<form method="post" action="{action}">'
                  '<button type="submit">Email me a new link</button></form>'
                  f'<p class="h">It goes to {to}, the address your licence is under.</p>')
@@ -450,11 +465,14 @@ def request_licence(request: Request, body: dict = Body(...),
         raise HTTPException(422, "Please enter your name.")
     if not licensing.looks_like_email(email):
         raise HTTPException(422, "Please enter a valid email address.")
+    key = email_key(email)[:160]
 
-    # One open request per email: a second press, or a spammer, must not pile up
-    # duplicate rows for the same person. Idempotent to the visitor either way.
+    # One open request per inbox: a second press, or a spammer, must not pile up
+    # duplicate rows for the same person, and "priya.s+2@gmail.com" is the same
+    # person as "priyas@gmail.com". Idempotent to the visitor either way.
+    from sqlalchemy import or_
     existing = (db.query(LicenceRequest)
-                .filter(LicenceRequest.email == email,
+                .filter(or_(LicenceRequest.email_key == key, LicenceRequest.email == email),
                         LicenceRequest.status == "pending").first())
     # "No waiting" (growth.py, off unless the owner turned it on): the person
     # confirms the address is theirs, and the licence then goes out by itself.
@@ -466,9 +484,12 @@ def request_licence(request: Request, body: dict = Body(...),
         # Asking again is how somebody whose first email went astray gets
         # another. Once an hour at most, and never after they confirmed, so
         # the form cannot be used to fill a stranger's inbox.
+        # Three emails per request in all: a lost first one is covered twice,
+        # and a stranger's address typed in over and over is not.
         from datetime import timedelta
         last = growth.noted(db, "confirm_sent", existing.id)
         if (not growth.noted(db, "confirmed", existing.id)
+                and growth.times(db, "confirm_sent", existing.id) < CONFIRM_SENDS
                 and (not last or ist.now() - last.at > timedelta(hours=1))):
             _send_confirm(db, existing, cfg)
     if not existing:
@@ -478,7 +499,7 @@ def request_licence(request: Request, body: dict = Body(...),
         platform = ((body.get("platform") or "").strip().lower()[:16]
                     or onboarding.platform_from_user_agent(request.headers.get("user-agent")))
         req = LicenceRequest(
-            name=name, email=email, message=message, platform=platform,
+            name=name, email=email, email_key=key, message=message, platform=platform,
             status="pending",
             source_ip=client_ip(request)[:45],
             created_at=ist.now())
@@ -494,7 +515,7 @@ def request_licence(request: Request, body: dict = Body(...),
         # silent. Only for a NEW request: pressing twice sends one email, and
         # one open request per address means nobody can be flooded through it.
         try:
-            if mailer.is_configured(db):
+            if mailer.is_configured(db) and _form_mail_allowed(db, "request-ack"):
                 subject, text, html = onboarding.request_received(db, req)
                 mailer.enqueue(db, email, subject, text, kind="request-ack", html=html)
         except Exception as exc:
@@ -505,10 +526,34 @@ def request_licence(request: Request, body: dict = Body(...),
     return {"ok": True, "queued": True, "confirm": no_wait}
 
 
+#: Confirm emails one request may cause, in all (the first, and two more when
+#: the same address asks again at least an hour apart).
+CONFIRM_SENDS = 3
+
+#: Emails the request form may cause in one day, whoever is asking, by kind.
+#: The form is public and every request names an address nobody has proved is
+#: theirs, so without a ceiling a script with many addresses and many networks
+#: could make this server fill strangers' inboxes, and the owner's. Past the
+#: ceiling the requests are still saved and listed; only the email is skipped.
+FORM_MAILS_PER_DAY = {"request-ack": 40, "request": 40, "confirm": 60}
+
+
+def _form_mail_allowed(db: Session, kind: str) -> bool:
+    from sqlalchemy import func
+    from ..models import MailLog
+    now = ist.now()
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    sent = (db.query(func.count(MailLog.id))
+            .filter(MailLog.kind == kind, MailLog.created_at >= midnight).scalar() or 0)
+    return int(sent) < FORM_MAILS_PER_DAY.get(kind, 40)
+
+
 def _tell_the_owner(db: Session, req: LicenceRequest) -> None:
     """Email the publisher that a request is waiting, with a button that opens
     the approve screen. To / CC / BCC come from Administration -> Email / SMTP."""
     try:
+        if not _form_mail_allowed(db, "request"):
+            return                  # saved, and listed on the Requests screen
         subject, text, html = onboarding.request_alert(db, req)
         mailer.enqueue_alert(db, subject, text, kind="request", html=html)
     except Exception as exc:        # the request is saved; never fail it over mail
@@ -518,6 +563,10 @@ def _tell_the_owner(db: Session, req: LicenceRequest) -> None:
 def _send_confirm(db: Session, req: LicenceRequest, cfg: dict) -> None:
     """Email the "confirm your email" link for this request (growth.py, F1)."""
     try:
+        if not _form_mail_allowed(db, "confirm"):
+            print(f"[licence-request] today's confirm emails are used up; "
+                  f"request {req.id} waits for the owner")
+            return
         base = weburl.public_url(db).rstrip("/")
         url = f"{base}/api/public/confirm/{growth.confirm_token(req.id)}"
         subject, text, html = growth.confirm_email(db, req, url, cfg)
@@ -1051,84 +1100,51 @@ def video_play(request: Request, body: dict = Body(default={}),
 
 @pages.get("/install-mac.sh", include_in_schema=False)
 def install_mac_script(db: Session = Depends(get_db)):
-    """A one-line Terminal installer for macOS — the reliable way to install an app
-    Apple has not notarised.
+    """The old one-line Terminal installer for macOS, RETIRED on 2 January 2027.
 
-    THE PROBLEM. macOS quarantines anything a BROWSER downloads. An app that is not
-    signed with an Apple 'Developer ID' certificate AND notarised then reads as
-    'damaged' (Apple silicon) or 'unidentified developer', and recent macOS removed
-    the right-click -> Open bypass. Even the installer .command is itself blocked,
-    because it too was quarantined by the browser.
-
-    THE FIX WITHOUT AN APPLE ACCOUNT. Files fetched with `curl` are NOT quarantined
-    (only apps that opt into LSFileQuarantine, i.e. browsers, set the flag). So the
-    customer pastes ONE line; curl fetches this script (unquarantined), which curls
-    the app (unquarantined), strips any stray attribute, ad-hoc re-signs, moves it to
-    Applications and opens it. No Gatekeeper block, no Terminal spelunking.
-
-    The proper fix is notarisation (see .github/workflows/build-mac.yml) — then a
-    plain double-click works and this is unnecessary.
+    It installed the UNSIGNED copy and then switched Apple's checks off for it
+    (`xattr -cr`, an ad-hoc `codesign`), with nothing to prove what it had
+    downloaded: anyone able to change that download would have had their program
+    installed and opened, with no warning at all. It existed because the Mac
+    copy was not signed. It is signed and notarised by Apple now, and opens with
+    a double-click, so the honest thing is to stop offering the way around
+    Apple's check. Old instructions still paste this line, so it answers with a
+    short message and installs nothing.
     """
-    brand = bundler._display_name(app_name(db))
+    # Nothing from settings reaches bash with a character bash would act on.
+    brand = "".join(c for c in bundler._display_name(app_name(db)) if c.isalnum() or c in " -")
     base = (weburl.public_url(db) or settings.public_base_url or "").rstrip("/")
-    dl = f"{base}/api/public/download?platform=mac"
+    dmg = "".join(c for c in f"{base}/api/public/download?platform=mac&format=dmg"
+                  if c not in "\"$`\\\n\r")
     script = f"""#!/bin/bash
-# {brand} installer for macOS. Run via curl so the app is never quarantined.
-set -e
-BRAND="{brand}"
-URL="{dl}"
-# Supported on Apple Silicon (arm64), macOS 11+. Fail CLEARLY on anything else
-# rather than installing an app the Mac cannot launch and leaving a cryptic crash.
-ARCH="$(uname -m)"
-if [ "$ARCH" != "arm64" ]; then
-  echo ""
-  echo "  $BRAND runs on Apple Silicon Macs (M1, M2, M3 or newer)."
-  echo "  This Mac reports $ARCH, which looks like an older Intel Mac and is not supported."
-  echo ""
-  exit 1
-fi
-OSMAJ="$(sw_vers -productVersion 2>/dev/null | cut -d. -f1)"
-if [ -z "$OSMAJ" ]; then OSMAJ=0; fi
-if [ "$OSMAJ" -lt 11 ]; then
-  echo ""
-  echo "  $BRAND needs macOS 11 (Big Sur) or newer. Please update macOS and try again."
-  echo ""
-  exit 1
-fi
+# {brand} for macOS: this Terminal installer is no longer used.
 echo ""
-echo "  Installing $BRAND for macOS..."
-TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
-echo "  Downloading..."
-curl -fL# "$URL" -o "$TMP/app.tar.gz"
-echo "  Unpacking..."
-tar -xzf "$TMP/app.tar.gz" -C "$TMP"
-APP="$(/usr/bin/find "$TMP" -maxdepth 3 -name "$BRAND.app" -type d | head -1)"
-if [ -z "$APP" ]; then echo "  Could not find $BRAND.app in the download."; exit 1; fi
-echo "  Setting up..."
-xattr -cr "$APP" 2>/dev/null || true
-codesign --force --deep -s - "$APP" 2>/dev/null || true
-DEST="/Applications/$BRAND.app"
-rm -rf "$DEST" 2>/dev/null || true
-if ! cp -R "$APP" /Applications/ 2>/dev/null; then
-  # No permission for /Applications (a standard, non-admin Mac account). Install
-  # into the user's OWN Applications folder instead. NEVER run from $TMP: the trap
-  # above deletes it the instant this script exits, which yanks the app out from
-  # under itself and it simply "will not open".
-  mkdir -p "$HOME/Applications"
-  DEST="$HOME/Applications/$BRAND.app"
-  rm -rf "$DEST" 2>/dev/null || true
-  if ! cp -R "$APP" "$HOME/Applications/" 2>/dev/null; then
-    echo "  Could not install $BRAND. Check you have space and try again."
-    exit 1
-  fi
-  echo "  Installed to your personal Applications folder (~/Applications)."
-fi
-xattr -cr "$DEST" 2>/dev/null || true
-codesign --force --deep -s - "$DEST" 2>/dev/null || true
-open "$DEST"
+echo "  {brand} for Mac is now signed by Apple, so it no longer needs Terminal."
+echo "  Nothing was installed. Open this link in Safari and double-click the file:"
 echo ""
-echo "  $BRAND is installed. Open it from Applications from now on."
+echo "    {dmg}"
 echo ""
+echo "  Or use the download link in your {brand} email."
+echo ""
+exit 1
 """
     return Response(script, media_type="text/x-shellscript")
+
+
+@pages.get("/.well-known/security.txt", include_in_schema=False)
+def security_txt(db: Session = Depends(get_db)):
+    """Where to report a security problem, in the standard place (RFC 9116).
+
+    Researchers look here first; without it a report has nowhere to go but a
+    public post (missing until 2 January 2027). It points at the support form,
+    so no email address is published. `Expires` is always six months ahead,
+    because the file is written when it is asked for.
+    """
+    from datetime import datetime, timedelta, timezone
+    base = (weburl.public_url(db) or settings.public_base_url or "").rstrip("/")
+    expires = (datetime.now(timezone.utc) + timedelta(days=182)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    text = (f"Contact: {base}/get#support\n"
+            f"Expires: {expires}\n"
+            "Preferred-Languages: en\n"
+            f"Canonical: {base}/.well-known/security.txt\n")
+    return Response(text, media_type="text/plain; charset=utf-8")

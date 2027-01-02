@@ -757,6 +757,27 @@ def _portable(target: Path) -> str:
         return target.as_posix()      # different drive entirely — keep it absolute
 
 
+def new_push_pair() -> tuple[str, str] | None:
+    """This copy's own push keys, made on this computer.
+
+    Push identifies the server by them, so every copy needs its own, and one made
+    on the supplier's computer is one that computer could still hold. Made with
+    the copy's own Python: it has the cryptography package, and the Python
+    running this script may not. None if that fails -- push is then off, which
+    the app says plainly, and everything else still works.
+    """
+    try:
+        out = subprocess.run([str(venv_python()), "-m", "app.vapid_keys"],
+                             cwd=str(BACKEND), capture_output=True, text=True, timeout=120)
+        parts = out.stdout.split()
+        if out.returncode == 0 and len(parts) == 2:
+            return parts[0], parts[1]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    warn("Push notifications are off: this computer could not make their keys.")
+    return None
+
+
 def write_env(cfg: dict):
     """Write backend/.env once. Existing files are left alone so the vault key and
     session secrets stay stable between runs."""
@@ -805,6 +826,11 @@ def write_env(cfg: dict):
         lines += ["", "# Push notification keys carried over with your data.",
                   f"VAPID_PUBLIC_KEY={carried['VAPID_PUBLIC_KEY']}",
                   f"VAPID_PRIVATE_KEY={carried['VAPID_PRIVATE_KEY']}"]
+    else:
+        pair = new_push_pair()
+        if pair:
+            lines += ["", "# Push notification keys, made on this computer for this copy alone.",
+                      f"VAPID_PUBLIC_KEY={pair[0]}", f"VAPID_PRIVATE_KEY={pair[1]}"]
     if cfg.get("public_url"):
         lines += ["", "# The address this copy is reached at from the internet.",
                   f"PUBLIC_BASE_URL={cfg['public_url']}"]

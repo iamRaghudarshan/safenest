@@ -88,6 +88,42 @@ def free_port(preferred: int = 8080) -> int:
     return preferred
 
 
+def address_port(data: Path) -> int | None:
+    """The port this copy's web address sends visitors to, when it has one.
+
+    Noted by the app whenever the address is pointed at a port
+    (app/tunnelrun.py remember_port), and read here before the app starts.
+    """
+    try:
+        port = int((data / ".web-port").read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+    return port if 1 <= port <= 65535 else None
+
+
+def choose_port(data: Path) -> tuple[int, str]:
+    """The port to listen on, and what to tell the owner ("" when nothing).
+
+    The web address's own port comes first. When the app cannot have it, it
+    still starts on the next free one, but the connector stays off for this
+    run (SAFENEST_NO_TUNNEL): the address would otherwise hand the family's
+    visits, sign-ins included, to whatever program holds that port -- possibly
+    another account's on this computer. It used to move silently.
+    """
+    explicit = os.environ.get("PORT", "").strip()
+    noted = address_port(data)
+    preferred = int(explicit) if explicit.isdigit() else (noted or 8080)
+    port = free_port(preferred)
+    if not noted or port == noted:
+        return port, ""
+    os.environ["SAFENEST_NO_TUNNEL"] = "1"
+    why = (f" because another program is using port {noted}" if preferred == noted else "")
+    return port, (f"  Your web address sends visitors to port {noted}, but the app is on\n"
+                  f"  port {port} this time{why}. The web address stays off until the\n"
+                  f"  app runs on port {noted} again, so that no visit can reach another\n"
+                  "  program. Close that program and start the app again.\n")
+
+
 def lan_address() -> str:
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
@@ -593,10 +629,79 @@ def _carry_shipped_data(src: Path, dst: Path) -> None:
                 f"  choose a different folder.\n")
 
 
-def prepare_environment() -> Path:
-    """Point the app at a writable data folder and make sure it has its secrets."""
+def _read_env_file(path: Path) -> dict:
+    values = {}
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if "=" in line and not line.strip().startswith("#"):
+                k, _, v = line.partition("=")
+                values[k.strip()] = v.strip()
+    return values
+
+
+def _new_push_pair() -> dict:
+    """This copy's own push identity, or nothing if it cannot be made here.
+
+    Nothing rather than a failed launch: without it push is unavailable, which
+    the app already says plainly, and a copy that runs is worth more. It is
+    tried again on the next start.
+    """
+    try:
+        from app.vapid_keys import new_pair
+        public, private = new_pair()
+        return {"VAPID_PUBLIC_KEY": public, "VAPID_PRIVATE_KEY": private}
+    except Exception as exc:  # noqa: BLE001 -- see above
+        print(f"  [secrets] could not make a push key: {exc}")
+        return {}
+
+
+def instance_secrets(data: Path) -> dict:
+    """This installation's secrets: made here on the first start, kept in instance.env.
+
+    Every one of them is made on THIS computer. Baking them into the build would
+    give every customer the same JWT signing key, so a token minted on one copy
+    would be accepted by every other; and a vault key or push key chosen on the
+    supplier's computer is one the supplier's computer could still hold. Until
+    3.52 a personal download carried a vault key and push keys made there
+    (data/carried-secrets.env); it carries none now.
+
+    carried-secrets.env still wins where it exists. It comes with records moved
+    from another computer, whose saved passwords were sealed with the key in it,
+    and with copies installed before 3.52, which have used that key ever since.
+    """
     import secrets as pysecrets
 
+    keyfile = data / "instance.env"
+    values = _read_env_file(keyfile)
+    carried = _read_env_file(data / "carried-secrets.env")
+    changed = False
+    for name, maker in (("JWT_SECRET", lambda: pysecrets.token_urlsafe(48)),
+                        ("MEDIA_SECRET", lambda: pysecrets.token_urlsafe(48)),
+                        ("VAULT_KEY_HEX", lambda: pysecrets.token_hex(32))):
+        if not values.get(name):
+            values[name] = maker()
+            changed = True
+
+    def has_push(d: dict) -> bool:
+        return bool(d.get("VAPID_PUBLIC_KEY") and d.get("VAPID_PRIVATE_KEY"))
+
+    if not has_push(values) and not has_push(carried):
+        pair = _new_push_pair()
+        if pair:
+            values.update(pair)
+            changed = True
+    if changed:
+        keyfile.write_text(
+            "# Generated for this installation. Losing VAULT_KEY_HEX makes every\n"
+            "# saved password permanently unreadable — back this file up.\n"
+            + "\n".join(f"{k}={v}" for k, v in values.items()) + "\n",
+            encoding="utf-8")
+    values.update(carried)
+    return values
+
+
+def prepare_environment() -> Path:
+    """Point the app at a writable data folder and make sure it has its secrets."""
     data = resolve_data_dir()
 
     # The backend reads configuration through pydantic-settings, which takes
@@ -614,39 +719,24 @@ def prepare_environment() -> Path:
     os.environ.setdefault("APP_DATA_POINTER", str(install_dir() / POINTER))
     os.environ.setdefault("LICENSE_FILE", str(data / "licence.key"))
 
-    # Per-installation secrets, generated once and kept beside the data. Baking
-    # these into the build would give every customer the same JWT signing key,
-    # so a token minted on one copy would be accepted by every other.
-    keyfile = data / "instance.env"
-    values = {}
-    if keyfile.exists():
-        for line in keyfile.read_text(encoding="utf-8").splitlines():
-            if "=" in line and not line.strip().startswith("#"):
-                k, _, v = line.partition("=")
-                values[k.strip()] = v.strip()
-    changed = False
-    for name, maker in (("JWT_SECRET", lambda: pysecrets.token_urlsafe(48)),
-                        ("MEDIA_SECRET", lambda: pysecrets.token_urlsafe(48)),
-                        ("VAULT_KEY_HEX", lambda: pysecrets.token_hex(32))):
-        if not values.get(name):
-            values[name] = maker()
-            changed = True
-    if changed:
-        keyfile.write_text(
-            "# Generated for this installation. Losing VAULT_KEY_HEX makes every\n"
-            "# saved password permanently unreadable — back this file up.\n"
-            + "\n".join(f"{k}={v}" for k, v in values.items()) + "\n",
-            encoding="utf-8")
-    # A licensed build ships carried-secrets.env holding the vault key chosen for
-    # it; that one wins, because the database was sealed with it.
-    carried = data / "carried-secrets.env"
-    if carried.exists():
-        for line in carried.read_text(encoding="utf-8").splitlines():
-            if "=" in line and not line.strip().startswith("#"):
-                k, _, v = line.partition("=")
-                values[k.strip()] = v.strip()
-    for k, v in values.items():
+    for k, v in instance_secrets(data).items():
         os.environ.setdefault(k, v)
+
+    # A packaged copy is ALWAYS a licensed copy, with the supplier's key built
+    # into the program (app/publisher_key.py). Both used to come only from
+    # licence.json in the records folder, so deleting that one file switched
+    # every licence check off, and replacing it swapped the key that proves
+    # licences and updates (2 January 2027). Assigned, not defaulted: nothing
+    # set before the launch can turn them off.
+    built_in = ""
+    try:
+        from app.publisher_key import PUBLIC_KEY_HEX as built_in
+    except ImportError:
+        built_in = ""
+    if getattr(sys, "frozen", False):
+        os.environ["LICENSED_MODE"] = "true"
+    if built_in:
+        os.environ["LICENSE_PUBLIC_KEY_HEX"] = built_in
 
     licence = data / "licence.json"
     if licence.exists():
@@ -654,6 +744,7 @@ def prepare_environment() -> Path:
         try:
             info = json.loads(licence.read_text(encoding="utf-8"))
             os.environ.setdefault("LICENSED_MODE", "true")
+            # Only a build made for no supplier takes the key from here.
             os.environ.setdefault("LICENSE_PUBLIC_KEY_HEX", info.get("public_key", ""))
             if info.get("check_url"):
                 # LICENSE_CHECK_URL, never PUBLIC_BASE_URL. This is the address of
@@ -932,7 +1023,9 @@ def main() -> int:
         pause()
         return 1
 
-    port = free_port(int(os.environ.get("PORT", "8080")))
+    port, held_back = choose_port(data)
+    if held_back:
+        print("\n" + held_back)
     # Publish the port that was actually chosen. free_port() moves on when 8080 is
     # taken, and without this the app's own "open this on your phone" address kept
     # naming 8080 — a link that goes nowhere, which is worse than none at all.
@@ -959,7 +1052,9 @@ def main() -> int:
                   "    Yes  - use it from your phone on this Wi-Fi\n"
                   "    No   - keep it to this computer only\n"
                   "  Either way the app works. You can change it later in Profile.\n")
-        lanaccess.ensure(elevate=first_time)
+        # Honours "this computer only" when the owner chose it, and on a Mac
+        # remembers the network it was set up on (see lanaccess).
+        lanaccess.startup(first_time)
         marker.write_text("asked\n", encoding="utf-8")   # ask once, not every launch
         # Both conditions: a rule on a network Windows calls Public does nothing,
         # and that combination looks identical to having no rule at all.
